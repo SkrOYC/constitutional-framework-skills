@@ -96,6 +96,42 @@ export function detectStages(cdir: string): Record<StageId, boolean> {
   };
 }
 
+export type Stage1Layout = "product" | "legacy" | "ambiguous" | "none";
+
+/**
+ * Classifies how Stage 1 is laid out under `cdir`: only product/ is the current layout, only prd/ is the pre-v0.1.0
+ * layout that migrate-layout converts, both is an unresolved mixture, neither is none. The check is on the directories
+ * themselves, so an empty prd/ still counts; nothing else about the tree is read.
+ */
+export function detectStage1Layout(cdir: string): Stage1Layout {
+  const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
+  const product = isDir(join(cdir, "product"));
+  const legacy = isDir(join(cdir, "prd"));
+  if (product && legacy) return "ambiguous";
+  if (legacy) return "legacy";
+  return product ? "product" : "none";
+}
+
+/** The one STR-008 finding for a legacy or ambiguous Stage 1 layout, or null when the layout is current or absent. */
+export function layoutFinding(cdir: string, root: string = resolve(cdir, "..")): Finding | null {
+  const layout = detectStage1Layout(cdir);
+  if (layout !== "legacy" && layout !== "ambiguous") return null;
+  const cli = resolve(import.meta.dir, "../cli.ts");
+  const message = layout === "legacy"
+    ? `.constitution/prd/ is the pre-v0.1.0 Stage 1 layout; the current one is .constitution/product/. Convert it first with: bun ${cli} migrate-layout --root ${root}`
+    : `both .constitution/prd/ and .constitution/product/ exist, so the Stage 1 layout is ambiguous. Resolve it by hand: keep the tree that holds the current records, move anything still needed from the other, and delete the other; migrate-layout refuses while both exist`;
+  return { id: "STR-008", severity: "error", file: layout === "legacy" ? ".constitution/prd" : ".constitution", message };
+}
+
+/** Thrown by a command that cannot run against a legacy or ambiguous Stage 1 layout. The message names the fix. */
+export class LayoutError extends Error {}
+
+/** Refuses with the STR-008 message when `root`'s constitution has a legacy or ambiguous Stage 1 layout. */
+export function requireCurrentLayout(root: string, opts: { cdir?: string; hint?: string } = {}): void {
+  const finding = layoutFinding(opts.cdir ?? join(root, ".constitution"), root);
+  if (finding) throw new LayoutError(`${finding.id}: ${finding.message}${opts.hint ? `. ${opts.hint}` : ""}`);
+}
+
 /** A present stage requires its own files and every upstream stage's files. */
 export function requiredStages(present: Record<StageId, boolean>): Record<StageId, boolean> {
   const req = { ...present };

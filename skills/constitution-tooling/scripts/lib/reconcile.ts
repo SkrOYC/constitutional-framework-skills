@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { runChecks } from "./checks.ts";
 import { globToRegExp, overlaps } from "./glob.ts";
 import { commandResolves } from "./repo.ts";
-import { RECORD_LIST_KEYS, certaintyRecord, loadModel, recordPath, recordProblem, repositoryPath, type Finding, type Model } from "./model.ts";
+import { RECORD_LIST_KEYS, certaintyRecord, loadModel, recordPath, recordProblem, repositoryPath, requireCurrentLayout, type Finding, type Model } from "./model.ts";
 import { renderCriticalPath } from "./render.ts";
 import { SchemaSet } from "./schema.ts";
 import { loadFrontMatter, loadYamlFile, prependChangelogEntry, toBlockYaml } from "./yaml.ts";
@@ -483,6 +483,7 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
 export function reconcile(inputRoot: string, opts: ReconcileOptions = {}): ReconcileResult {
   const root = resolve(inputRoot);
   const cdir = join(root, ".constitution");
+  requireCurrentLayout(root);
   const current = loadModel(root);
   const wanted = current.constitution?.data?.default_branch ?? "main";
   const branch = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]).trim();

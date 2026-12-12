@@ -5,7 +5,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { toBlockYaml } from "./yaml.ts";
 import { estimateLooksBackfilled, findCycle, isInterviewRecord } from "./checks.ts";
 import { RESEARCH_README } from "./init.ts";
-import { loadModel } from "./model.ts";
+import { loadModel, requireCurrentLayout } from "./model.ts";
 
 type Report = { moved: string[]; written: string[]; deleted: string[]; todo: string[]; notes: string[] };
 
@@ -51,6 +51,8 @@ function today(): string { return new Date().toISOString().slice(0, 10); }
 export function migrate(root: string, opts: { date?: string } = {}): Report {
   const c = join(root, ".constitution");
   if (!has(c)) throw new Error(`${c} does not exist`);
+  // A legacy prd/ tree is converted by migrate-layout first; migrate then reads the product/ markdown tree.
+  requireCurrentLayout(root, { hint: "After that, run migrate only if the constitution is still markdown (it has no constitution.yaml)" });
   if (has(join(c, "constitution.yaml"))) throw new Error("constitution.yaml already exists; this constitution looks migrated");
   const date = opts.date ?? today();
   const R: Report = { moved: [], written: [], deleted: [], todo: [], notes: [] };
@@ -569,6 +571,7 @@ export function migrate(root: string, opts: { date?: string } = {}): Report {
  * stops counting them. Edits one line per file in place, keeping the rest of the YAML as written; never commits.
  */
 export function repairEstimates(root: string): string[] {
+  requireCurrentLayout(root);
   const m = loadModel(root);
   const repaired: string[] = [];
   for (const e of m.epics) {

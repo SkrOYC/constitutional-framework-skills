@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 // constitution-tooling CLI. Run from any repository: bun run <skill>/scripts/cli.ts <command> [--root DIR] [--json]
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { runChecks } from "./lib/checks.ts";
-import { loadModel, type Finding } from "./lib/model.ts";
+import { LayoutError, layoutFinding, loadModel, requireCurrentLayout, type Finding } from "./lib/model.ts";
 import { SchemaSet } from "./lib/schema.ts";
 import { initConstitution, initStage, requireInitIdentity } from "./lib/init.ts";
 import { isStageId } from "./lib/model.ts";
@@ -46,10 +46,22 @@ export function parseArgs(argv: string[]): { command: string; root: string; json
 }
 
 export function validate(root: string): Finding[] {
+  // A legacy or ambiguous Stage 1 layout is one STR-008 finding; loading it would only cascade missing-file errors.
+  const stale = layoutFinding(join(root, ".constitution"), root);
+  if (stale) return [stale];
   const schemas = new SchemaSet(SCHEMA_DIR);
   const model = loadModel(root);
   const order = { error: 0, warning: 1, info: 2 };
   return runChecks(model, { schemas }).sort((a, b) => order[a.severity] - order[b.severity] || a.id.localeCompare(b.id) || a.file.localeCompare(b.file));
+}
+
+/** Exits 2 with the STR-008 message when the repository has a legacy or ambiguous Stage 1 layout. */
+function refuseStaleLayout(root: string, hint?: string): void {
+  try { requireCurrentLayout(root, { hint }); } catch (error: unknown) {
+    if (!(error instanceof LayoutError)) throw error;
+    console.error(error.message);
+    process.exit(2);
+  }
 }
 
 export function format(findings: Finding[]): string {
@@ -94,6 +106,7 @@ if (import.meta.main) {
       }
     }
     case "render": {
+      refuseStaleLayout(root);
       const model = loadModel(root);
       const out = renderCriticalPath(model);
       if (flags.stdout === true) { console.log(out); process.exit(0); }
@@ -107,6 +120,7 @@ if (import.meta.main) {
       process.exit(0);
     }
     case "migrate": {
+      refuseStaleLayout(root, flags["repair-estimates"] === true ? undefined : "After that, run migrate only if the constitution is still markdown (it has no constitution.yaml)");
       if (flags["repair-estimates"] === true) {
         // A repair on an already structured constitution; never runs the markdown migration.
         const repaired = repairEstimates(root);
@@ -121,6 +135,7 @@ if (import.meta.main) {
       process.exit(0);
     }
     case "format": {
+      refuseStaleLayout(root);
       const cdir = resolve(root, ".constitution");
       const targets: string[] = [];
       if (flags.all === true) {

@@ -2,7 +2,7 @@
 // The plan lives outside .constitution/; its milestone bodies are prose and stay unchecked.
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { loadModel, type Finding } from "./model.ts";
+import { layoutFinding, loadModel, type Finding } from "./model.ts";
 import type { SchemaSet } from "./schema.ts";
 import { loadYamlFile, splitFrontMatter } from "./yaml.ts";
 
@@ -89,6 +89,8 @@ function checkOnePlan(root: string, planPath: string, text: string, schemas: Sch
   if (kind === "no_constitution") { invocationChecks(data, err); return data; }
   if (kind === "fast_lane" && !existsSync(join(root, ".constitution"))) err("PLAN-002", `${root} has no .constitution/; a plan with no constitution to check against is kind: no_constitution`, "/kind");
 
+  const stale = layoutFinding(join(root, ".constitution"), root);
+  if (stale) { err(stale.id, stale.message); return data; }
   const m = loadModel(root);
   // The plan executes one epic file; a mismatch means a lead would work from the wrong tickets.
   if (kind === "epic" && typeof data.epic_file === "string" && data.epic_file !== "none") {
