@@ -47,12 +47,12 @@ Every finding `validate` prints carries one of these ids. Severity is fixed per 
 
 | Id | Severity | Meaning |
 | :--- | :--- | :--- |
-| PRD-001 | error | A P0 capability appears in no flow. Runs once `architecture/` is present. |
-| PRD-002 | error | A P0 job has no flow. Runs once `architecture/` is present. |
-| PRD-003 | error | A capability cites an unknown job |
-| PRD-004 | error | A banned synonym is also a canonical term |
-| PRD-005 | warning | An entity in a Mermaid `erDiagram` block in `prd/domain-model.md` has no term in `prd/glossary.yaml`. Entities come from relationship lines (`A \|\|--o{ B : "label"`) and entity blocks (`A { ... }`); a quoted name or an `[alias]` counts. Comparison is case-insensitive, reads `_` and `-` as spaces, collapses whitespace, and lets a trailing `s` differ either way. Other diagram kinds (`stateDiagram-v2`, `flowchart`) are ignored. Skipped when either file is absent. |
-| PRD-006 | warning | A constraint whose `scale` or `meter` measures time names no statistic in either. Time is the whole word millisecond(s), seconds, latency, duration, or response time, singular second after a number, or lowercase `ms` after a number or alone; a rate such as "per second" is not time. A statistic is a percentile (`p95`, `p99.9`, "95th percentile", percentile), median, mean, average, max, maximum, min, minimum, or worst case. |
+| PRODUCT-001 | error | A P0 capability appears in no flow. Runs once `architecture/` is present. |
+| PRODUCT-002 | error | A P0 job has no flow. Runs once `architecture/` is present. |
+| PRODUCT-003 | error | A capability cites an unknown job |
+| PRODUCT-004 | error | A banned synonym is also a canonical term |
+| PRODUCT-005 | warning | An entity in a Mermaid `erDiagram` block in `product/domain-model.md` has no term in `product/glossary.yaml`. Entities come from relationship lines (`A \|\|--o{ B : "label"`) and entity blocks (`A { ... }`); a quoted name or an `[alias]` counts. Comparison is case-insensitive, reads `_` and `-` as spaces, collapses whitespace, and lets a trailing `s` differ either way. Other diagram kinds (`stateDiagram-v2`, `flowchart`) are ignored. Skipped when either file is absent. |
+| PRODUCT-006 | warning | A constraint whose `scale` or `meter` measures time names no statistic in either. Time is the whole word millisecond(s), seconds, latency, duration, or response time, singular second after a number, or lowercase `ms` after a number or alone; a rate such as "per second" is not time. A statistic is a percentile (`p95`, `p99.9`, "95th percentile", percentile), median, mean, average, max, maximum, min, minimum, or worst case. |
 | ARC-001 | error | A flow cites an unknown job, capability, or boundary |
 | ARC-002 | error | A boundary or edge cites an unknown boundary |
 | ARC-003 | warning | No ticket or contract references the flow. Runs once `tech-spec/` or `tasks/` is present. |
@@ -115,7 +115,7 @@ Every finding `validate` prints carries one of these ids. Severity is fixed per 
 
 | Id | Severity | Meaning |
 | :--- | :--- | :--- |
-| XR-001 | error | Prose in `prd/`, `architecture/`, or `tech-spec/` names an `ADR-NNNN` that has no file under `tech-spec/adrs/`, or an `OD-NN` that is not in the register. Front matter is skipped; its ids have their own checks. |
+| XR-001 | error | Prose in `product/`, `architecture/`, or `tech-spec/` names an `ADR-NNNN` that has no file under `tech-spec/adrs/`, or an `OD-NN` that is not in the register. Front matter is skipped; its ids have their own checks. |
 
 ## Derive
 
