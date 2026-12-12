@@ -48,5 +48,5 @@ closeout:
   routed_upstream: []
   follow_ups: []
   settled:
-    - record: prd/capabilities.yaml#CAP-999
+    - record: product/capabilities.yaml#CAP-999
       evidence: { kind: repository, ref: tests/render.test.ts, version: "0000000", date: "2026-09-03" }

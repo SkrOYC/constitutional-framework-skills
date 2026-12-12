@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "constraints.schema.json",
-  "title": ".constitution/prd/constraints.yaml",
+  "title": ".constitution/product/constraints.yaml",
   "type": "object",
   "additionalProperties": false,
   "required": ["constraints", "deferred"],

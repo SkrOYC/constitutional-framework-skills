@@ -35,10 +35,10 @@ export function requireInitIdentity(acronym: string, archetype: string): void {
 export const RESEARCH_README = "# Research\n\nNon-spike deliverables, one markdown file each with a front matter `owner`; this README is exempt and needs none. Design reviews the interview commissions live here too.\n";
 
 const UPSTREAM: Record<StageId, StageId[]> = {
-  prd: [],
-  architecture: ["prd"],
-  "tech-spec": ["prd", "architecture"],
-  tasks: ["prd", "architecture", "tech-spec"],
+  product: [],
+  architecture: ["product"],
+  "tech-spec": ["product", "architecture"],
+  tasks: ["product", "architecture", "tech-spec"],
 };
 
 function writer(cdir: string): { written: string[]; put: (rel: string, content: string) => void; yaml: (rel: string, data: unknown) => void } {
@@ -83,7 +83,7 @@ function upstreamOf(cdir: string, stage: StageId): Record<string, string> {
 
 function writeConstitution(yaml: (rel: string, data: unknown) => void, o: InitOptions): void {
   yaml("constitution.yaml", {
-    schema_version: 1,
+    schema_version: 2,
     acronym: o.acronym,
     archetype: {
       primary: o.archetype,
@@ -97,15 +97,15 @@ function writeConstitution(yaml: (rel: string, data: unknown) => void, o: InitOp
   });
 }
 
-function writePrd(w: { put: (rel: string, content: string) => void; yaml: (rel: string, data: unknown) => void }, date: string): void {
-  w.yaml("prd/jobs.yaml", { jobs: [] });
-  w.yaml("prd/capabilities.yaml", { capabilities: [] });
-  w.yaml("prd/constraints.yaml", { constraints: [], deferred: [] });
-  w.yaml("prd/glossary.yaml", { terms: [] });
-  w.yaml("prd/changelog.yaml", changelog(date, ["Scaffolded by init"]));
-  w.put("prd/vision.md", "# Vision\n\n## Executive summary\n\nNot written yet. Stage 1 fills this in; the archetype lives in constitution.yaml.\n\n## Appendix: Operator preferences\n\nNone recorded.\n");
-  w.put("prd/actors.md", "# Actors\n\nNot written yet.\n");
-  w.put("prd/domain-model.md", "# Domain model\n\nNot written yet.\n");
+function writeProduct(w: { put: (rel: string, content: string) => void; yaml: (rel: string, data: unknown) => void }, date: string): void {
+  w.yaml("product/jobs.yaml", { jobs: [] });
+  w.yaml("product/capabilities.yaml", { capabilities: [] });
+  w.yaml("product/constraints.yaml", { constraints: [], deferred: [] });
+  w.yaml("product/glossary.yaml", { terms: [] });
+  w.yaml("product/changelog.yaml", changelog(date, ["Scaffolded by init"]));
+  w.put("product/vision.md", "# Vision\n\n## Executive summary\n\nNot written yet. Stage 1 fills this in; the archetype lives in constitution.yaml.\n\n## Appendix: Operator preferences\n\nNone recorded.\n");
+  w.put("product/actors.md", "# Actors\n\nNot written yet.\n");
+  w.put("product/domain-model.md", "# Domain model\n\nNot written yet.\n");
 }
 
 function writeArchitecture(w: { put: (rel: string, content: string) => void; yaml: (rel: string, data: unknown) => void }, date: string, cdir: string): void {
@@ -133,12 +133,12 @@ function writeTasks(w: { yaml: (rel: string, data: unknown) => void }, date: str
 export function initConstitution(root: string, o: InitOptions): string[] {
   requireInitIdentity(o.acronym, o.archetype);
   const cdir = join(root, ".constitution");
-  if (existsSync(cdir)) throw new Error(`${cdir} already exists; pass --stage prd|architecture|tech-spec|tasks to add a stage`);
+  if (existsSync(cdir)) throw new Error(`${cdir} already exists; pass --stage product|architecture|tech-spec|tasks to add a stage`);
   const date = o.date ?? new Date().toISOString().slice(0, 10);
   const w = writer(cdir);
-  for (const d of ["prd/out-of-scope", "spikes", "evidence", "research", "reports"]) mkdirSync(join(cdir, d), { recursive: true });
+  for (const d of ["product/out-of-scope", "spikes", "evidence", "research", "reports"]) mkdirSync(join(cdir, d), { recursive: true });
   writeConstitution(w.yaml, o);
-  writePrd(w, date);
+  writeProduct(w, date);
   w.yaml("reports/open-decisions.yaml", { decisions: [] });
   w.put("research/README.md", RESEARCH_README);
   return w.written;
@@ -147,7 +147,7 @@ export function initConstitution(root: string, o: InitOptions): string[] {
 export function initStage(root: string, stage: StageId, o: InitStageOptions = {}): string[] {
   const cdir = join(root, ".constitution");
   if (!existsSync(cdir)) throw new Error(`no .constitution under ${root}; run init --acronym ABC --archetype <name> first`);
-  if (!isStageId(stage)) throw new Error(`unknown stage ${stage}; use prd, architecture, tech-spec, or tasks`);
+  if (!isStageId(stage)) throw new Error(`unknown stage ${stage}; use product, architecture, tech-spec, or tasks`);
   const present = detectStages(cdir);
   if (present[stage]) throw new Error(`${stage}/ already has files`);
   const missing = UPSTREAM[stage].filter((s) => !present[s]);
@@ -155,10 +155,10 @@ export function initStage(root: string, stage: StageId, o: InitStageOptions = {}
   const date = o.date ?? new Date().toISOString().slice(0, 10);
   const w = writer(cdir);
   switch (stage) {
-    case "prd": {
+    case "product": {
       if (!existsSync(join(cdir, "constitution.yaml"))) {
         if (o.acronym == null || o.archetype == null) {
-          throw new Error("init --stage prd needs --acronym ABC and --archetype <name> when constitution.yaml is missing");
+          throw new Error("init --stage product needs --acronym ABC and --archetype <name> when constitution.yaml is missing");
         }
         requireInitIdentity(o.acronym, o.archetype);
         writeConstitution(w.yaml, {
@@ -170,8 +170,8 @@ export function initStage(root: string, stage: StageId, o: InitStageOptions = {}
           defaultBranch: o.defaultBranch,
         });
       }
-      for (const d of ["prd/out-of-scope", "spikes", "evidence", "research", "reports"]) mkdirSync(join(cdir, d), { recursive: true });
-      writePrd(w, date);
+      for (const d of ["product/out-of-scope", "spikes", "evidence", "research", "reports"]) mkdirSync(join(cdir, d), { recursive: true });
+      writeProduct(w, date);
       if (!existsSync(join(cdir, "reports/open-decisions.yaml"))) w.yaml("reports/open-decisions.yaml", { decisions: [] });
       if (!existsSync(join(cdir, "research/README.md"))) {
         w.put("research/README.md", RESEARCH_README);

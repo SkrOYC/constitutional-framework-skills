@@ -91,7 +91,7 @@ export function migrate(root: string, opts: { date?: string } = {}): Report {
   for (const p of epicFiles) for (const m of read(p).matchAll(/^#### ([A-Z]{2,6})-[A-Z]{1,2}[0-9]{3}\b/gm)) acrCounts.set(m[1], (acrCounts.get(m[1]) ?? 0) + 1);
   const acronym = [...acrCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "TODO";
   if (acronym === "TODO") todo("constitution.yaml: no ticket ids found; set acronym by hand");
-  const vision = has(join(c, "prd/vision.md")) ? read(join(c, "prd/vision.md")) : "";
+  const vision = has(join(c, "product/vision.md")) ? read(join(c, "product/vision.md")) : "";
   const archSec = sections(vision).find((s) => /archetype/i.test(s.title))?.body ?? "";
   const pick = (name: string) => { const m = new RegExp(`\\*\\*${name}:\\*\\*\\s*\`?([^\`\\n—-]+)`).exec(archSec); return m ? m[1].trim() : null; };
   const ARCH = ["Web/Cloud", "CLI/Tooling", "Library/SDK", "System/Native", "ML/Data", "Embedded/IoT", "Mobile", "Web3", "Game/Sim", "IaC/Platform", "Other"];
@@ -107,7 +107,7 @@ export function migrate(root: string, opts: { date?: string } = {}): Report {
   if (!defaultBranch) { defaultBranch = "main"; todo("constitution.yaml: default_branch could not be read from git and defaulted to main; confirm it"); }
   const lockfiles = ["Cargo.lock", "bun.lock", "package-lock.json", "pubspec.lock", "flake.lock"].filter((l) => has(join(root, l)));
   writeYaml(join(c, "constitution.yaml"), {
-    schema_version: 1, acronym,
+    schema_version: 2, acronym,
     archetype: { primary, secondary, confidence, rationale, ...(primary === "Other" ? { other_justification: "Set during migration; revise." } : {}) },
     surfaces: [".constitution/tech-spec/contracts/**", ".constitution/tech-spec/data-models/**"],
     diff_exclusions: [...lockfiles.map((l) => `**/${l}`), "**/*.snap"],
@@ -167,26 +167,26 @@ export function migrate(root: string, opts: { date?: string } = {}): Report {
   const versions = new Map<string, string>();
   const currentVersion = (dir: string) => versions.get(dir) ?? "v0.0.1";
   const cmpVer = (a: string, b: string) => { const x = a.slice(1).split(".").map(Number), y = b.slice(1).split(".").map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
-  changelog("prd", []);
-  changelog("architecture", ["prd"]);
-  changelog("tech-spec", ["prd", "architecture"]);
-  changelog("tasks", ["prd", "architecture", "tech-spec"]);
+  changelog("product", []);
+  changelog("architecture", ["product"]);
+  changelog("tech-spec", ["product", "architecture"]);
+  changelog("tasks", ["product", "architecture", "tech-spec"]);
 
-  // ---------- PRD: jobs, capabilities, constraints, glossary, out-of-scope ----------
+  // ---------- Product: jobs, capabilities, constraints, glossary, out-of-scope ----------
   const jobs: any[] = [];
   const jtbd = sections(vision).find((s) => /jobs to be done|jtbd/i.test(s.title))?.body ?? "";
-  const actorsMd = has(join(c, "prd/actors.md")) ? read(join(c, "prd/actors.md")) : "";
+  const actorsMd = has(join(c, "product/actors.md")) ? read(join(c, "product/actors.md")) : "";
   const primaryActor = (sections(actorsMd)[0]?.title ?? "").replace(/\(.*\)/, "").replace(/^.*?:\s*(the\s+)?/i, "").trim() || "Primary actor";
   jtbd.split("\n").filter((l) => /^\d+\.\s/.test(l)).forEach((l, i) => jobs.push({ id: `JOB-${String(i + 1).padStart(2, "0")}`, legacy_id: `JTBD ${i + 1}`, actor: primaryActor, statement: sentence(l.replace(/^\d+\.\s*/, "")), priority: "P0", certainty: "assumed", assumption: "Migrated from vision.md; priority defaulted to P0 and actor to the first actor listed. Confirm both." }));
   if (!jobs.length) jtbd.split("\n").filter((l) => /^- \*\*[^*]+:\*\*\s*\S/.test(l)).forEach((l, i) => jobs.push({ id: `JOB-${String(i + 1).padStart(2, "0")}`, legacy_id: `JTBD ${i + 1}`, actor: primaryActor, statement: sentence(l.replace(/^- /, "")), priority: "P0", certainty: "assumed", assumption: "Migrated from vision.md; priority and actor defaulted." }));
   if (!jobs.length) jtbd.split("\n").filter((l) => /^- \S/.test(l)).forEach((l, i) => jobs.push({ id: `JOB-${String(i + 1).padStart(2, "0")}`, legacy_id: `JTBD ${i + 1}`, actor: primaryActor, statement: sentence(l.replace(/^- /, "")), priority: "P0", certainty: "assumed", assumption: "Migrated from vision.md; priority and actor defaulted." }));
-  if (!jobs.length) todo("prd/jobs.yaml: no numbered jobs-to-be-done list found in vision.md; write the jobs");
-  else todo(`prd/jobs.yaml: ${jobs.length} jobs migrated with priority P0 and actor "${primaryActor}"; confirm each`);
-  writeYaml(join(c, "prd/jobs.yaml"), { jobs });
+  if (!jobs.length) todo("product/jobs.yaml: no numbered jobs-to-be-done list found in vision.md; write the jobs");
+  else todo(`product/jobs.yaml: ${jobs.length} jobs migrated with priority P0 and actor "${primaryActor}"; confirm each`);
+  writeYaml(join(c, "product/jobs.yaml"), { jobs });
 
   const caps: any[] = [];
   const capMap = new Map<string, string>();
-  const capsMd = has(join(c, "prd/capabilities.md")) ? read(join(c, "prd/capabilities.md")) : "";
+  const capsMd = has(join(c, "product/capabilities.md")) ? read(join(c, "product/capabilities.md")) : "";
   for (const sec of sections(capsMd)) {
     const group = sentence(sec.title.replace(/^Epic\s+\w+\s+[—-]\s*/i, ""));
     for (const line of sec.body.split("\n")) {
@@ -234,13 +234,13 @@ export function migrate(root: string, opts: { date?: string } = {}): Report {
     }
   }
   const noJob = caps.filter((x) => !x.jobs.length).length;
-  if (!caps.length) todo("prd/capabilities.yaml: no capability bullets recognized; write them");
-  if (noJob) todo(`prd/capabilities.yaml: ${noJob} capabilities cite no job; every capability needs at least one JOB id`);
-  writeYaml(join(c, "prd/capabilities.yaml"), { capabilities: caps });
-  del(join(c, "prd/capabilities.md"), join(c, "prd/capabilities.yaml"));
+  if (!caps.length) todo("product/capabilities.yaml: no capability bullets recognized; write them");
+  if (noJob) todo(`product/capabilities.yaml: ${noJob} capabilities cite no job; every capability needs at least one JOB id`);
+  writeYaml(join(c, "product/capabilities.yaml"), { capabilities: caps });
+  del(join(c, "product/capabilities.md"), join(c, "product/capabilities.yaml"));
 
   const cons: any[] = [];
-  const consMd = has(join(c, "prd/constraints.md")) ? read(join(c, "prd/constraints.md")) : "";
+  const consMd = has(join(c, "product/constraints.md")) ? read(join(c, "product/constraints.md")) : "";
   const classOf = (t: string) => { const k = t.toLowerCase(); for (const [key, cls] of [["perf", "performance"], ["latency", "performance"], ["reliab", "reliability"], ["secur", "security"], ["privacy", "privacy"], ["operab", "operability"], ["support", "operability"], ["compat", "compatibility"], ["stabil", "compatibility"], ["cost", "cost"]] as const) if (k.includes(key)) return cls; return "archetype"; };
   for (const sec of sections(consMd)) for (const raw of sec.body.split(/\n(?=- \*\*)/)) {
     const block = raw.replace(/\n\s+- \*\*/g, " **");
@@ -278,24 +278,24 @@ export function migrate(root: string, opts: { date?: string } = {}): Report {
       cons.push({ id: `NFC-${String(cons.length + 1).padStart(2, "0")}`, legacy_id: legacy, class: classOf(sec.title), statement: sentence(cell("statement")) || scale, scale, meter: sentence(cell("meter")), goal: sentence(cell("goal")), ...(cell("stretch") ? { stretch: sentence(cell("stretch")) } : {}), fail: sentence(cell("fail")), certainty: "assumed", assumption: "Migrated target; not yet measured." });
     }
   }
-  if (cons.some((x) => [x.scale, x.meter, x.goal, x.fail].includes("TODO"))) todo("prd/constraints.yaml: some constraints have TODO in scale, meter, goal, or fail; fill them from the original prose");
-  writeYaml(join(c, "prd/constraints.yaml"), { constraints: cons, deferred: [] });
-  del(join(c, "prd/constraints.md"), join(c, "prd/constraints.yaml"));
+  if (cons.some((x) => [x.scale, x.meter, x.goal, x.fail].includes("TODO"))) todo("product/constraints.yaml: some constraints have TODO in scale, meter, goal, or fail; fill them from the original prose");
+  writeYaml(join(c, "product/constraints.yaml"), { constraints: cons, deferred: [] });
+  del(join(c, "product/constraints.md"), join(c, "product/constraints.yaml"));
 
   const terms: any[] = [];
-  const glossMd = has(join(c, "prd/glossary.md")) ? read(join(c, "prd/glossary.md")) : "";
+  const glossMd = has(join(c, "product/glossary.md")) ? read(join(c, "product/glossary.md")) : "";
   for (const row of tableRows(glossMd)) {
     if (row.length < 2 || /^term$/i.test(row[0])) continue;
     const dnu = (row[2] ?? "").split(/,\s*/).map((s) => strip(s)).filter((s) => s && !/^[—-]$/.test(s) && !/^none$/i.test(s));
     terms.push({ term: strip(row[0]), definition: sentence(row[1]) || "TODO", do_not_use: dnu });
   }
-  if (!terms.length) todo("prd/glossary.yaml: no glossary table found; write the terms");
-  writeYaml(join(c, "prd/glossary.yaml"), { terms });
-  del(join(c, "prd/glossary.md"), join(c, "prd/glossary.yaml"));
-  todo("prd/glossary.yaml: review do_not_use lists; remove generic English and technical words (the checker greps these on surfaces)");
+  if (!terms.length) todo("product/glossary.yaml: no glossary table found; write the terms");
+  writeYaml(join(c, "product/glossary.yaml"), { terms });
+  del(join(c, "product/glossary.md"), join(c, "product/glossary.yaml"));
+  todo("product/glossary.yaml: review do_not_use lists; remove generic English and technical words (the checker greps these on surfaces)");
 
-  for (const n of list(join(c, "prd/out-of-scope"))) {
-    const p = join(c, "prd/out-of-scope", n); const md = read(p);
+  for (const n of list(join(c, "product/out-of-scope"))) {
+    const p = join(c, "product/out-of-scope", n); const md = read(p);
     if (md.startsWith("---\n")) continue;
     const status = /\*\*(?:Status|Decision):\*\*\s*(rejected|deferred)/i.exec(md)?.[1]?.toLowerCase() ?? (/^# Rejected|\*\*Rejected\b/im.test(md) ? "rejected" : "deferred");
     const d = /(\d{4}-\d{2}-\d{2})/.exec(md)?.[1] ?? date;

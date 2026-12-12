@@ -44,9 +44,9 @@ const schemaCheck: Check = (m, { schemas }) => {
 };
 
 // ---------- structure ----------
-// The interview skill names its record after the target (PRD, Architecture, TechSpec, Tasks, Realign), so the
+// The interview skill names its record after the target (Product, Architecture, TechSpec, Tasks, Realign), so the
 // target matches in any case. migrate shares this test to leave interview records in reports/.
-export const INTERVIEW_TARGETS = ["prd", "architecture", "techspec", "tech-spec", "tasks", "realign"];
+export const INTERVIEW_TARGETS = ["product", "architecture", "techspec", "tech-spec", "tasks", "realign"];
 const INTERVIEW_NAME = /^\d{4}-\d{2}-\d{2}-interview-(.+)\.md$/;
 export const isInterviewRecord = (name: string): boolean => INTERVIEW_TARGETS.includes(INTERVIEW_NAME.exec(name)?.[1].toLowerCase() ?? "");
 const REPORT_PATTERNS = [
@@ -169,8 +169,8 @@ const certaintyCheck: Check = (m) => {
   return out;
 };
 
-// ---------- prd and architecture ----------
-const prdCheck: Check = (m) => {
+// ---------- product and architecture ----------
+const productCheck: Check = (m) => {
   const out: Finding[] = [];
   const jobs: any[] = m.jobs?.data?.jobs ?? [];
   const caps: any[] = m.capabilities?.data?.capabilities ?? [];
@@ -220,7 +220,7 @@ export function erEntities(md: string): { name: string; alias?: string }[] {
 const termKey = (s: string) => s.replace(/^"|"$/g, "").toLowerCase().replace(/[_-]/g, " ").replace(/\s+/g, " ").trim();
 const domainModelCheck: Check = (m) => {
   const out: Finding[] = [];
-  const path = ".constitution/prd/domain-model.md";
+  const path = ".constitution/product/domain-model.md";
   if (!m.glossary || !exists(m, path)) return out;
   const keys = new Set((m.glossary.data?.terms ?? []).map((t: any) => termKey(String(t?.term ?? ""))));
   // A plural entity resolves to its singular term and the other way round.
@@ -229,7 +229,7 @@ const domainModelCheck: Check = (m) => {
   for (const e of erEntities(readText(m, path))) {
     if (seen.has(e.name)) continue;
     seen.add(e.name);
-    if (!resolves(e.name) && !(e.alias && resolves(e.alias))) out.push(f("PRD-005", "warning", path, `erDiagram entity ${e.name} has no term in prd/glossary.yaml; add the term or rename the entity`));
+    if (!resolves(e.name) && !(e.alias && resolves(e.alias))) out.push(f("PRD-005", "warning", path, `erDiagram entity ${e.name} has no term in product/glossary.yaml; add the term or rename the entity`));
   }
   return out;
 };
@@ -454,7 +454,7 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
       if (t.spike && /^SPK-[A-Z]{2,6}-OD[0-9]{3}$/.test(t.spike)) out.push(f("TSK-006", "error", e.path, `${t.id} carries ${t.spike}, a decision-owned spike id that no ticket may own`, p));
       (t.flows ?? []).forEach((s: string) => { if (!flowSlugs.has(s)) out.push(f("TSK-007", "error", e.path, `${t.id} cites unknown flow ${s}`, `${p}/flows`)); });
       (t.acceptance?.constraints ?? []).forEach((c: string) => { if (!nfcIds.has(c)) out.push(f("TSK-008", "error", e.path, `${t.id} cites unknown constraint ${c}`, `${p}/acceptance`)); });
-      if (["benchmark", "stat_threshold"].includes(t.acceptance?.mode) && !(t.acceptance?.constraints ?? []).length && nfcIds.size) out.push(f("TSK-008", "warning", e.path, `${t.id} is ${t.acceptance.mode} and cites no PRD constraint meter`, `${p}/acceptance`));
+      if (["benchmark", "stat_threshold"].includes(t.acceptance?.mode) && !(t.acceptance?.constraints ?? []).length && nfcIds.size) out.push(f("TSK-008", "warning", e.path, `${t.id} is ${t.acceptance.mode} and cites no product constraint meter`, `${p}/acceptance`));
       const probes = t.acceptance?.mode === "live_probe" || (t.acceptance?.supplementary ?? []).includes("live_probe");
       const recipe = t.acceptance?.recipe;
       if (probes && !recipe) out.push(f("TSK-014", "error", e.path, `${t.id} is accepted by live_probe but names no recipe`, `${p}/acceptance`));
@@ -556,7 +556,7 @@ const glossaryCheck: Check = (m) => {
   const surfaces: string[] = m.constitution?.data?.surfaces ?? [];
   if (!terms.length) return out;
   const banned = terms.flatMap((t) => (t.do_not_use ?? []).map((s: string) => ({ syn: s, term: t.term, re: new RegExp(`\\b${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}\\b`, "gi") })));
-  const files = walkRepo(m, { includeConstitution: true }).filter((p) => !p.startsWith(".constitution/prd/glossary.yaml") && !p.startsWith(".constitution/reports/") && !p.startsWith(".constitution/research/") && !p.startsWith(".constitution/spikes/") && !p.startsWith(".constitution/tasks/completed/") && !p.endsWith(".meta.yaml") && !(p.startsWith(".constitution/") && p.endsWith(".yaml")));
+  const files = walkRepo(m, { includeConstitution: true }).filter((p) => !p.startsWith(".constitution/product/glossary.yaml") && !p.startsWith(".constitution/reports/") && !p.startsWith(".constitution/research/") && !p.startsWith(".constitution/spikes/") && !p.startsWith(".constitution/tasks/completed/") && !p.endsWith(".meta.yaml") && !(p.startsWith(".constitution/") && p.endsWith(".yaml")));
   const tally = new Map<string, number>();
   for (const p of files) {
     let text: string; try { text = readText(m, p); } catch { continue; }
@@ -568,7 +568,7 @@ const glossaryCheck: Check = (m) => {
       else tally.set(b.term, (tally.get(b.term) ?? 0) + n);
     }
   }
-  for (const [term, n] of tally) out.push(f("GLS-002", "info", ".constitution/prd/glossary.yaml", `banned synonyms for ${term} appear ${n} time(s) off-surface; general feedback only`));
+  for (const [term, n] of tally) out.push(f("GLS-002", "info", ".constitution/product/glossary.yaml", `banned synonyms for ${term} appear ${n} time(s) off-surface; general feedback only`));
   return out;
 };
 
@@ -596,7 +596,7 @@ const xrefCheck: Check = (m) => {
   const out: Finding[] = [];
   const adrIds = new Set(m.adrs.map((a) => a.data?.id));
   const odIds = new Set((m.openDecisions?.data?.decisions ?? []).map((d: any) => d.id));
-  const files = walkRepo(m, { includeConstitution: true }).filter((p) => /^\.constitution\/(prd|architecture|tech-spec)\/.+\.md$/.test(p));
+  const files = walkRepo(m, { includeConstitution: true }).filter((p) => /^\.constitution\/(product|architecture|tech-spec)\/.+\.md$/.test(p));
   for (const p of files) {
     let text: string; try { text = readText(m, p); } catch { continue; }
     // Front matter ids are schema fields with their own checks (TS-006, TS-011, CERT-004); only the prose counts here.
@@ -629,7 +629,7 @@ const summaryCheck: Check = (m) => {
   return out;
 };
 
-export const CHECKS: Check[] = [schemaCheck, structureCheck, versionCheck, certaintyCheck, prdCheck, domainModelCheck, constraintStatCheck, archCheck, techSpecCheck, tasksCheck, odCheck, glossaryCheck, surfacesCheck, xrefCheck, summaryCheck];
+export const CHECKS: Check[] = [schemaCheck, structureCheck, versionCheck, certaintyCheck, productCheck, domainModelCheck, constraintStatCheck, archCheck, techSpecCheck, tasksCheck, odCheck, glossaryCheck, surfacesCheck, xrefCheck, summaryCheck];
 
 export function runChecks(m: Model, ctx: Ctx): Finding[] {
   const findings = [...m.findings];

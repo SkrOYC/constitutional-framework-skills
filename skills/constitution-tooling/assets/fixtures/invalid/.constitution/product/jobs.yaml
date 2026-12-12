@@ -4,7 +4,7 @@ jobs:
     statement: Turn a markdown note into a rendered page without leaving the terminal.
     priority: P0
     certainty: settled
-    evidence: { kind: ruling, ref: reports/2026-09-01-interview-prd.md, date: "2026-09-01" }
+    evidence: { kind: ruling, ref: reports/2026-09-01-interview-product.md, date: "2026-09-01" }
   - id: JOB-02
     actor: Operator
     statement: Check a note for broken links before publishing.

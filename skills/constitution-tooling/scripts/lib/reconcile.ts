@@ -456,7 +456,7 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
   tasksEntry.version = bump(tasksLog.entries[0].version);
   if (!tasksEntry.added.length) delete tasksEntry.added;
   if (!tasksEntry.changed.length) delete tasksEntry.changed;
-  tasksEntry.upstream = { prd: m.changelogs.prd?.data?.entries?.[0]?.version, architecture: m.changelogs.architecture?.data?.entries?.[0]?.version, "tech-spec": m.changelogs["tech-spec"]?.data?.entries?.[0]?.version };
+  tasksEntry.upstream = { product: m.changelogs.product?.data?.entries?.[0]?.version, architecture: m.changelogs.architecture?.data?.entries?.[0]?.version, "tech-spec": m.changelogs["tech-spec"]?.data?.entries?.[0]?.version };
   for (const k of Object.keys(tasksEntry.upstream)) if (!tasksEntry.upstream[k]) delete tasksEntry.upstream[k];
   if (techTouched) {
     const techLog: any = m.changelogs["tech-spec"]?.data ?? { entries: [{ version: "v0.0.1", date, added: ["Initial"], by: "init" }] };

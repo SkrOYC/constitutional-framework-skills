@@ -56,7 +56,7 @@
       "required": ["certainty"]
     },
     "pathList": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
-    "stage": { "type": "string", "enum": ["prd", "architecture", "tech-spec", "tasks"] },
+    "stage": { "type": "string", "enum": ["product", "architecture", "tech-spec", "tasks"] },
     "surfaceKind": {
       "type": "string",
       "enum": ["http", "async", "json", "rpc", "cli", "library", "native", "mobile", "ml", "embedded", "web3", "game", "iac", "data-model", "other"]

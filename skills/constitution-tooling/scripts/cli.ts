@@ -18,7 +18,7 @@ const SCHEMA_DIR = resolve(import.meta.dir, "../assets/schemas");
 const USAGE = `usage: cli.ts <validate|init|render|migrate|reconcile|derive|format|check-plan> [--root DIR] [--json] [options]
 
   validate   check the constitution under DIR/.constitution against the schemas, the invariants, and the repository; missing later stages are not errors
-  init       scaffold Stage 1 files, or add one stage with --stage prd|architecture|tech-spec|tasks
+  init       scaffold Stage 1 files, or add one stage with --stage product|architecture|tech-spec|tasks
   render     regenerate derived files (critical-path.md) from the data files; needs tasks/
   migrate    convert a markdown constitution to the structured layout; --repair-estimates instead marks back-filled estimates on a structured one
   reconcile  apply closeout deltas after merge, on the default branch
@@ -71,7 +71,7 @@ if (import.meta.main) {
       try {
         if (flags.stage !== undefined) {
           const stage = String(flags.stage);
-          if (!isStageId(stage)) { console.error("init --stage must be prd, architecture, tech-spec, or tasks"); process.exit(2); }
+          if (!isStageId(stage)) { console.error("init --stage must be product, architecture, tech-spec, or tasks"); process.exit(2); }
           const written = initStage(root, stage, {
             date: flags.date ? String(flags.date) : undefined,
             acronym: flags.acronym ? String(flags.acronym) : undefined,
@@ -127,7 +127,7 @@ if (import.meta.main) {
         const walk = (d: string) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = resolve(d, e.name); if (e.isDirectory()) { if (!["completed", "archived", "evidence", "reports"].includes(e.name)) walk(p); } else if (e.name.endsWith(".yaml")) targets.push(p); } };
         if (existsSync(cdir)) walk(cdir);
       } else {
-        for (const s of ["prd", "architecture", "tech-spec", "tasks"]) { const p = resolve(cdir, s, "changelog.yaml"); if (existsSync(p)) targets.push(p); }
+        for (const s of ["product", "architecture", "tech-spec", "tasks"]) { const p = resolve(cdir, s, "changelog.yaml"); if (existsSync(p)) targets.push(p); }
       }
       const outcomes = targets.map((t) => formatYamlFile(t, flags.check !== true));
       console.log(json ? JSON.stringify(outcomes, null, 2) : outcomes.filter((o) => o.status !== "unchanged").map((o) => `${o.status.padEnd(9)} ${o.path.slice(root.length + 1)}${o.reason ? ` (${o.reason})` : ""}`).join("\n") || "already canonical");

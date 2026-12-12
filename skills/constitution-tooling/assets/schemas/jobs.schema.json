@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "jobs.schema.json",
-  "title": ".constitution/prd/jobs.yaml",
+  "title": ".constitution/product/jobs.yaml",
   "type": "object",
   "additionalProperties": false,
   "required": ["jobs"],

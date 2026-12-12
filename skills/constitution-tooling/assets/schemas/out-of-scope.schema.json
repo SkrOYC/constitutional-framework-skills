@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "out-of-scope.schema.json",
-  "title": "Front matter of .constitution/prd/out-of-scope/*.md",
+  "title": "Front matter of .constitution/product/out-of-scope/*.md",
   "type": "object",
   "additionalProperties": false,
   "required": ["decision", "date"],

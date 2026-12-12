@@ -20,6 +20,6 @@ decisions:
     recommendation: Local only
     closure: ruling
     ruler: Operator
-    interim: { assumption: Local only, applied_by: [prd/capabilities.yaml#CAP-003] }
+    interim: { assumption: Local only, applied_by: [product/capabilities.yaml#CAP-003] }
     status: open
     asked: { date: "2026-09-02", in: reports/2026-09-02-interview-tasks.md }
