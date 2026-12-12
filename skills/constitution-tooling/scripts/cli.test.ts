@@ -17,7 +17,7 @@ describe("validate", () => {
 
   test("the invalid fixture reports every injected violation", () => {
     const ids = new Set(validate(`${FIX}/invalid`).map((x) => x.id));
-    const expected = ["SCH-001", "STR-002", "STR-003", "STR-004", "VER-001", "CERT-001", "CERT-002", "PRD-001", "TS-001", "TS-004", "TSK-002", "TSK-004", "TSK-009", "TSK-010", "GLS-001", "STR-006", "STR-007", "TSK-006", "TS-010", "TS-011", "TSK-016", "VER-004", "XR-001", "TS-007", "TS-008", "TS-009", "TSK-017", "TS-012", "TSK-014", "TSK-015"];
+    const expected = ["SCH-001", "STR-002", "STR-003", "STR-004", "VER-001", "CERT-001", "CERT-002", "PRODUCT-001", "TS-001", "TS-004", "TSK-002", "TSK-004", "TSK-009", "TSK-010", "GLS-001", "STR-006", "STR-007", "TSK-006", "TS-010", "TS-011", "TSK-016", "VER-004", "XR-001", "TS-007", "TS-008", "TS-009", "TSK-017", "TS-012", "TSK-014", "TSK-015"];
     const missing = expected.filter((id) => !ids.has(id));
     expect(missing).toEqual([]);
   });
@@ -967,8 +967,8 @@ commit_convention: Not written yet.
       const findings = validate(dir);
       const errors = findings.filter((x) => x.severity === "error");
       expect(errors.map((x) => `${x.id} ${x.file}`)).toEqual([]);
-      expect(findings.some((x) => x.id === "PRD-001")).toBe(false);
-      expect(findings.some((x) => x.id === "PRD-002")).toBe(false);
+      expect(findings.some((x) => x.id === "PRODUCT-001")).toBe(false);
+      expect(findings.some((x) => x.id === "PRODUCT-002")).toBe(false);
       expect(findings.some((x) => x.id === "STR-001")).toBe(false);
     } finally { cleanup(); }
   });
@@ -981,8 +981,8 @@ commit_convention: Not written yet.
       p0Product(dir);
       architectureStub(dir);
       const ids = new Set(validate(dir).filter((x) => x.severity === "error").map((x) => x.id));
-      expect(ids.has("PRD-001")).toBe(true);
-      expect(ids.has("PRD-002")).toBe(true);
+      expect(ids.has("PRODUCT-001")).toBe(true);
+      expect(ids.has("PRODUCT-002")).toBe(true);
     } finally { cleanup(); }
   });
 
@@ -1495,7 +1495,7 @@ describe("Stage 1 review checks", () => {
     } finally { cleanup(); }
   });
 
-  test("PRD-005 resolves erDiagram entities to glossary terms and ignores other diagrams", async () => {
+  test("PRODUCT-005 resolves erDiagram entities to glossary terms and ignores other diagrams", async () => {
     const glossary = `terms:
   - { term: Note, definition: A source file., do_not_use: [] }
   - { term: Harness definition, definition: A harness description., do_not_use: [] }
@@ -1530,29 +1530,29 @@ flowchart LR
 `;
     const { dir, cleanup } = await stage1({ ".constitution/product/glossary.yaml": glossary, ".constitution/product/domain-model.md": model });
     try {
-      const product = validate(dir).filter((x) => x.id === "PRD-005");
+      const product = validate(dir).filter((x) => x.id === "PRODUCT-005");
       expect(product.map((x) => x.severity)).toEqual(["warning", "warning"]);
       expect(product.map((x) => x.message.split(" ")[2])).toEqual(["RENDERING", "BUNDLE"]);
       expect(product[0].file).toBe(".constitution/product/domain-model.md");
       // No glossary file: the check has nothing to resolve against and stays silent.
       unlinkSync(`${dir}/.constitution/product/glossary.yaml`);
-      expect(validate(dir).some((x) => x.id === "PRD-005")).toBe(false);
+      expect(validate(dir).some((x) => x.id === "PRODUCT-005")).toBe(false);
     } finally { cleanup(); }
   });
 
-  test("PRD-005 is silent when the domain model is absent", async () => {
+  test("PRODUCT-005 is silent when the domain model is absent", async () => {
     const { dir, cleanup } = await stage1();
     try {
       unlinkSync(`${dir}/.constitution/product/domain-model.md`);
-      expect(validate(dir).some((x) => x.id === "PRD-005")).toBe(false);
+      expect(validate(dir).some((x) => x.id === "PRODUCT-005")).toBe(false);
     } finally { cleanup(); }
   });
 
-  test("PRD-006 warns on a time constraint whose scale and meter name no statistic", async () => {
+  test("PRODUCT-006 warns on a time constraint whose scale and meter name no statistic", async () => {
     const nfc = (m: any) => m.constraints.data.constraints[0];
-    const prd006 = async (scale: string, meter: string) => (await checksWith((m) => Object.assign(nfc(m), { scale, meter }))).filter((x) => x.id === "PRD-006");
+    const prd006 = async (scale: string, meter: string) => (await checksWith((m) => Object.assign(nfc(m), { scale, meter }))).filter((x) => x.id === "PRODUCT-006");
     // The fixture meter names a median.
-    expect((await checksWith(() => {})).some((x) => x.id === "PRD-006")).toBe(false);
+    expect((await checksWith(() => {})).some((x) => x.id === "PRODUCT-006")).toBe(false);
     const found = await prd006("Wall-clock milliseconds from start to exit", "bun run bench on the reference corpus");
     expect(found.map((x) => `${x.severity} ${x.pointer}`)).toEqual(["warning /constraints/0"]);
     expect(found[0].message).toContain("NFC-01 measures time");

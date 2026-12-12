@@ -179,13 +179,13 @@ const productCheck: Check = (m) => {
   const coveredJobs = new Set<string>();
   m.flows.forEach((fl) => { (fl.data?.capabilities ?? []).forEach((c: string) => coveredCaps.add(c)); if (fl.data?.job) coveredJobs.add(fl.data.job); });
   caps.forEach((c, i) => {
-    if (m.present.architecture && c.priority === "P0" && !coveredCaps.has(c.id)) out.push(f("PRD-001", "error", m.capabilities!.path, `${c.id} is P0 and appears in no flow`, `/capabilities/${i}`));
-    (c.jobs ?? []).forEach((j: string) => { if (!jobIds.has(j)) out.push(f("PRD-003", "error", m.capabilities!.path, `${c.id} cites unknown job ${j}`, `/capabilities/${i}/jobs`)); });
+    if (m.present.architecture && c.priority === "P0" && !coveredCaps.has(c.id)) out.push(f("PRODUCT-001", "error", m.capabilities!.path, `${c.id} is P0 and appears in no flow`, `/capabilities/${i}`));
+    (c.jobs ?? []).forEach((j: string) => { if (!jobIds.has(j)) out.push(f("PRODUCT-003", "error", m.capabilities!.path, `${c.id} cites unknown job ${j}`, `/capabilities/${i}/jobs`)); });
   });
-  jobs.forEach((j, i) => { if (m.present.architecture && j.priority === "P0" && !coveredJobs.has(j.id)) out.push(f("PRD-002", "error", m.jobs!.path, `${j.id} is P0 and has no flow`, `/jobs/${i}`)); });
+  jobs.forEach((j, i) => { if (m.present.architecture && j.priority === "P0" && !coveredJobs.has(j.id)) out.push(f("PRODUCT-002", "error", m.jobs!.path, `${j.id} is P0 and has no flow`, `/jobs/${i}`)); });
   const terms: any[] = m.glossary?.data?.terms ?? [];
   const canon = new Set(terms.map((t) => String(t.term).toLowerCase()));
-  terms.forEach((t, i) => (t.do_not_use ?? []).forEach((s: string) => { if (canon.has(String(s).toLowerCase())) out.push(f("PRD-004", "error", m.glossary!.path, `"${s}" is banned under ${t.term} but is also a canonical term`, `/terms/${i}/do_not_use`)); }));
+  terms.forEach((t, i) => (t.do_not_use ?? []).forEach((s: string) => { if (canon.has(String(s).toLowerCase())) out.push(f("PRODUCT-004", "error", m.glossary!.path, `"${s}" is banned under ${t.term} but is also a canonical term`, `/terms/${i}/do_not_use`)); }));
   return out;
 };
 
@@ -229,7 +229,7 @@ const domainModelCheck: Check = (m) => {
   for (const e of erEntities(readText(m, path))) {
     if (seen.has(e.name)) continue;
     seen.add(e.name);
-    if (!resolves(e.name) && !(e.alias && resolves(e.alias))) out.push(f("PRD-005", "warning", path, `erDiagram entity ${e.name} has no term in product/glossary.yaml; add the term or rename the entity`));
+    if (!resolves(e.name) && !(e.alias && resolves(e.alias))) out.push(f("PRODUCT-005", "warning", path, `erDiagram entity ${e.name} has no term in product/glossary.yaml; add the term or rename the entity`));
   }
   return out;
 };
@@ -244,7 +244,7 @@ const constraintStatCheck: Check = (m) => {
   (m.constraints?.data?.constraints ?? []).forEach((c: any, i: number) => {
     const text = `${c?.scale ?? ""}\n${c?.meter ?? ""}`;
     const bare = text.replace(TIME_RATE, "");
-    if (TIME_MEASURE.some((re) => re.test(bare)) && !STATISTIC.test(text)) out.push(f("PRD-006", "warning", m.constraints!.path, `${c.id} measures time but its scale and meter name no statistic (a percentile such as p95, median, mean, average, max, min, or worst case), so a goal on it cannot be checked`, `/constraints/${i}`));
+    if (TIME_MEASURE.some((re) => re.test(bare)) && !STATISTIC.test(text)) out.push(f("PRODUCT-006", "warning", m.constraints!.path, `${c.id} measures time but its scale and meter name no statistic (a percentile such as p95, median, mean, average, max, min, or worst case), so a goal on it cannot be checked`, `/constraints/${i}`));
   });
   return out;
 };
