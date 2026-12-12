@@ -355,6 +355,64 @@ describe("rewriteText classes", () => {
     }
   });
 
+  describe("a skipped key keeps its whole YAML value", () => {
+    const OD = "reports/open-decisions.yaml";
+    const eol = ["\n", "\r\n"];
+    const bodies: Record<string, string[]> = {
+      "block scalar": ["|", "  Settled against .constitution/prd/vision.md.", "", "  Also prd/jobs.yaml."],
+      "tagged block scalar": ["!!str |", "  Settled against prd/vision.md."],
+      "anchored block scalar": ["&a >", "  Settled against prd/vision.md."],
+      "multi-line plain scalar": ["Settled against", "  prd/vision.md and", "  prd/jobs.yaml"],
+      "multi-line double-quoted scalar": ['"Settled against', '  prd/vision.md and', '  prd/jobs.yaml"'],
+      "comment inside the body": ["|", "  Settled against prd/vision.md.", "  # prd/jobs.yaml", "  more"],
+    };
+    const itemForm = (body: string[], nl: string, ind: string) =>
+      ["decisions:", "  - id: OD-01", `    question: prd/vision.md?`, `    ruling: ${body[0]}`, ...body.slice(1).map((l) => (l ? ind + l : l)),
+        "    blocks:", "      - prd/capabilities.yaml#CAP-001", "  - id: OD-02", "    question: prd/jobs.yaml?", ""].join(nl);
+
+    for (const [name, body] of Object.entries(bodies)) for (const nl of eol) {
+      test(`${name}, ${nl === "\n" ? "LF" : "CRLF"}: body untouched, live siblings and next item rewritten`, () => {
+        const src = itemForm(body, nl, "    ");
+        const { text } = rw(src, OD);
+        const want = src.replace("question: prd/vision.md?", "question: product/vision.md?")
+          .replace("      - prd/capabilities.yaml#CAP-001", "      - product/capabilities.yaml#CAP-001")
+          .replace("question: prd/jobs.yaml?", "question: product/jobs.yaml?");
+        expect(text).toBe(want);
+      });
+    }
+
+    for (const nl of eol) {
+      test(`${nl === "\n" ? "LF" : "CRLF"}: an empty value followed by a block sequence at the key column`, () => {
+        const src = ["decisions:", "  - id: OD-01", "    ruling:", "    - prd/vision.md", "    - prd/jobs.yaml", "    blocks:", "      - prd/capabilities.yaml#CAP-001", ""].join(nl);
+        const { text } = rw(src, OD);
+        expect(text).toBe(src.replace("      - prd/capabilities.yaml#CAP-001", "      - product/capabilities.yaml#CAP-001"));
+      });
+
+      test(`${nl === "\n" ? "LF" : "CRLF"}: a top-level skipped key with a same-indent sequence ends at the next top-level key`, () => {
+        const src = ["ruling:", "- prd/vision.md", "- prd/jobs.yaml", "question: prd/vision.md?", ""].join(nl);
+        const { text } = rw(src, OD);
+        expect(text).toBe(src.replace("question: prd/vision.md?", "question: product/vision.md?"));
+      });
+
+      test(`${nl === "\n" ? "LF" : "CRLF"}: a skipped key at the end of the file`, () => {
+        for (const tail of ["", nl]) {
+          const src = ["decisions:", "  - id: OD-01", "    ruling: |", "      prd/vision.md"].join(nl) + tail;
+          expect(rw(src, OD).text).toBe(src);
+        }
+      });
+    }
+
+    test("a same-indent sequence does not belong to a ruling that has an inline value", () => {
+      const src = "decisions:\n  - id: OD-01\n    ruling: done\n    blocks:\n    - prd/capabilities.yaml#CAP-001\n";
+      expect(rw(src, OD).text).toBe(src.replace("- prd/capabilities", "- product/capabilities"));
+    });
+
+    test("a block scalar under a key that is not skipped is still rewritten", () => {
+      const src = "decisions:\n  - id: OD-01\n    question: |\n      Does prd/vision.md hold?\n    ruling: |\n      prd/vision.md\n";
+      expect(rw(src, OD).text).toBe(src.replace("Does prd/vision.md", "Does product/vision.md"));
+    });
+  });
+
   test("prose rewrites only exact path references, not the word prd", () => {
     const src = "The prd stage and the PRD vocabulary stay.\nRead `.constitution/prd/vision.md` and prd/capabilities.yaml#CAP-001 first.\nSee src/prd/render.ts, prd/unknown.md, and prd/architecture notes.\nThe tree prd/ moved.\n";
     const { text, out } = rw(src, "architecture/strategy.md");
