@@ -12,13 +12,13 @@ metadata:
 
 {% endif %}# Designing solution architecture
 
-Stage 2 of the four-stage documentation pipeline. It reads the product requirements under `.constitution/prd/` and writes the logical system design under `.constitution/architecture/`, which binds Stages 3 and 4.
+Stage 2 of the four-stage documentation pipeline. It reads the product requirements under `.constitution/product/` and writes the logical system design under `.constitution/architecture/`, which binds Stages 3 and 4.
 
-Read `references/framework-overview.md` before you start, and read the archetype block in `constitution.yaml` and the meters in `prd/constraints.yaml` before choosing diagram types or resilience tactics; don't assume a web container topology. Schemas live in `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/assets/schemas/`; run `validate` before declaring the pass complete.
+Read `references/framework-overview.md` before you start, and read the archetype block in `constitution.yaml` and the meters in `product/constraints.yaml` before choosing diagram types or resilience tactics; don't assume a web container topology. Schemas live in `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/assets/schemas/`; run `validate` before declaring the pass complete.
 
 ## Inputs
 
-1. **Upstream requirements.** Every file in `prd/`, plus the archetype. Jobs, capabilities, constraints, and the glossary are binding.
+1. **Upstream requirements.** Every file in `product/`, plus the archetype. Jobs, capabilities, constraints, and the glossary are binding.
 2. **Codebase reality.** In Brownfield or Evolution mode, inspect the repository and describe what exists, citing paths as `repository` evidence on the boundaries they settle. Delegate the survey of a large repository to read-only subagents, naming the model on each dispatch, and verify every path you cite yourself.
 3. **Conversation history.** Apply decisions already settled in the session as `ruling` evidence.
 4. **Open decisions.** Read `reports/open-decisions.yaml`; a boundary or flow that depends on an open entry is `certainty: open`.
@@ -42,7 +42,7 @@ Read `references/framework-overview.md` before you start, and read the archetype
 - Naming concrete database, cache, or message queue products
 - Requiring vendor review frameworks
 - Writing code-level interface contracts, APIs, data schemas, or physical table schemas
-- Changing or expanding the product scope that `prd/` owns
+- Changing or expanding the product scope that `product/` owns
 - Breaking work into task lists or tickets
 
 ## Output contract
@@ -59,7 +59,7 @@ Prose holding the structure diagram of logical boundaries, not necessarily C4 co
 
 ### `architecture/flows/<slug>.md`, front matter schema `flow.schema.json`
 
-One flow per P0 job in `prd/jobs.yaml`, named for the job, with front matter naming the job, the capabilities the flow realizes, the boundaries it crosses, the view, and certainty. A flow is a story with consumers, not a diagram per capability; also write a P1 job's flow when it carries a real failure path worth designing. The validator requires every P0 capability in at least one flow and, once `tech-spec/` or `tasks/` is present, warns on a flow nothing references.
+One flow per P0 job in `product/jobs.yaml`, named for the job, with front matter naming the job, the capabilities the flow realizes, the boundaries it crosses, the view, and certainty. A flow is a story with consumers, not a diagram per capability; also write a P1 job's flow when it carries a real failure path worth designing. The validator requires every P0 capability in at least one flow and, once `tech-spec/` or `tasks/` is present, warns on a flow nothing references.
 
 The body holds the behavior view that fits what must be reasoned about: `sequence` for request, message, or user-operation paths; `state` for lifecycle, protocol, or mode-rich behavior; `dag` for ML and ETL lineage; `timing` for deadline-bound embedded paths; `value-flow` for Web3 value movement. Every flow ends with a failure path: what happens when communication, hardware, or an invariant fails.
 
@@ -71,7 +71,7 @@ In greenfield, the pattern, the topology, and the protocol categories are the ch
 
 ### `architecture/resilience.md`
 
-Cross-cutting logical design for security and identity, failure handling, telemetry, configuration, and state integrity. Default tactics by surface, adapted to the PRD meters:
+Cross-cutting logical design for security and identity, failure handling, telemetry, configuration, and state integrity. Default tactics by surface, adapted to the product meters:
 
 | Surfaces | Logical defaults |
 | :--- | :--- |
@@ -84,11 +84,11 @@ Cross-cutting logical design for security and identity, failure handling, teleme
 
 ### `architecture/risks.md`
 
-Structural risks and logical debt, each with a mitigation or follow-up, calling out assumptions whose failure would change a boundary, flow, or PRD meter. For a decision-changing uncertainty, name the cheapest executable pilot or probe and the dependent work it holds, and route its execution to the interview or Stage 3 rather than expanding speculative design to hide the uncertainty. Add STRIDE threat notes, with depth scaled to risk, when trust boundaries, multi-tenant data, money movement, or safety impact exist.
+Structural risks and logical debt, each with a mitigation or follow-up, calling out assumptions whose failure would change a boundary, flow, or product meter. For a decision-changing uncertainty, name the cheapest executable pilot or probe and the dependent work it holds, and route its execution to the interview or Stage 3 rather than expanding speculative design to hide the uncertainty. Add STRIDE threat notes, with depth scaled to risk, when trust boundaries, multi-tenant data, money movement, or safety impact exist.
 
 ### `architecture/changelog.yaml`, schema `changelog.schema.json`
 
-Add this pass's entry with the SemVer bump and the `upstream` field naming the `prd/` version it was written against.
+Add this pass's entry with the SemVer bump and the `upstream` field naming the `product/` version it was written against.
 
 ## Certainty in Stage 2
 
@@ -101,7 +101,7 @@ Put this pass in an identifiable constitution commit with no code in it. It can 
 ## Validation checklist
 
 - [ ] `validate` reports no errors; warnings are listed in your closing report.
-- [ ] Every major design decision traces to a PRD record or repository evidence.
+- [ ] Every major design decision traces to a product record or repository evidence.
 - [ ] Archetype and constraint meters visibly shaped topology, views, and resilience choices.
 - [ ] Nothing from Forbidden decisions leaked in: no vendor or engine names, code-level contracts, or physical schemas.
 - [ ] Every P0 job has a flow and every P0 capability appears in one; no flow exists for a capability alone.

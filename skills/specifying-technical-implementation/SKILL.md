@@ -16,7 +16,7 @@ Stage 3 of the four-stage documentation pipeline. Read `references/framework-ove
 
 `tech-spec/` records decisions and points at the code without copying it. Raw artifacts (SQL, migrations, OpenAPI, AsyncAPI, JSON Schema, `.proto`, public headers) live where the code builds from them, because a copy in `tech-spec/` doubles every change and turns ordinary code edits into spec-patch cycles.
 
-Read the archetype in `constitution.yaml` and the operator preferences in `prd/vision.md`; don't default to HTTP/OpenAPI unless an HTTP API surface exists. Schemas live in `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/assets/schemas/`; run `validate` before declaring the pass complete.
+Read the archetype in `constitution.yaml` and the operator preferences in `product/vision.md`; don't default to HTTP/OpenAPI unless an HTTP API surface exists. Schemas live in `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/assets/schemas/`; run `validate` before declaring the pass complete.
 
 ## Passes
 
@@ -39,7 +39,7 @@ For `pass: execution-patch`, skip the full-pass survey, artifact creation, and d
 
 ## Inputs
 
-1. **Upstream files.** All of `prd/` and `architecture/`; archetype, constraints, boundaries, and flows are binding.
+1. **Upstream files.** All of `product/` and `architecture/`; archetype, constraints, boundaries, and flows are binding.
 2. **Codebase reality.** In Brownfield or Evolution mode, the existing stack, dependencies, layout, and artifacts are `repository` evidence; cite the lockfile and paths. `derive` reports where `stack.yaml` pins and the `guidelines.md` layout disagree with the tree and the lockfile.
 3. **Conversation history and the interview record.** Session decisions are `ruling` evidence; pinned sources a preceding interview recorded are `external` evidence, cited with their `version` and date rather than fetched again.
 4. **Open decisions.** Read `reports/open-decisions.yaml`; a pin, sidecar, or ADR that depends on an open entry is `open`.
@@ -104,7 +104,7 @@ One file per expensive-to-reverse choice: contract family, persistence engine, c
 
 #### Design it twice
 
-For every ADR-level choice the user hasn't already ruled on in the session, get two independent designs before you recommend one, reusing any the interview already obtained for the same decision. Dispatch two designers on available approved models, preferably different models or runtimes, through the harness's native delegation tool or an available runtime adapter; don't make another provider a prerequisite. Give both the same brief (the question, binding architecture boundaries and flows, PRD constraint meters, and operator preferences), and withhold your own view and each other's output.
+For every ADR-level choice the user hasn't already ruled on in the session, get two independent designs before you recommend one, reusing any the interview already obtained for the same decision. Dispatch two designers on available approved models, preferably different models or runtimes, through the harness's native delegation tool or an available runtime adapter; don't make another provider a prerequisite. Give both the same brief (the question, binding architecture boundaries and flows, product constraint meters, and operator preferences), and withhold your own view and each other's output.
 
 {% if harness.id == "claude" %}Use the Agent tool for native workers; use a runtime adapter only when available and chosen.{% elif harness.id == "codex" %}Use `collaboration.spawn_agent` with `fork_turns: "none"` for native Codex roles. For approved Claude designers, research workers, or a Claude caller, read [Coordinate Codex and Claude](~/.codex/skills/constitution-tooling/references/codex-claude-bridge.md); preserve fresh contexts, the reporting contract, and concurrent sends with one blocking receive waiter. Use an available adapter for another chosen runtime.{% elif harness.id == "antigravity" %}Use `invoke_subagent` with `TypeName: "research"`, the approved `Model` tier (`"pro"`, `"flash"`, `"flash_lite"`, or `"inherit"`), and a self-contained brief; use an available adapter (`codex-subagent` or `pi-subagent`) for another chosen runtime or external model ID.{% elif harness.id == "devin-cloud" %}Use `devin_session_create` with `notify_on_response=true` for each fresh-context role. Each child has its own VM: give it the repository, branch to work on and push, plan file path and contents, skill to invoke, bounded authority, revision, and proof to return. Select the approved model through the child’s batch-level `devin_mode`. Wait for the settle notification, never poll; read results with `devin_session_interact` action=`get` or `get_messages`, and send messages with action=`message`. Children report in their final message, optionally using `structured_output_schema`. Fetch their pushed branches before verifying or integrating results.{% elif harness.id == "devin-cli" %}Use `run_subagent` with a self-contained brief: `subagent_general` for a designer or spike that writes scratch files, `subagent_explore` for read-only research needing no commands. There is no per-call model selection: `subagent_general` runs on your model and `subagent_explore` on the default subagent model.{% else %}Use `spawn_subagent` with the approved model and a self-contained brief; use an available adapter for another chosen runtime.{% endif %}{% if harness.id == "claude" or harness.id == "codex" or harness.id == "grok" %} A Devin designer, spike, or research worker runs headless per [Run Devin CLI headless](~/.{{ harness.id }}/skills/constitution-tooling/references/devin-cli-headless.md); research needing no commands can use permission mode `auto`.{% endif %}
 
@@ -146,7 +146,7 @@ The validator warns when raw artifacts sit next to their sidecars. Move them in 
 
 ### `tech-spec/changelog.yaml`, schema `changelog.schema.json`
 
-Add this pass's entry with the SemVer bump and the `upstream` field naming the `prd/` and `architecture/` versions.
+Add this pass's entry with the SemVer bump and the `upstream` field naming the `product/` and `architecture/` versions.
 
 ## The alignment pass
 

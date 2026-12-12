@@ -5,4 +5,4 @@ metadata:
   family: 'ai-project-development-framework'
   stage: '4'
   artifact: '.constitution/tasks/ | .constitution/constitution.yaml concurrency'
-  upstream: '.constitution/tech-spec/ | .constitution/architecture/ | .constitution/prd/'
+  upstream: '.constitution/tech-spec/ | .constitution/architecture/ | .constitution/product/'
