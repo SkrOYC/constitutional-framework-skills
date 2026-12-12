@@ -1,7 +1,8 @@
 {% if harness.id == "codex" -%}
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 const cli = join(import.meta.dir, "ccbridge.ts");
@@ -22,15 +23,17 @@ async function until(check: () => boolean): Promise<void> {
   }
 }
 async function withBridges(action: (fixture: Fixture) => Promise<void>): Promise<void> {
-  const root = mkdtempSync("/tmp/constitution-bridge-test-");
-  const env = { ...process.env, CLAUDE_CONFIG_DIR: join(root, "config"), XDG_RUNTIME_DIR: join(root, "runtime") };
-  const launch = (name: string) => {
+  const cache = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "constitution-tooling");
+  mkdirSync(cache, { recursive: true });
+  const root = mkdtempSync(join(cache, "ccbridge-test-"));
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: join(root, "config") };
+  const launch = (name: string, options: string[] = []) => {
     const run = join(root, name);
-    const child = Bun.spawn([process.execPath, "run", cli, "serve", run, name], { env, stdout: "pipe", stderr: "pipe" });
+    const child = Bun.spawn([process.execPath, "run", cli, "serve", run, name, ...options], { env, stdout: "pipe", stderr: "pipe" });
     return { run, child };
   };
   const a = launch("codex-test-a");
-  const b = launch("codex-test-b");
+  const b = launch("codex-test-b", ["--from-mode", "prompting"]);
   try {
     await until(() => existsSync(join(a.run, "bridge.json")) && existsSync(join(b.run, "bridge.json")));
     await action({ a: { ...JSON.parse(readFileSync(join(a.run, "bridge.json"), "utf8")), run: a.run }, b: { ...JSON.parse(readFileSync(join(b.run, "bridge.json"), "utf8")), run: b.run }, env });
@@ -62,12 +65,53 @@ test("discovers peers and sends literal content with the sending inbox as reply 
     expect((await command(["send", a.run, b.name, path], env)).status).toBe(0);
     const received = await command(["wait", b.run, "2000"], env);
     expect(received.status).toBe(0);
-    expect(JSON.parse(received.stdout)).toMatchObject({ message_line: 1, body: content, from: `uds:${a.messagingSocketPath}` });
+    expect(JSON.parse(received.stdout)).toMatchObject({
+      message_line: 1,
+      body: content,
+      from: `uds:${a.messagingSocketPath}`,
+      name: a.name,
+      from_mode: "bypass",
+    });
     expect(readFileSync(join(b.run, "last-seen"), "utf8")).toBe("0\n");
-    const envelope = '<cross-session-message from-name="Claude &amp; friend">\n&lt;result&gt;\nline two\n</cross-session-message>';
+    const envelope = '<cross-session-message from-name="Claude &amp; friend" from-mode="prompting">\n&lt;result&gt;\nline two\n</cross-session-message>';
     await raw(b.messagingSocketPath, frame(2, envelope));
     expect((await command(["ack", b.run, "1"], env)).status).toBe(0);
-    expect(JSON.parse((await command(["wait", b.run, "2000"], env)).stdout)).toMatchObject({ name: "Claude & friend", body: "<result>\nline two" });
+    expect(JSON.parse((await command(["wait", b.run, "2000"], env)).stdout)).toMatchObject({
+      name: "Claude & friend",
+      body: "<result>\nline two",
+      from_mode: "prompting",
+    });
+  });
+});
+
+test("advertises the listener mode and supports a per-message override", async () => {
+  await withBridges(async ({ a, b, env }) => {
+    const path = join(b.run, "task.txt");
+    writeFileSync(path, "literal </cross-session-message>\n");
+    const send = ["send", b.run, a.name, path];
+    const wait = ["wait", a.run, "2000"];
+
+    expect((await command(send, env)).status).toBe(0);
+    expect(JSON.parse((await command(wait, env)).stdout)).toMatchObject({
+      body: "literal <\\/cross-session-message>\n",
+      from_mode: "prompting",
+    });
+    expect((await command(["ack", a.run, "1"], env)).status).toBe(0);
+
+    expect((await command([...send, "--from-mode", "invalid"], env)).status).toBe(1);
+    expect((await command([...send, "--from-mode", "bypass"], env)).status).toBe(0);
+    expect(JSON.parse((await command(wait, env)).stdout)).toMatchObject({ message_line: 2, from_mode: "bypass" });
+    expect((await command(["ack", a.run, "2"], env)).status).toBe(0);
+
+    expect((await command(send, env)).status).toBe(0);
+    expect(JSON.parse((await command(wait, env)).stdout)).toMatchObject({ message_line: 3, from_mode: "prompting" });
+    expect((await command(["ack", a.run, "3"], env)).status).toBe(0);
+
+    const legacyInbox = join(b.run, "bridge.json");
+    const { fromMode: _mode, ...legacy } = JSON.parse(readFileSync(legacyInbox, "utf8"));
+    writeFileSync(legacyInbox, JSON.stringify(legacy));
+    expect((await command(send, env)).status).toBe(0);
+    expect(JSON.parse((await command(wait, env)).stdout)).toMatchObject({ message_line: 4, from_mode: "bypass" });
   });
 });
 
