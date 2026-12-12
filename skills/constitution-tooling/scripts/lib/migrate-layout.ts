@@ -110,9 +110,6 @@ function fieldOf(lines: string[], i: number, col: number): string | undefined {
 
 const tokenAt = (line: string, from: number): string => /^[^\s,\]}"'`)]*/.exec(line.slice(from))![0].replace(/[.;:]+$/, "");
 
-/** A YAML block scalar header (`|`, `>-`, `|2`, `>+ # note`): the value is the indented lines that follow. */
-const BLOCK_SCALAR_HEADER = /^[|>](?:[+-]?\d?|\d[+-])\s*(?:#.*)?$/;
-
 type Counters = { machine: LayoutItem[]; operational: LayoutItem[] };
 
 /** Rewrites one file's text under `policy`. Returns the new text; every change is appended to `out`. */
@@ -134,21 +131,24 @@ export function rewriteText(text: string, rel: string, policy: Policy, stems: st
     if (field) item.field = field;
     out[kind].push(item);
   };
-  let skipIndent = -1;
+  // The value of a skipped key: every line below it that is blank, indented deeper than the key, or (for an empty inline value) a sequence item at the key column.
+  let skipped: { keyColumn: number; sequenceAtKeyColumn: boolean } | null = null;
   let upstreamIndent = -1;
   for (let i = 0; i < lines.length; i++) {
     let line = lines[i];
     const yamlLine = !isMd || (fmEnd > 0 && i > 0 && i < fmEnd);
     const indent = line.length - line.trimStart().length;
-    if (skipIndent >= 0) {
-      if (line.trim() && indent <= skipIndent) skipIndent = -1;
-      else continue;
+    const content = line.replace(/\r$/, "");
+    if (skipped) {
+      const sequenceItem = skipped.sequenceAtKeyColumn && indent === skipped.keyColumn && /^-(\s|$)/.test(content.trimStart());
+      if (!content.trim() || indent > skipped.keyColumn || sequenceItem) continue;
+      skipped = null;
     }
     if (yamlLine && policy.skipKeys) {
-      const k = /^(\s*(?:-\s+)?)([A-Za-z_][\w-]*):\s*(.*)$/.exec(line);
+      const k = /^(\s*(?:-\s+)?)([A-Za-z_][\w-]*):(?=\s|$)\s*(.*)$/.exec(content);
       if (k && policy.skipKeys.includes(k[2])) {
-        const value = k[3].trim();
-        if (value === "" || BLOCK_SCALAR_HEADER.test(value)) skipIndent = k[1].length;
+        const inline = k[3].trim();
+        skipped = { keyColumn: k[1].length, sequenceAtKeyColumn: inline === "" || inline.startsWith("#") };
         continue;
       }
     }
