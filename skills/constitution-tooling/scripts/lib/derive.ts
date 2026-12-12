@@ -4,7 +4,7 @@
 // rewritten block are lost, as with reconcile.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { exists, loadModel, type Model } from "./model.ts";
+import { exists, loadModel, requireCurrentLayout, type Model } from "./model.ts";
 import { commandResolves, lockfileVersions } from "./repo.ts";
 import { prependChangelogEntry, toBlockYaml } from "./yaml.ts";
 
@@ -19,6 +19,7 @@ function bumpPatch(version: string): string {
 }
 
 export function derive(root: string, opts: { write?: boolean; date?: string } = {}): DeriveResult {
+  requireCurrentLayout(root);
   const m: Model = loadModel(root);
   if (!m.present["tech-spec"]) throw new Error("derive needs .constitution/tech-spec/; Stage 3 has not been executed");
   const date = opts.date ?? new Date().toISOString().slice(0, 10);

@@ -2,7 +2,7 @@
 // Greenfield init writes Stage 1 only. init --stage adds one later stage to an existing tree.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { detectStages, isStageId, type StageId } from "./model.ts";
+import { detectStages, isStageId, requireCurrentLayout, type StageId } from "./model.ts";
 import { loadYamlFile, toBlockYaml } from "./yaml.ts";
 
 export interface InitOptions {
@@ -133,6 +133,7 @@ function writeTasks(w: { yaml: (rel: string, data: unknown) => void }, date: str
 export function initConstitution(root: string, o: InitOptions): string[] {
   requireInitIdentity(o.acronym, o.archetype);
   const cdir = join(root, ".constitution");
+  requireCurrentLayout(root);
   if (existsSync(cdir)) throw new Error(`${cdir} already exists; pass --stage product|architecture|tech-spec|tasks to add a stage`);
   const date = o.date ?? new Date().toISOString().slice(0, 10);
   const w = writer(cdir);
@@ -146,6 +147,7 @@ export function initConstitution(root: string, o: InitOptions): string[] {
 
 export function initStage(root: string, stage: StageId, o: InitStageOptions = {}): string[] {
   const cdir = join(root, ".constitution");
+  requireCurrentLayout(root);
   if (!existsSync(cdir)) throw new Error(`no .constitution under ${root}; run init --acronym ABC --archetype <name> first`);
   if (!isStageId(stage)) throw new Error(`unknown stage ${stage}; use product, architecture, tech-spec, or tasks`);
   const present = detectStages(cdir);

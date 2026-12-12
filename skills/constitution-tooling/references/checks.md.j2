@@ -21,6 +21,7 @@ Every finding `validate` prints carries one of these ids. Severity is fixed per 
 | STR-005 | error | An evidence directory has no manifest; a listed file is missing; a listed bytes or sha256 differs from the file; or a file a later run compares against has no sha256, meaning every file of a `benchmark`, `stat_threshold`, or `visual_regression` manifest and any file whose `role` starts with `baseline` or `measurement` (any case). Digests are optional on other files. `produced.commit` is the head the evidence was verified at and is never checked for staleness |
 | STR-006 | error / warning | A research file is not markdown (error) or has no front matter owner (warning). `research/README.md` is exempt from both |
 | STR-007 | error | An active epic uses the reserved id `OD`, which names spikes owned by a register entry |
+| STR-008 | error | The Stage 1 layout is legacy or ambiguous: `.constitution/` has only the pre-v0.1.0 `prd/` directory (legacy), or both `prd/` and `product/` (ambiguous). `validate` stops at this one finding and returns nothing else, so the missing-file and unknown-record errors a stale layout would cascade into never appear; it checks nothing further until the layout is current. For a legacy layout the message gives the exact `migrate-layout --root <repo>` command to run; an ambiguous layout has to be resolved by hand first, because `migrate-layout` refuses while both exist. `render`, `derive`, `reconcile`, `init`, `migrate`, `format`, and `check-plan` refuse with the same message and exit 2 rather than read the tree |
 
 ## Versions
 
