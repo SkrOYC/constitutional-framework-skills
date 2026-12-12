@@ -6,6 +6,7 @@ metadata:
   stage: {{ metadata.stage | yaml_str }}
   artifact: {{ metadata.artifact | yaml_str }}
   upstream: {{ metadata.upstream | yaml_str }}
+  version: {{ metadata.version | yaml_str }}
 ---
 
 {% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}`<skills-root>` is the parent directory of this invoked skill’s `Base directory: <dir>`.

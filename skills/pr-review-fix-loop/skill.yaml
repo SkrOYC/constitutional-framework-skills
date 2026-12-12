@@ -1,3 +1,5 @@
 skillprism: '1'
 name: pr-review-fix-loop
 description: 'Run independent review and coherent repair batches after a PR exists. Triage grounded findings, test recurring failure premises, reuse valid evidence, and verify the changed scope until required coverage is complete or a concrete blocker remains. Uses reviewing-pull-requests, approved subagent runtimes, git, and gh; does not grant merge authority.'
+metadata:
+  version: '0.1.0'

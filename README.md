@@ -124,7 +124,8 @@ dist/<harness>/         # build output (gitignored)
 The framework version lives in the root `VERSION` file, and `CHANGELOG.md` records each release. To cut a release:
 
 1. Update `VERSION` to the new `X.Y.Z`.
-2. Add a `vX.Y.Z` entry to `CHANGELOG.md`.
-3. Verify: `validate`, `build --force`, and the constitution-tooling tests (see `AGENTS.md`).
-4. Merge the release branch.
-5. Tag the merge commit `vX.Y.Z`.
+2. Run `bun scripts/sync-skill-versions.ts` to copy it into every skill's `metadata.version`, which each rendered `SKILL.md` carries in its frontmatter (the agentskills.io convention).
+3. Add a `vX.Y.Z` entry to `CHANGELOG.md`.
+4. Verify: `bun scripts/sync-skill-versions.ts --check`, `validate`, `build --force`, and the constitution-tooling tests (see `AGENTS.md`).
+5. Merge the release branch.
+6. Tag the merge commit `vX.Y.Z`.

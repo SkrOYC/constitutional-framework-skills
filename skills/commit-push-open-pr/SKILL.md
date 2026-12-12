@@ -1,6 +1,8 @@
 ---
 name: {{ skill_name | yaml_str }}
 description: {{ skill_description | yaml_str }}
+metadata:
+  version: {{ metadata.version | yaml_str }}
 ---
 
 # Commit, push, and open a PR

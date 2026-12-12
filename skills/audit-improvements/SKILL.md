@@ -5,6 +5,7 @@ metadata:
   family: {{ metadata.family | yaml_str }}
   stage: {{ metadata.stage | yaml_str }}
   artifact: {{ metadata.artifact | yaml_str }}
+  version: {{ metadata.version | yaml_str }}
 ---
 
 # Audit improvements

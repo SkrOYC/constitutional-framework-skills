@@ -14,6 +14,7 @@ if [[ -z "$plugin_version" ]]; then
   printf '%s is empty; cannot determine the plugin version\n' "$version_file" >&2
   exit 1
 fi
+bun "$repo_root/scripts/sync-skill-versions.ts" --check
 export SKILLPRISM_VERSION=0.6.0
 bunx skillprism@0.6.0 build --force
 

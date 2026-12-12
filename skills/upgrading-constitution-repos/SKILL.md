@@ -4,6 +4,7 @@ description: {{ skill_description | yaml_str }}
 metadata:
   family: {{ metadata.family | yaml_str }}
   companion: {{ metadata.companion | yaml_str }}
+  version: {{ metadata.version | yaml_str }}
 ---
 
 {% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}`<skills-root>` is the parent directory of this invoked skill’s `Base directory: <dir>`.
