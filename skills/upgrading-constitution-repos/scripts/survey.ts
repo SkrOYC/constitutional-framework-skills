@@ -1,12 +1,14 @@
 #!/usr/bin/env bun
 // Read-only survey of one repository's constitution before (and after) the
-// upgrade to code-owned artifacts, live verification, and estimate hygiene.
+// upgrade to the product/ layout, code-owned artifacts, live verification, and
+// estimate hygiene.
 // Usage: bun survey.ts --root <repo> [--json]
 // Never writes anything: it runs `validate --json` and `derive --json`, reads
-// git and gh state, and hashes files.
+// git and gh state, and hashes files. On a legacy prd/ layout it also runs
+// `migrate-layout --dry-run --json`, which edits nothing.
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 
 const CLI = join(import.meta.dir, "..", "..", "constitution-tooling", "scripts", "cli.ts");
@@ -32,6 +34,22 @@ function run(cmd: string[], cwd = root): { code: number; out: string } {
   return { code: p.exitCode ?? 1, out: p.stdout.toString() };
 }
 
+function parseJson<T>(text: string, fallback: T): T {
+  try {
+    return text.trim() ? (JSON.parse(text) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function isDir(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 function sha(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
@@ -50,8 +68,17 @@ const cliSource = readFileSync(CLI, "utf8");
 const toolingOk = cliSource.includes("derive") && cliSource.includes("check-plan");
 
 // Gates: the upgrade runs only between waves, on a clean default branch.
-const constitution = yaml(join(C, "constitution.yaml"));
+// A markdown-only constitution has no constitution.yaml.
+const structured = existsSync(join(C, "constitution.yaml"));
+const constitution = structured ? yaml(join(C, "constitution.yaml")) : {};
 const defaultBranch: string = constitution.default_branch ?? "main";
+const schemaVersion: number | null = typeof constitution.schema_version === "number" ? constitution.schema_version : null;
+
+// Stage 1 layout: the same directory check constitution-tooling's detectStage1Layout makes.
+const hasProduct = isDir(join(C, "product"));
+const hasPrd = isDir(join(C, "prd"));
+const stage1Layout: "product" | "legacy" | "ambiguous" | "none" = hasProduct && hasPrd ? "ambiguous" : hasPrd ? "legacy" : hasProduct ? "product" : "none";
+const layoutCurrent = stage1Layout === "product" || stage1Layout === "none";
 const branch = run(["git", "branch", "--show-current"]).out.trim();
 const dirty = run(["git", "status", "--porcelain"]).out.trim().split("\n").filter(Boolean);
 const worktreeList = run(["git", "worktree", "list"]).out.trim().split("\n").filter(Boolean).slice(1);
@@ -63,7 +90,12 @@ const activeEpics = existsSync(epicsDir) ? readdirSync(epicsDir).filter((f) => f
 const inProgress: string[] = [];
 const epicData: Record<string, any> = {};
 for (const f of activeEpics) {
-  const e = yaml(join(epicsDir, f));
+  let e: any;
+  try {
+    e = yaml(join(epicsDir, f));
+  } catch {
+    continue;
+  }
   epicData[f] = e;
   for (const t of e.tickets ?? []) if (t.status && !["planned", "done", "deferred"].includes(t.status)) inProgress.push(`${t.id} (${t.status})`);
 }
@@ -71,13 +103,84 @@ const plansDirs = [".claude", ".codex", ".grok", ".agents", ".devin"].map((h) =>
 const plans = plansDirs.flatMap((dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".md")) : []));
 
 // Validator and derive findings.
+// A legacy or ambiguous layout makes validate report one STR-008 finding and derive refuse. The layout phase owns that
+// finding, so it is reported in the layout section rather than counted as a pre-existing validate error.
 const v = run(["bun", "run", CLI, "validate", "--root", root, "--json"]);
-const findings: Finding[] = JSON.parse(v.out || "[]");
-const d = run(["bun", "run", CLI, "derive", "--root", root, "--json"]);
-const drift: Finding[] = d.out.trim() ? (JSON.parse(d.out).findings ?? []) : [];
+const allFindings: Finding[] = parseJson(v.out, []);
+const layoutFindings = allFindings.filter((f) => f.id === "STR-008");
+const findings = allFindings.filter((f) => f.id !== "STR-008");
+const d = layoutCurrent && structured ? run(["bun", "run", CLI, "derive", "--root", root, "--json"]) : { code: 0, out: "" };
+const drift: Finding[] = parseJson<any>(d.out, {}).findings ?? [];
 const byId = (id: string) => findings.filter((f) => f.id === id);
 const counts: Record<string, number> = {};
 for (const f of findings) if (f.severity !== "info") counts[`${f.severity} ${f.id}`] = (counts[`${f.severity} ${f.id}`] ?? 0) + 1;
+
+// Layout migration facts. The dry run is read-only; it classifies every prd reference under .constitution/ and lists
+// the ones outside it.
+type LayoutItem = { path: string; line?: number; field?: string; before?: string; after?: string; class?: string };
+const dry = stage1Layout === "legacy" ? run(["bun", "run", CLI, "migrate-layout", "--root", root, "--dry-run", "--json"]) : null;
+const dryRun: Record<string, any> | null = dry && dry.code === 0 ? parseJson<Record<string, any>>(dry.out, {}) : null;
+const machineRefs: Record<string, number> = {};
+for (const item of (dryRun?.rewritten_machine_references ?? []) as LayoutItem[]) {
+  const field = item.field ?? "";
+  const cls =
+    field === "schema_version" ? "schema_version"
+    : field === "upstream.prd" ? "upstream.prd keys"
+    : field === "stage" || field === "directory" ? "stage/directory values"
+    : field === "record" ? "settled record paths"
+    : field === "blocks" ? "open-decision blocks"
+    : item.path.startsWith(".constitution/tasks/epics/") ? "active-epic refs"
+    : "other path references";
+  machineRefs[cls] = (machineRefs[cls] ?? 0) + 1;
+}
+const layoutCounts = dryRun
+  ? {
+      machine_by_class: machineRefs,
+      renamed_files: (dryRun.renamed_files ?? []).length,
+      operational_text: (dryRun.rewritten_operational_text ?? []).length,
+      preserved_historical: (dryRun.preserved_historical_references ?? []).length,
+      external: (dryRun.external_references ?? []).length,
+      warnings: (dryRun.warnings ?? []) as string[],
+    }
+  : null;
+
+// Exact .constitution/prd references outside .constitution/, from tracked files only.
+const prdOutside = run(["git", "grep", "-n", "-E", "\\.constitution/prd([^A-Za-z0-9_-]|$)", "--", ".", ":!.constitution"]).out.split("\n").filter(Boolean);
+const prdOutsideFiles = [...new Set(prdOutside.map((l) => l.split(":")[0]))];
+
+// Interview report filenames.
+const reportsDir = join(C, "reports");
+const reportNames = existsSync(reportsDir) ? readdirSync(reportsDir) : [];
+const interviewReports = {
+  legacy: reportNames.filter((n) => /-interview-prd\.md$/.test(n)),
+  current: reportNames.filter((n) => /-interview-product\.md$/.test(n)),
+};
+
+// Fast-lane commits after the watermark whose Settles trailers still name prd/.... Trailers are immutable, so pending
+// ones must be reconciled before the layout moves.
+const tasksLogPath = join(C, "tasks", "changelog.yaml");
+let watermark: string | null = null;
+if (existsSync(tasksLogPath)) {
+  try {
+    for (const e of yaml(tasksLogPath)?.entries ?? []) {
+      if (typeof e?.fast_lane_through === "string") {
+        watermark = e.fast_lane_through;
+        break;
+      }
+    }
+  } catch {}
+}
+const watermarkValid = !watermark || run(["git", "cat-file", "-e", `${watermark}^{commit}`]).code === 0;
+const pendingFastLane: { sha: string; subject: string; settles: string[] }[] = [];
+if (watermarkValid) {
+  const fmt = "--format=%H%x1f%s%x1f%(trailers:key=Constitution-Lane,valueonly,separator=%x1d)%x1f%(trailers:key=Settles,valueonly,separator=%x1d)%x1e";
+  for (const rec of run(["git", "log", fmt, watermark ? `${watermark}..HEAD` : "HEAD"]).out.split("\x1e")) {
+    const [commitSha, subject, lane, settles] = rec.replace(/^\n/, "").split("\x1f");
+    if (!commitSha || !lane?.split("\x1d").some((x) => x.trim().toLowerCase() === "fast")) continue;
+    const prdSettles = (settles ?? "").split("\x1d").map((x) => x.trim()).filter((x) => /^(\.constitution\/)?prd\//.test(x));
+    if (prdSettles.length) pendingFastLane.push({ sha: commitSha.slice(0, 9), subject, settles: prdSettles });
+  }
+}
 
 // Legacy artifacts: find where the code already carries each one.
 const tracked = run(["git", "ls-files"]).out.split("\n").filter((p) => p && !p.startsWith(".constitution/"));
@@ -120,6 +223,21 @@ const staleSurfaces = surfaceGlobs.filter((g) => g.startsWith(".constitution/tec
 const report = {
   root,
   tooling_ok: toolingOk,
+  layout: {
+    stage1: stage1Layout,
+    format: structured ? "structured" : "markdown-only",
+    schema_version: schemaVersion,
+    validate_findings: layoutFindings.map((f) => f.message),
+    legacy_references: layoutCounts,
+    migrate_layout_dry_run_failed: dry !== null && dryRun === null,
+    prd_references_outside_constitution: { files: prdOutsideFiles, occurrences: prdOutside.length },
+    interview_reports: interviewReports,
+    fast_lane_after_watermark: { watermark, watermark_valid: watermarkValid, settles_referencing_prd: pendingFastLane },
+    active_epics: activeEpics,
+    tickets_in_progress: inProgress,
+    open_prs: openPrs.length,
+    extra_worktrees: worktreeList.length,
+  },
   gates: {
     default_branch: defaultBranch,
     on_default_branch: branch === defaultBranch,
@@ -148,7 +266,7 @@ if (asJson) {
 
 const g = report.gates;
 // Hard gates block the upgrade; extra worktrees only need a look, since a merged or abandoned one is harmless.
-const blocked = !toolingOk || !g.on_default_branch || g.dirty_paths > 0 || g.open_prs.length > 0 || g.tickets_in_progress.length > 0 || report.validate.errors > 0;
+const blocked = !toolingOk || pendingFastLane.length > 0 || stage1Layout === "ambiguous" || !g.on_default_branch || g.dirty_paths > 0 || g.open_prs.length > 0 || g.tickets_in_progress.length > 0 || report.validate.errors > 0;
 const lines: string[] = [];
 lines.push(`# Constitution upgrade survey: ${root}`, "");
 lines.push("## Gates", "");
@@ -160,7 +278,21 @@ lines.push(`- Open pull requests: ${g.gh_available ? g.open_prs.length : "unknow
 lines.push(`- Tickets in progress: ${g.tickets_in_progress.length}${g.tickets_in_progress.length ? ` (${g.tickets_in_progress.slice(0, 10).join(", ")})` : ""}`);
 lines.push(`- Plan files under the harness plans directory: ${g.plan_files.length}`);
 lines.push(`- validate errors: ${report.validate.errors}`);
-lines.push("", `**Verdict:** ${blocked ? "BLOCKED. Resolve the gates above first; do not upgrade while a wave or epic is in flight." : "clear to plan the upgrade."}`, "");
+lines.push("", `**Verdict:** ${blocked ? "BLOCKED. Resolve the gates above first; do not upgrade while a wave or epic is in flight." : stage1Layout === "legacy" ? "clear to plan the upgrade, which starts with the layout phase (Stage 1 is still under prd/)." : "clear to plan the upgrade."}`, "");
+lines.push("## Stage 1 layout", "");
+lines.push(`- Layout: ${stage1Layout}${stage1Layout === "legacy" ? " (pre-v0.1.0 prd/; the layout phase runs first)" : stage1Layout === "ambiguous" ? " (both prd/ and product/ exist; resolve by hand, migrate-layout refuses)" : stage1Layout === "none" ? " (no Stage 1 directory)" : ""}`);
+lines.push(`- Format: ${report.layout.format}; schema_version: ${schemaVersion ?? "none"}`);
+if (layoutCounts) {
+  const classes = Object.entries(layoutCounts.machine_by_class).sort();
+  lines.push(`- Machine-readable legacy references (dry run): ${classes.length ? classes.map(([k, n]) => `${k} ${n}`).join(", ") : "none"}`);
+  lines.push(`- The dry run also reports: ${layoutCounts.renamed_files} renamed file(s), ${layoutCounts.operational_text} operational text rewrite(s), ${layoutCounts.preserved_historical} preserved historical reference(s), ${layoutCounts.external} external reference(s)`);
+  for (const w of layoutCounts.warnings) lines.push(`  - warning: ${w}`);
+} else if (report.layout.migrate_layout_dry_run_failed) lines.push("- migrate-layout --dry-run failed; run it by hand and read its error");
+lines.push(`- Exact .constitution/prd references outside .constitution/: ${prdOutside.length} in ${prdOutsideFiles.length} file(s)${prdOutsideFiles.length ? ` (${prdOutsideFiles.slice(0, 10).join(", ")}${prdOutsideFiles.length > 10 ? ", ..." : ""})` : ""}`);
+lines.push(`- Interview reports: ${interviewReports.legacy.length} named *-interview-prd.md, ${interviewReports.current.length} named *-interview-product.md`);
+lines.push(`- Active epics: ${activeEpics.length}${activeEpics.length ? ` (${activeEpics.join(", ")})` : ""}; tickets in progress: ${inProgress.length}; open PRs: ${g.gh_available ? openPrs.length : "unknown"}; extra worktrees: ${worktreeList.length}`);
+lines.push(`- Fast-lane commits after fast_lane_through${watermark ? ` (${watermark.slice(0, 9)})` : " (no watermark: all history scanned)"} whose Settles still name prd/: ${watermarkValid ? pendingFastLane.length : "unknown (watermark is not a commit here)"}${pendingFastLane.length ? `\n${pendingFastLane.map((c) => `  - ${c.sha} ${c.subject}: ${c.settles.join(", ")}`).join("\n")}` : ""}`);
+lines.push("");
 lines.push("## Warnings the upgrade addresses", "");
 for (const [k, n] of Object.entries(counts).sort()) lines.push(`- ${k}: ${n}`);
 lines.push("", `derive: ${report.derive.drift} drift finding(s), ${report.derive.report_only} report-only`, "");
