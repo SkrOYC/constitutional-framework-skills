@@ -110,6 +110,9 @@ function fieldOf(lines: string[], i: number, col: number): string | undefined {
 
 const tokenAt = (line: string, from: number): string => /^[^\s,\]}"'`)]*/.exec(line.slice(from))![0].replace(/[.;:]+$/, "");
 
+/** A YAML block scalar header (`|`, `>-`, `|2`, `>+ # note`): the value is the indented lines that follow. */
+const BLOCK_SCALAR_HEADER = /^[|>](?:[+-]?\d?|\d[+-])\s*(?:#.*)?$/;
+
 type Counters = { machine: LayoutItem[]; operational: LayoutItem[] };
 
 /** Rewrites one file's text under `policy`. Returns the new text; every change is appended to `out`. */
@@ -142,8 +145,12 @@ export function rewriteText(text: string, rel: string, policy: Policy, stems: st
       else continue;
     }
     if (yamlLine && policy.skipKeys) {
-      const k = /^(\s*)(?:-\s+)?([A-Za-z_][\w-]*):\s*(.*)$/.exec(line);
-      if (k && policy.skipKeys.includes(k[2])) { if (k[3].trim() === "") skipIndent = k[1].length; continue; }
+      const k = /^(\s*(?:-\s+)?)([A-Za-z_][\w-]*):\s*(.*)$/.exec(line);
+      if (k && policy.skipKeys.includes(k[2])) {
+        const value = k[3].trim();
+        if (value === "" || BLOCK_SCALAR_HEADER.test(value)) skipIndent = k[1].length;
+        continue;
+      }
     }
 
     if (policy.schema && yamlLine) {
@@ -271,7 +278,7 @@ export function migrateLayout(root: string, opts: { dryRun?: boolean } = {}): La
   if (taken.size !== legacyFiles.length) throw new LayoutMigrationError("renaming the interview reports would overwrite an existing *-interview-product.md; resolve the clash by hand first");
 
   result.renamed_files.push({ path: ".constitution/product", before: ".constitution/prd", after: ".constitution/product" });
-  const edits: { rel: string; text: string }[] = [];
+  const edits: { at: string; text: string }[] = [];
   const renames: { from: string; to: string }[] = [];
   const scanned: { rel: string; cls: string; text: string }[] = [];
 
@@ -286,7 +293,7 @@ export function migrateLayout(root: string, opts: { dryRun?: boolean } = {}): La
     const original = buf.toString("utf8");
     const { cls, policy } = classify(rel);
     const next = rewriteText(original, rel, policy, stems, counters);
-    if (next !== original) edits.push({ rel, text: next });
+    if (next !== original) edits.push({ at: old, text: next });
     scanned.push({ rel, cls, text: next });
   }
 
@@ -307,14 +314,15 @@ export function migrateLayout(root: string, opts: { dryRun?: boolean } = {}): La
   result.external_references = externalReferences(absRoot);
 
   if (!opts.dryRun) {
-    renameSync(join(cdir, "prd"), join(cdir, "product"));
+    // The directory rename is last: until it happens the tree still reads as the legacy layout, so an interrupted run is
+    // finished by running the command again.
+    for (const e of edits) writeFileSync(join(cdir, e.at), e.text);
     for (const r of renames) {
-      const from = join(cdir, r.from.startsWith("prd/") ? `product/${r.from.slice(4)}` : r.from);
       const to = join(cdir, r.to);
       mkdirSync(dirname(to), { recursive: true });
-      renameSync(from, to);
+      renameSync(join(cdir, r.from), to);
     }
-    for (const e of edits) writeFileSync(join(cdir, e.rel), e.text);
+    renameSync(join(cdir, "prd"), join(cdir, "product"));
   }
   return result;
 }
