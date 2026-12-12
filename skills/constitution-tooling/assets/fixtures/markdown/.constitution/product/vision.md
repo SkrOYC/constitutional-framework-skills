@@ -2,7 +2,7 @@
 
 ## Version
 
-Stage 1 PRD — **v1.1.0**
+Stage 1 product requirements — **v1.1.0**
 
 ## Executive summary
 
