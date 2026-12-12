@@ -1,7 +1,7 @@
 // migrate-layout: the prd -> product layout conversion. It rewrites live machine and operational references,
 // renames the interview report, and leaves history byte-for-byte.
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { validate } from "./cli.ts";
@@ -189,6 +189,40 @@ describe("refusals", () => {
   });
 });
 
+describe("an interrupted run", () => {
+  /** The tree after every content edit and report rename has landed but the final directory rename has not. */
+  const interrupted = (fixture: string): string => {
+    const root = copyOf(fixture);
+    migrateLayout(root);
+    renameSync(`${root}/.constitution/product`, `${root}/.constitution/prd`);
+    return root;
+  };
+
+  for (const fixture of ["legacy-prd", "legacy-prd-markdown"]) {
+    test(`${fixture}: a second run finishes the migration and the result equals an uninterrupted run`, () => {
+      const root = interrupted(fixture);
+      expect(validate(root).some((f) => f.id === "STR-008")).toBe(true);
+      const again = migrateLayout(root);
+      expect(again.warnings).toEqual([]);
+      expect(existsSync(`${root}/.constitution/prd`)).toBe(false);
+      const clean = copyOf(fixture);
+      migrateLayout(clean);
+      expect(snapshot(root)).toEqual(snapshot(clean));
+    });
+  }
+
+  test("the second run leaves schema_version 2 and the renamed report alone and reports nothing left to rewrite", () => {
+    const root = interrupted("legacy-prd");
+    const again = migrateLayout(root);
+    expect(again.rewritten_machine_references).toEqual([]);
+    expect(again.rewritten_operational_text).toEqual([]);
+    expect(again.renamed_files.map((r) => r.after)).toEqual([".constitution/product"]);
+    expect(read(root, ".constitution/constitution.yaml")).toMatch(/^schema_version: 2$/m);
+    expect(existsSync(`${root}/.constitution/reports/2026-09-01-interview-product.md`)).toBe(true);
+    expect(validate(root).filter((f) => f.severity === "error")).toEqual([]);
+  });
+});
+
 describe("--dry-run and --json", () => {
   test("--dry-run changes nothing and reports what a real run does", () => {
     const root = copyOf("legacy-prd");
@@ -292,6 +326,33 @@ describe("rewriteText classes", () => {
     expect(lines[4]).toBe("      - product/capabilities.yaml#CAP-001");
     expect(lines.slice(5, 8)).toEqual(src.split("\n").slice(5, 8));
     expect(lines[9]).toBe(src.split("\n")[9]);
+  });
+
+  test("a ruling written as a block scalar keeps its body, whatever the header or list form", () => {
+    for (const header of ["|", ">", "|-", ">+", "|2", ">-  # recorded", "|+1"]) {
+      const src = [
+        "decisions:",
+        "  - id: OD-01",
+        `    ruling: ${header}`,
+        "      Settled against .constitution/prd/vision.md and prd/capabilities.yaml.",
+        "",
+        "      Second paragraph names prd/jobs.yaml.",
+        "    blocks:",
+        "      - prd/capabilities.yaml#CAP-001",
+        "  - ruling: ${header}",
+        "      Listed form names .constitution/prd/vision.md.",
+        "    blocks:",
+        "      - prd/jobs.yaml#JOB-001",
+        "    closure: ruling",
+        "",
+      ].join("\n").replaceAll("\${header}", header);
+      const lines = src.split("\n");
+      const out = rw(src, "reports/open-decisions.yaml").text.split("\n");
+      expect(out.slice(2, 6), header).toEqual(lines.slice(2, 6));
+      expect(out[7], header).toBe("      - product/capabilities.yaml#CAP-001");
+      expect(out[9], header).toBe(lines[9]);
+      expect(out[11], header).toBe("      - product/jobs.yaml#JOB-001");
+    }
   });
 
   test("prose rewrites only exact path references, not the word prd", () => {
