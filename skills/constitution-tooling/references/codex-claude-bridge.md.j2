@@ -38,6 +38,8 @@ tmux new-session -d -s "$bridge_tmux" -c "$PWD" \
   bun run "$bridge_script" serve "$bridge_run" "$bridge_name"
 ```
 
+The listener defaults to `bypass`. Append `--from-mode prompting` to `serve` if the Codex role asks for permission before running tools.
+
 Replace `UNIQUE_ID` with a value unique to this run and role. Shell variables don't survive separate exec calls, so retain the absolute script and run paths, tmux name, and peer identity in execution state. Confirm readiness with `status` before dispatch; a missing `bridge.json` means startup hasn't completed, and a bounded local readiness loop can check for that file without returning to the model on every check.
 
 ```zsh
@@ -80,6 +82,8 @@ Codex-to-Codex messages and continuation use native handles when available; Clau
 Keep the persistent listener online throughout the exchange. Start the one-message waiter and send to the corresponding Claude concurrently. Keep exactly one waiter per inbox; if one is already running, reuse it and send alongside it. For several ready roles, submit every independent launch or send within capacity before blocking for a result rather than serializing lanes on the first reply. Incoming messages remain queued while Codex handles a result or performs other work.
 
 Write outgoing text to a message file, then use `send RUN PEER MESSAGE_FILE`. The helper fixes `from` to that run's listener address, never chooses the newest bridge, and never evaluates the message body. `PEER` can be a unique live name, full session ID, PID, or exact `uds:` address. Reply to the incoming `from` address.
+
+The helper advertises the listener's permission class as `from-mode` in the message envelope. To override it for one send, append `--from-mode bypass` or `--from-mode prompting`. The `wait` output includes `from_mode` when the incoming message declares either class.
 
 For tools exposed through `functions.exec`, use this pattern with literal absolute paths and the discovered peer filled in:
 
