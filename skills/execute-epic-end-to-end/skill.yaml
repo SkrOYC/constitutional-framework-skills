@@ -5,4 +5,4 @@ metadata:
   family: 'ai-project-development-framework'
   stage: 'execution'
   artifact: 'an epic plan file when standalone | milestone commits | the epic file''s status, deviations, decisions, and closeout | a review-clean pull request'
-  upstream: '.constitution/tasks/ | .constitution/tech-spec/ | .constitution/architecture/ | .constitution/prd/ | an epic plan file'
+  upstream: '.constitution/tasks/ | .constitution/tech-spec/ | .constitution/architecture/ | .constitution/product/ | an epic plan file'

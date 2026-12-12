@@ -98,7 +98,7 @@ Always gather:
 - the epic file: header, tickets with their modes, evidence, recipes, flows, certainty, and scope; the patchable tech-spec files
 - `tasks/critical-path.md` for the ticket order inside the epic and the concurrency mechanics from `constitution.yaml`
 - `tech-spec/` for guidelines, verification commands, live-verification recipes, ADRs, and the sidecars with their `artifact_path` and `pinned` flags
-- `architecture/flows/` for the flows the tickets name, and `prd/glossary.yaml`
+- `architecture/flows/` for the flows the tickets name, and `product/glossary.yaml`
 - `reports/open-decisions.yaml`; a ticket whose `certainty` is `open` goes through the `open_decision` policy, and no worker may answer an open entry on its own
 - the project's own agent instructions in the worktree, for runtime rules the constitution does not carry: shared services, locks, ports, mandatory manual verification
 
@@ -114,7 +114,7 @@ The default for `blocker` and `open_decision` is `adopt_recommendation`:
 2. Continue as if the recommendation were ruled; later milestones in this epic read the entry there.
 3. Reconcile appends an unresolved entry to the register as `proposed`, and the user rules after the merge. An already approved ruling is carried with its reference, date, summary, and ruler; reconciliation closes the matching id and question in place, deduplicates identical closed rulings, and routes conflicts without changing the register's ruling.
 
-An interim assumption never writes `prd/`, `architecture/`, or `tech-spec/`, never touches paths outside the epic's scope or a sibling's, and never takes an irreversible action (force-pushing a shared branch, deleting data, messaging anyone outside the run). A blocker that needs any of those takes `defer_tickets`: defer the affected tickets with `deferred_to` and the reason, continue with the rest, and record which upstream stage owns the fix:
+An interim assumption never writes `product/`, `architecture/`, or `tech-spec/`, never touches paths outside the epic's scope or a sibling's, and never takes an irreversible action (force-pushing a shared branch, deleting data, messaging anyone outside the run). A blocker that needs any of those takes `defer_tickets`: defer the affected tickets with `deferred_to` and the reason, continue with the rest, and record which upstream stage owns the fix:
 
 | Symptom | Owning stage for the routed item |
 | --- | --- |
@@ -129,7 +129,7 @@ When `escalate_wave_lead` applies (orchestrated only), hold affected work and pr
 ## Blocked
 - **Trigger:** [blocker | open_decision | plan_drift | spec_drift | test_failure | review_nonconvergence | rebase_conflict | stall]
 - **Blocked by:** [missing information, stale spec, open decision, or contradictory requirements]
-- **Owning stage:** [tasks | tech-spec | architecture | prd | open decision OD-NN]
+- **Owning stage:** [tasks | tech-spec | architecture | product | open decision OD-NN]
 - **Missing or flawed source:** [file, record id, or issue field]
 - **Recommendation:** [the option you'd adopt, and why]
 - **Milestones still executable meanwhile:** [ids, or none]
@@ -319,7 +319,7 @@ A fast-lane milestone is one worker, one commit or a few, and the review gate, l
 
 ```
 Constitution-Lane: fast
-Settles: <path relative to .constitution/>[#<record id>]   (e.g. prd/capabilities.yaml#CAP-002 or tech-spec/contracts/orders.meta.yaml; repeat per record, only when the change settles one)
+Settles: <path relative to .constitution/>[#<record id>]   (e.g. product/capabilities.yaml#CAP-002 or tech-spec/contracts/orders.meta.yaml; repeat per record, only when the change settles one)
 Evidence: <repository path of the behavior proof that settles it>
 ```
 
@@ -371,7 +371,7 @@ The trailers must reach the default branch, so merge a fast-lane PR with `merge-
 - [ ] Routine adaptations stayed inside the binding envelope, with rulings only for shared or out-of-authority changes; continuation retained sourced preferences, native handles, current milestone, next gate, and valid proof.
 - [ ] Every coherent milestone had a fresh worker and independent review of its complete delta and passed mode proof, applicable validation, and debugging cleanup; accepted blockers were fixed and independently verified, or reported unresolved.
 - [ ] Every dispatch used an approved runtime, model, and effort or approved inheritance, with capability limits and fallback use recorded.
-- [ ] No commit mixes code with `prd/`, `architecture/`, or `tech-spec/`; no worker wrote under `.constitution/` except a spike file.
+- [ ] No commit mixes code with `product/`, `architecture/`, or `tech-spec/`; no worker wrote under `.constitution/` except a spike file.
 - [ ] Every drift report was classified: physical drift became a reviewed spec-patch milestone, and logical drift went through the autonomy policy.
 - [ ] Every interim assumption is in the epic's `decisions` list in register shape, with the places it was applied.
 - [ ] Every scope deviation is recorded in its ticket, and every produced evidence directory has a manifest; live-probe evidence was captured after the last milestone, re-captured only after a fix that changed probed behavior, and reviewed in the PR loop; every code decision is in the closeout.

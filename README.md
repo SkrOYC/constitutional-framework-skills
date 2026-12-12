@@ -39,7 +39,7 @@ Fourteen framework skills. `stage`/role comes from each `skill.yaml`'s `metadata
 
 | Skill | Role | Artifact |
 | :--- | :--- | :--- |
-| `defining-product-requirements` | Stage 1 — Product Definer | `.constitution/prd/`, `constitution.yaml` archetype |
+| `defining-product-requirements` | Stage 1 — Product Definer | `.constitution/product/`, `constitution.yaml` archetype |
 | `designing-solution-architecture` | Stage 2 — Solution Architect | `.constitution/architecture/` |
 | `specifying-technical-implementation` | Stage 3 — Tech Lead | `.constitution/tech-spec/` |
 | `planning-engineering-execution` | Stage 4 — Engineering Planner | `.constitution/tasks/` |
