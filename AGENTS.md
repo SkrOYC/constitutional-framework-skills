@@ -105,7 +105,7 @@ Then confirm:
 - Skills differ per harness only in the expected regions: tooling paths, harness-conditional `SKILL.md` or reference text, and frontmatter quoting. A skill with none of those stays byte-identical across harnesses.
 - The seven rendered `references/framework-overview.md` copies are identical within a harness.
 - `references/devin-cli-headless.md` exists only in `dist/claude`, `dist/codex`, and `dist/grok`; it is absent from `dist/antigravity`, `dist/devin-cloud`, and `dist/devin-cli`.
-- `bun test skills/constitution-tooling/scripts/` passes.
+- `bun test skills/constitution-tooling/scripts/` passes. Bun's path filter is a substring match, so with a `dist/` present it also collects the rendered test copies under `dist/`, which can fail on a stale or partial build; to run only the source suite, run it before building or from the skill directory with `cd skills/constitution-tooling && bun test ./scripts`.
 - After changing the bridge, `bun test dist/codex/constitution-tooling/scripts/ccbridge.test.ts` passes. Its source is a template, so the source-directory test command doesn't execute it.
 - Delete `dist/` when done unless packaging for installation; leave `dist/devin-cloud-plugin/` in place when it is the requested deliverable.
 - Existing harness rendering stays byte-identical except intentional shared runtime-schema and survey portability changes.
