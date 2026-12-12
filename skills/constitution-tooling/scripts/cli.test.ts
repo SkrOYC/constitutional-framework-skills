@@ -1667,3 +1667,34 @@ describe("YAML writer plain scalars", () => {
     expect(parseYaml(out, "probe.yaml")).toEqual({ commit: "756874e", other: "6c0b74d" });
   });
 });
+
+describe("four-digit open-decision ids", () => {
+  test("the odId schema accepts OD-1000 and rejects OD-1 and OD-10000", async () => {
+    const { SchemaSet } = await import("./lib/schema.ts");
+    const dir = resolve(import.meta.dir, "../assets/schemas");
+    const schemas = new SchemaSet(dir);
+    // Every schema reaches odId through this shared pattern.
+    const pattern = new RegExp(schemas.get("common.schema.json")!.$defs.odId.pattern);
+    expect(pattern.test("OD-1000")).toBe(true);
+    expect(pattern.test("OD-01")).toBe(true);
+    expect(pattern.test("OD-1")).toBe(false);
+    expect(pattern.test("OD-10000")).toBe(false);
+  });
+
+  test("XR-001 reports OD-1000 named in prose when absent from the register and is silent when present", async () => {
+    const { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, appendFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(`${tmpdir()}/constitution-od4-`);
+    try {
+      cpSync(`${FIX}/valid`, dir, { recursive: true });
+      appendFileSync(`${dir}/.constitution/prd/vision.md`, "\nSee OD-1000 for the deferred question.\n");
+      const xr = () => validate(dir).filter((x) => x.id === "XR-001");
+      expect(xr().map((x) => x.message)).toEqual(["names OD-1000, which does not exist in the register"]);
+      const regPath = `${dir}/.constitution/reports/open-decisions.yaml`;
+      const reg = readFileSync(regPath, "utf8");
+      const block = reg.slice(reg.indexOf("  - id: OD-02"), reg.indexOf("  - id: OD-03"));
+      writeFileSync(regPath, reg.trimEnd() + "\n" + block.replace("id: OD-02", "id: OD-1000"));
+      expect(xr()).toEqual([]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});

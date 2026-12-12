@@ -603,7 +603,7 @@ const xrefCheck: Check = (m) => {
     if (text.startsWith("---\n")) { const end = text.indexOf("\n---", 4); if (end !== -1) text = text.slice(end + 4); }
     const missing = new Set<string>();
     for (const [id] of text.matchAll(/\bADR-[0-9]{4}\b/g)) if (!adrIds.has(id)) missing.add(id);
-    for (const [id] of text.matchAll(/\bOD-[0-9]{2,3}\b/g)) if (!odIds.has(id)) missing.add(id);
+    for (const [id] of text.matchAll(/\bOD-[0-9]{2,4}\b/g)) if (!odIds.has(id)) missing.add(id);
     for (const id of missing) out.push(f("XR-001", "error", p, `names ${id}, which does not exist${id.startsWith("OD-") ? " in the register" : " under tech-spec/adrs/"}`));
   }
   return out;
