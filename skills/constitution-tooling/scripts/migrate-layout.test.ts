@@ -1,0 +1,329 @@
+// migrate-layout: the prd -> product layout conversion. It rewrites live machine and operational references,
+// renames the interview report, and leaves history byte-for-byte.
+import { afterAll, describe, expect, test } from "bun:test";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, relative, resolve } from "node:path";
+import { validate } from "./cli.ts";
+import { classify, LayoutMigrationError, migrateLayout, rewriteText } from "./lib/migrate-layout.ts";
+import { migrate } from "./lib/migrate.ts";
+
+const FIX = resolve(import.meta.dir, "../assets/fixtures");
+const CLI = resolve(import.meta.dir, "cli.ts");
+const SCRATCH = join(homedir(), ".cache", "constitutional-framework-skills");
+mkdirSync(SCRATCH, { recursive: true });
+const dirs: string[] = [];
+const copyOf = (fixture: string): string => {
+  const d = mkdtempSync(join(SCRATCH, "migrate-layout-"));
+  dirs.push(d);
+  cpSync(`${FIX}/${fixture}`, d, { recursive: true });
+  return d;
+};
+afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
+
+const run = (args: string[], root: string) => Bun.spawnSync(["bun", "run", CLI, ...args, "--root", root], { stdout: "pipe", stderr: "pipe" });
+const read = (root: string, rel: string) => readFileSync(join(root, rel), "utf8");
+
+/** Every file under `dir` as relative path -> bytes, for exact before/after comparison. */
+function snapshot(dir: string, base: string = dir): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) Object.assign(out, snapshot(p, base));
+    else out[relative(base, p)] = readFileSync(p).toString("base64");
+  }
+  return out;
+}
+
+describe("migrate-layout on the structured fixture", () => {
+  const root = copyOf("legacy-prd");
+  const before = snapshot(root);
+  const result = migrateLayout(root);
+
+  test("renames prd/ to product/ and leaves no prd directory", () => {
+    expect(existsSync(`${root}/.constitution/prd`)).toBe(false);
+    expect(existsSync(`${root}/.constitution/product/capabilities.yaml`)).toBe(true);
+  });
+
+  test("moves the stage files byte-for-byte except the two interview references", () => {
+    const old = (rel: string) => Buffer.from(before[`.constitution/prd/${rel}`], "base64").toString("utf8");
+    for (const rel of Object.keys(before).filter((k) => k.startsWith(".constitution/prd/")).map((k) => k.slice(".constitution/prd/".length))) {
+      const now = read(root, `.constitution/product/${rel}`);
+      if (rel === "jobs.yaml" || rel === "out-of-scope/remote-sources.md") expect(now).toBe(old(rel).replace("-interview-prd.md", "-interview-product.md"));
+      else expect(now).toBe(old(rel));
+    }
+  });
+
+  test("bumps schema_version 1 to 2 and keeps the rest of constitution.yaml", () => {
+    const was = Buffer.from(before[".constitution/constitution.yaml"], "base64").toString("utf8");
+    expect(read(root, ".constitution/constitution.yaml")).toBe(was.replace("schema_version: 1", "schema_version: 2"));
+  });
+
+  test("rewrites changelog upstream keys and nothing else in the changelogs", () => {
+    for (const stage of ["architecture", "tech-spec", "tasks"]) {
+      const rel = `.constitution/${stage}/changelog.yaml`;
+      const was = Buffer.from(before[rel], "base64").toString("utf8");
+      const now = read(root, rel);
+      expect(now).toBe(was.replaceAll("upstream: { prd:", "upstream: { product:"));
+      expect(now).not.toMatch(/\bprd\b/);
+    }
+    expect(read(root, ".constitution/product/changelog.yaml")).toBe(Buffer.from(before[".constitution/prd/changelog.yaml"], "base64").toString("utf8"));
+  });
+
+  test("rewrites closeout enums and settled record paths, not the closeout prose", () => {
+    const now = read(root, ".constitution/tasks/completed/EPIC-B-foundation.yaml");
+    expect(now).toContain("- record: product/capabilities.yaml#CAP-001");
+    expect(now).toContain("{ directory: product, type: changed,");
+    expect(now).toContain("{ stage: product, item:");
+    const was = Buffer.from(before[".constitution/tasks/completed/EPIC-B-foundation.yaml"], "base64").toString("utf8");
+    const changed = was.split("\n").map((l, i) => [l, now.split("\n")[i]]).filter(([a, b]) => a !== b);
+    expect(changed).toHaveLength(3);
+    expect(now).toContain("written when Stage 1 was still named prd");
+    expect(now).toContain("recorded under .constitution/prd/ at the time");
+  });
+
+  test("rewrites open-decision blocks and the interim applied_by paths", () => {
+    const now = read(root, ".constitution/reports/open-decisions.yaml");
+    expect(now).toContain("blocks: [product/capabilities.yaml#CAP-003, FIX-C001]");
+    expect(now).toContain("applied_by: [product/capabilities.yaml#CAP-003]");
+    expect(now).not.toMatch(/\bprd\//);
+  });
+
+  test("rewrites the reconciliation report's structured stage field", () => {
+    expect(read(root, ".constitution/reports/2026-09-02-reconciliation.yaml")).toContain("{ stage: product, item: CAP-001 wording");
+  });
+
+  test("rewrites live path references in an active epic", () => {
+    expect(read(root, ".constitution/tasks/epics/EPIC-D-toc.yaml")).toContain("serves product/capabilities.yaml#CAP-002.");
+  });
+
+  test("renames the Stage 1 interview report and keeps its contents", () => {
+    expect(existsSync(`${root}/.constitution/reports/2026-09-01-interview-prd.md`)).toBe(false);
+    expect(read(root, ".constitution/reports/2026-09-01-interview-product.md")).toBe(Buffer.from(before[".constitution/reports/2026-09-01-interview-prd.md"], "base64").toString("utf8"));
+    expect(read(root, ".constitution/product/jobs.yaml")).toContain("ref: reports/2026-09-01-interview-product.md");
+    expect(read(root, ".constitution/product/out-of-scope/remote-sources.md")).toContain("ruling: reports/2026-09-01-interview-product.md");
+  });
+
+  test("preserves historical evidence, research, spikes, and other interview reports byte-for-byte", () => {
+    const after = snapshot(root);
+    const historical = Object.keys(before).filter((k) => /^\.constitution\/(evidence|spikes|research)\//.test(k) || /interview-(techspec|tasks)/.test(k) || k.startsWith(".constitution/architecture/") && !k.endsWith("changelog.yaml") || k.startsWith(".constitution/tech-spec/") && !k.endsWith("changelog.yaml"));
+    expect(historical.length).toBeGreaterThan(8);
+    for (const k of historical) expect(after[k]).toBe(before[k]);
+    expect(after[".constitution/evidence/FIX-C001/manifest.yaml"]).toBe(before[".constitution/evidence/FIX-C001/manifest.yaml"]);
+    expect(after[".constitution/tasks/completed/EPIC-A-tooling.yaml"]).toBe(before[".constitution/tasks/completed/EPIC-A-tooling.yaml"]);
+  });
+
+  test("never edits files outside .constitution", () => {
+    const after = snapshot(root);
+    for (const k of Object.keys(before).filter((x) => !x.startsWith(".constitution/"))) expect(after[k]).toBe(before[k]);
+    expect(read(root, "AGENTS.md")).toContain(".constitution/prd/capabilities.yaml");
+  });
+
+  test("a validate run on the migrated constitution has no errors", () => {
+    expect(validate(root).filter((f) => f.severity === "error")).toEqual([]);
+  });
+
+  test("the migrated tree is no longer a legacy layout", () => {
+    expect(() => migrateLayout(root)).toThrow(LayoutMigrationError);
+    expect(validate(root).some((f) => f.id === "STR-008")).toBe(false);
+  });
+
+  test("the result separates machine rewrites, renames, operational text, preserved history, and external references", () => {
+    expect(result.dry_run).toBe(false);
+    expect(result.renamed_files.map((i) => i.after)).toEqual([".constitution/product", ".constitution/reports/2026-09-01-interview-product.md"]);
+    const fields = result.rewritten_machine_references.map((i) => i.field);
+    expect(fields).toEqual(expect.arrayContaining(["schema_version", "upstream.prd", "record", "blocks", "applied_by", "stage", "directory", "ref", "ruling"]));
+    expect(result.rewritten_operational_text.map((i) => i.path)).toEqual([".constitution/tasks/epics/EPIC-D-toc.yaml"]);
+    const classes = new Set(result.preserved_historical_references.map((i) => i.class));
+    expect(classes).toEqual(new Set(["evidence", "interview-report", "completed-epic"]));
+    expect(result.external_references.map((i) => i.path)).toEqual(["AGENTS.md", "AGENTS.md"]);
+    expect(result.external_references[0]).toMatchObject({ line: 5 });
+    expect(result.warnings).toEqual([]);
+  });
+});
+
+describe("migrate-layout on the markdown-only fixture", () => {
+  test("renames the tree and the interview report, then migrate converts it", () => {
+    const root = copyOf("legacy-prd-markdown");
+    const result = migrateLayout(root);
+    expect(existsSync(`${root}/.constitution/prd`)).toBe(false);
+    expect(existsSync(`${root}/.constitution/product/vision.md`)).toBe(true);
+    expect(existsSync(`${root}/.constitution/reports/2026-08-29-interview-product.md`)).toBe(true);
+    expect(result.renamed_files.map((i) => i.after)).toContain(".constitution/reports/2026-08-29-interview-product.md");
+    expect(result.rewritten_machine_references).toEqual([]);
+    expect(existsSync(`${root}/.constitution/constitution.yaml`)).toBe(false);
+    const r = migrate(root, { date: "2026-09-10" });
+    expect(r.written.length).toBeGreaterThan(0);
+    expect(existsSync(`${root}/.constitution/constitution.yaml`)).toBe(true);
+    expect(existsSync(`${root}/.constitution/product/capabilities.yaml`)).toBe(true);
+    expect(existsSync(`${root}/.constitution/prd`)).toBe(false);
+  });
+});
+
+describe("refusals", () => {
+  const productRepo = () => { const d = copyOf("legacy-prd"); migrateLayout(d); return d; };
+  const cases: [string, () => string, RegExp][] = [
+    ["product/ already exists", productRepo, /already exists/],
+    ["neither layout exists", () => { const d = copyOf("legacy-prd"); rmSync(`${d}/.constitution/prd`, { recursive: true }); return d; }, /does not exist/],
+    ["there is no .constitution", () => { const d = mkdtempSync(join(SCRATCH, "migrate-layout-")); dirs.push(d); return d; }, /does not exist/],
+    ["both layouts exist", () => { const d = copyOf("legacy-prd"); mkdirSync(`${d}/.constitution/product`); return d; }, /both .*exist/],
+  ];
+  for (const [label, make, message] of cases) {
+    test(`refuses when ${label}, exits 2, and changes nothing`, () => {
+      const root = make();
+      const before = snapshot(root);
+      expect(() => migrateLayout(root)).toThrow(message);
+      const r = run(["migrate-layout"], root);
+      expect(r.exitCode).toBe(2);
+      expect(r.stderr.toString()).toMatch(message);
+      expect(snapshot(root)).toEqual(before);
+    });
+  }
+
+  test("refuses when an interview report rename would overwrite an existing one", () => {
+    const root = copyOf("legacy-prd");
+    writeFileSync(`${root}/.constitution/reports/2026-09-01-interview-product.md`, "# Interview: Product\n");
+    const before = snapshot(root);
+    expect(() => migrateLayout(root)).toThrow(/overwrite/);
+    expect(snapshot(root)).toEqual(before);
+  });
+});
+
+describe("--dry-run and --json", () => {
+  test("--dry-run changes nothing and reports what a real run does", () => {
+    const root = copyOf("legacy-prd");
+    const before = snapshot(root);
+    const dry = run(["migrate-layout", "--dry-run", "--json"], root);
+    expect(dry.exitCode).toBe(0);
+    expect(snapshot(root)).toEqual(before);
+    const plan = JSON.parse(dry.stdout.toString());
+    expect(plan.dry_run).toBe(true);
+    const real = run(["migrate-layout", "--json"], root);
+    expect(real.exitCode).toBe(0);
+    const done = JSON.parse(real.stdout.toString());
+    expect(done.dry_run).toBe(false);
+    expect({ ...done, dry_run: true }).toEqual(plan);
+    expect(existsSync(`${root}/.constitution/prd`)).toBe(false);
+  });
+
+  test("--dry-run without --json prints a readable summary and mentions no commit", () => {
+    const root = copyOf("legacy-prd");
+    const r = run(["migrate-layout", "--dry-run"], root);
+    const out = r.stdout.toString();
+    expect(r.exitCode).toBe(0);
+    expect(out).toContain("dry run");
+    for (const heading of ["renamed (", "rewritten machine references (", "rewritten operational text (", "preserved historical references", "external references requiring owner review"]) expect(out).toContain(heading);
+    expect(existsSync(`${root}/.constitution/prd`)).toBe(true);
+  });
+
+  test("--json prints the five arrays, each item with a path", () => {
+    const root = copyOf("legacy-prd");
+    const r = run(["migrate-layout", "--json"], root);
+    const summary = JSON.parse(r.stdout.toString());
+    for (const key of ["rewritten_machine_references", "renamed_files", "rewritten_operational_text", "preserved_historical_references", "external_references"]) {
+      expect(Array.isArray(summary[key])).toBe(true);
+      expect(summary[key].length).toBeGreaterThan(0);
+      for (const item of summary[key]) expect(typeof item.path).toBe("string");
+    }
+    expect(summary.rewritten_machine_references[0]).toMatchObject({ line: expect.any(Number), field: expect.any(String), before: expect.any(String), after: expect.any(String) });
+    expect(summary.external_references[0]).toMatchObject({ path: "AGENTS.md", line: 5 });
+    expect(r.stderr.toString()).toBe("");
+  });
+
+  test("never creates a commit", () => {
+    const root = copyOf("legacy-prd");
+    Bun.spawnSync(["git", "init", "-q", root]);
+    run(["migrate-layout"], root);
+    const log = Bun.spawnSync(["git", "-C", root, "log", "--oneline"], { stdout: "pipe", stderr: "pipe" });
+    expect(log.stdout.toString()).toBe("");
+  });
+});
+
+describe("external references", () => {
+  test("a git repository reports tracked files only", () => {
+    const root = copyOf("legacy-prd");
+    Bun.spawnSync(["git", "init", "-q", root]);
+    writeFileSync(`${root}/untracked.md`, "see .constitution/prd/vision.md\n");
+    Bun.spawnSync(["git", "-C", root, "add", "AGENTS.md", "docs", "package.json"]);
+    const r = migrateLayout(root, { dryRun: true });
+    expect(r.external_references.every((i) => i.path === "AGENTS.md")).toBe(true);
+    expect(r.external_references.length).toBeGreaterThan(0);
+  });
+
+  test("outside git the walk finds untracked files and skips node_modules", () => {
+    const root = copyOf("legacy-prd");
+    mkdirSync(`${root}/node_modules/dep`, { recursive: true });
+    writeFileSync(`${root}/node_modules/dep/index.js`, "// .constitution/prd/x\n");
+    writeFileSync(`${root}/notes.md`, "see .constitution/prd/vision.md\n");
+    const paths = new Set(migrateLayout(root, { dryRun: true }).external_references.map((i) => i.path));
+    expect(paths).toEqual(new Set(["AGENTS.md", "notes.md"]));
+  });
+});
+
+describe("rewriteText classes", () => {
+  const sink = () => ({ machine: [] as never[], operational: [] as never[] });
+  const stems = ["capabilities", "vision"];
+  const rw = (text: string, rel: string) => { const out = sink(); const policy = classify(rel).policy; return { text: rewriteText(text, rel, policy, stems, out), out }; };
+
+  test("block-style changelog upstream keys are rewritten, other keys and prose are not", () => {
+    const src = "entries:\n  - version: v0.1.0\n    upstream:\n      prd: v0.1.0\n      architecture: v0.0.2\n    changed: [Renamed the prd vocabulary]\n";
+    const { text, out } = rw(src, "tasks/changelog.yaml");
+    expect(text).toBe(src.replace("      prd: v0.1.0", "      product: v0.1.0"));
+    expect(out.machine).toHaveLength(1);
+  });
+
+  test("a recorded ruling in the open-decision register keeps its text", () => {
+    const src = [
+      "decisions:",
+      "  - id: OD-01",
+      "    question: Does prd/vision.md still hold?",
+      "    blocks:",
+      "      - prd/capabilities.yaml#CAP-001",
+      "    ruling:",
+      "      summary: Settled against prd/vision.md at the time",
+      "      ref: reports/2026-01-01-interview-prd.md",
+      "  - id: OD-02",
+      "    ruling: { summary: See .constitution/prd/vision.md, ref: SPK-1 }",
+      "",
+    ].join("\n");
+    const { text } = rw(src, "reports/open-decisions.yaml");
+    const lines = text.split("\n");
+    expect(lines[2]).toBe("    question: Does product/vision.md still hold?");
+    expect(lines[4]).toBe("      - product/capabilities.yaml#CAP-001");
+    expect(lines.slice(5, 8)).toEqual(src.split("\n").slice(5, 8));
+    expect(lines[9]).toBe(src.split("\n")[9]);
+  });
+
+  test("prose rewrites only exact path references, not the word prd", () => {
+    const src = "The prd stage and the PRD vocabulary stay.\nRead `.constitution/prd/vision.md` and prd/capabilities.yaml#CAP-001 first.\nSee src/prd/render.ts, prd/unknown.md, and prd/architecture notes.\nThe tree prd/ moved.\n";
+    const { text, out } = rw(src, "architecture/strategy.md");
+    expect(text).toBe("The prd stage and the PRD vocabulary stay.\nRead `.constitution/product/vision.md` and product/capabilities.yaml#CAP-001 first.\nSee src/prd/render.ts, prd/unknown.md, and prd/architecture notes.\nThe tree product/ moved.\n");
+    expect(out.operational).toHaveLength(3);
+  });
+
+  test("markdown front matter is YAML, the body is prose", () => {
+    const src = "---\nruling: reports/2026-01-01-interview-prd.md\nstage: prd\n---\nBody mentions stage: prd and the interview-prd name.\n";
+    const { text } = rw(src, "product/out-of-scope/x.md");
+    expect(text).toBe("---\nruling: reports/2026-01-01-interview-product.md\nstage: product\n---\nBody mentions stage: prd and the interview-prd name.\n");
+  });
+
+  test("evidence, spikes, research, interview reports, and changelog prose are never touched", () => {
+    const src = "stage: prd\nrecord: prd/capabilities.yaml\nsee .constitution/prd/vision.md and 2026-01-01-interview-prd.md\n";
+    for (const rel of ["evidence/X/manifest.yaml", "spikes/SPK-1.md", "research/r.md", "reports/2026-01-01-interview-prd.md", "reports/2026-01-01-interview-techspec.md", "reports/2026-02-01-audit-x.md"]) {
+      expect(rw(src, rel).text).toBe(src);
+    }
+    const log = "entries:\n  - version: v0.1.0\n    changed: [Dropped prd/vision.md, stage: prd]\n";
+    expect(rw(log, "product/changelog.yaml").text).toBe(log);
+  });
+
+  test("completed epics get enums and record paths only", () => {
+    const src = "closeout:\n  routed_upstream:\n    - { stage: prd, item: see prd/vision.md }\n  settled:\n    - record: prd/capabilities.yaml#CAP-001\n  follow_ups: [prd/vision.md]\nmilestones:\n  - files: [.constitution/prd/vision.md]\n";
+    const { text } = rw(src, "tasks/completed/EPIC-A.yaml");
+    expect(text).toBe("closeout:\n  routed_upstream:\n    - { stage: product, item: see prd/vision.md }\n  settled:\n    - record: product/capabilities.yaml#CAP-001\n  follow_ups: [prd/vision.md]\nmilestones:\n  - files: [.constitution/prd/vision.md]\n");
+  });
+
+  test("constitution.yaml only moves schema_version 1 to 2, keeping a trailing comment", () => {
+    expect(rw("schema_version: 1 # pre-release\nacronym: AB\n", "constitution.yaml").text).toBe("schema_version: 2 # pre-release\nacronym: AB\n");
+    expect(rw("schema_version: 3\n", "constitution.yaml").text).toBe("schema_version: 3\n");
+  });
+});

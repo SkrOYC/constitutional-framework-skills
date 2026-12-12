@@ -8,6 +8,7 @@ import { initConstitution, initStage, requireInitIdentity } from "./lib/init.ts"
 import { isStageId } from "./lib/model.ts";
 import { renderCriticalPath } from "./lib/render.ts";
 import { migrate, repairEstimates } from "./lib/migrate.ts";
+import { LayoutMigrationError, formatLayoutMigration, migrateLayout } from "./lib/migrate-layout.ts";
 import { reconcile } from "./lib/reconcile.ts";
 import { derive, formatDerive } from "./lib/derive.ts";
 import { checkPlan } from "./lib/plan.ts";
@@ -15,12 +16,13 @@ import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { formatYamlFile } from "./lib/yaml.ts";
 
 const SCHEMA_DIR = resolve(import.meta.dir, "../assets/schemas");
-const USAGE = `usage: cli.ts <validate|init|render|migrate|reconcile|derive|format|check-plan> [--root DIR] [--json] [options]
+const USAGE = `usage: cli.ts <validate|init|render|migrate|migrate-layout|reconcile|derive|format|check-plan> [--root DIR] [--json] [options]
 
   validate   check the constitution under DIR/.constitution against the schemas, the invariants, and the repository; missing later stages are not errors
   init       scaffold Stage 1 files, or add one stage with --stage product|architecture|tech-spec|tasks
   render     regenerate derived files (critical-path.md) from the data files; needs tasks/
   migrate    convert a markdown constitution to the structured layout; --repair-estimates instead marks back-filled estimates on a structured one
+  migrate-layout  rename the pre-v0.1.0 .constitution/prd/ to product/ (schema_version 1 -> 2, interview report names, current YAML and prose references); history is preserved and listed, outside references are only reported; --dry-run changes nothing, --json prints the summary; never commits
   reconcile  apply closeout deltas after merge, on the default branch
   derive     compare stack pins and layout flags with the repository; exit 1 on drift, --write to apply
   format     re-emit the four stage changelogs (or --all: every YAML data file) in the canonical block style; --check reports without writing and exits 1 when a file would change
@@ -28,7 +30,7 @@ const USAGE = `usage: cli.ts <validate|init|render|migrate|reconcile|derive|form
 `;
 
 // Flags that never take a value, so a positional after them is not swallowed as their value.
-const BOOLEAN_FLAGS = new Set(["json", "stdout", "no-commit", "write", "repair-estimates", "check", "all"]);
+const BOOLEAN_FLAGS = new Set(["json", "stdout", "no-commit", "write", "repair-estimates", "check", "all", "dry-run"]);
 
 export function parseArgs(argv: string[]): { command: string; root: string; json: boolean; flags: Record<string, string | boolean>; positionals: string[] } {
   const [command = "", ...rest] = argv;
@@ -133,6 +135,17 @@ if (import.meta.main) {
       console.log(`written ${r.written.length}, moved ${r.moved.length}, deleted ${r.deleted.length}, to do ${r.todo.length}`);
       console.log(r.notes.join("\n"));
       process.exit(0);
+    }
+    case "migrate-layout": {
+      try {
+        const r = migrateLayout(root, { dryRun: flags["dry-run"] === true });
+        console.log(json ? JSON.stringify(r, null, 2) : formatLayoutMigration(r));
+        process.exit(0);
+      } catch (error: unknown) {
+        if (!(error instanceof LayoutMigrationError)) throw error;
+        console.error(`migrate-layout: ${error.message}`);
+        process.exit(2);
+      }
     }
     case "format": {
       refuseStaleLayout(root);
