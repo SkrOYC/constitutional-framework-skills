@@ -1,6 +1,6 @@
 # Move map: where each legacy artifact goes
 
-The survey classifies every artifact still sitting next to its sidecar under `tech-spec/`. Decide each with this table, record the ruling and its source in the plan, and ask only for choices the user hasn't settled.
+A legacy `prd/` layout moves first, per the section below. Then the survey classifies every artifact still sitting next to its sidecar under `tech-spec/`. Decide each with this table, record the ruling and its source in the plan, and ask only for choices the user hasn't settled.
 
 | Survey kind | What it means | Default move | Ask the user when |
 | :--- | :--- | :--- | :--- |
@@ -11,6 +11,25 @@ The survey classifies every artifact still sitting next to its sidecar under `te
 | `only-in-tech-spec`, machine-readable | A schema, OpenAPI, AsyncAPI, `.proto`, `.star` file for a surface not built yet | Code commit: add it at its layout location, unchanged. Point `artifact_path` there; certainty stays as it is until tests exercise it | The layout names no home for it |
 | `only-in-tech-spec`, prose (`.md`) | A human-written contract, such as a CLI command reference or a store layout | If it states decisions and invariants, it becomes the sidecar's companion markdown: same stem, named in `companion`, and the sidecar points at the code that implements it, or at a planned path with `certainty: assumed` | Always: companion (stays in tech-spec) or user documentation (moves to the repo's docs) |
 | `only-in-tech-spec`, derived table (`.csv` traceability, invariant lists) | A record about the spec, not an artifact the code consumes | Fold what it records into the sidecars' `flows`/`boundaries` fields or the companion markdown, then delete it | Always, with a one-line summary of what would be lost |
+
+## Stage 1 layout: `prd/` to `product/` (Phase 0, before everything below)
+
+Run before any artifact move. `migrate-layout` classifies each `prd` reference by the file it sits in rather than replacing the string, and the dry run lists every class. Decide each against this table and record the ruling in the plan.
+
+| Reference class | Where it lives | Default | Ask the user when |
+| :--- | :--- | :--- | :--- |
+| Directory | `.constitution/prd/` | Renamed to `product/` | Never; refused when `product/` exists too |
+| `schema_version` | `constitution.yaml` | `1` becomes `2` | Never |
+| Schema enums | `stage: prd`, `directory: prd` in current YAML, completed-epic closeouts, and reconciliation reports | Rewritten to `product` | Never |
+| Changelog `upstream` keys | `upstream.prd` in the stage changelogs | Rewritten to `upstream.product` | Never |
+| Machine paths | `record:` in closeouts, open-decision `blocks`, and other whole-value `prd/...` paths in live YAML | Rewritten to `product/...` | A path the dry run lists as other: confirm it is live |
+| Interview reports | `reports/*-interview-prd.md` | Renamed to `*-interview-product.md`; contents untouched | Never; refused when the target name exists |
+| Operational prose | Exact `.constitution/prd/` and `prd/<file>` paths in current stage files and open-decision or planning text | Rewritten | Prose that describes the old layout accurately |
+| Historical records | Completed and archived epic narrative, evidence, spikes, research, changelog prose, milestone file lists, interview contents | Preserved byte for byte and listed | Never: they accurately describe the old layout |
+| Git history | Commit messages and `Settles:` trailers | Never rewritten; pending fast-lane trailers are reconciled before the move | Never |
+| External references | Scripts, CI, docs, tests, and `AGENTS.md` outside `.constitution/` | Reported, not edited; updated in separate non-constitution commits after the constitution commit | A reference to the pre-v0.1.0 layout on purpose, such as a pinned old framework commit |
+
+Commit order for Phase 0: one constitution-only commit with the migrate-layout result, then the external-reference commits, then the `AGENTS.md` note. No stage changelog entry records the rename.
 
 ## Things to sweep in the same constitution commit
 
