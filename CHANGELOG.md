@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `scripts/check-skill-versions.ts` fails when a skill directory changed since the latest `v*` tag without a higher `metadata.version`. `--since REF` picks another baseline, and skills added after the tag are exempt.
+
 ## v0.1.0
 
 First versioned release of the constitutional framework skills. It contains a breaking change to the Stage 1 layout.
