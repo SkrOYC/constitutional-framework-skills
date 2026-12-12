@@ -40,3 +40,24 @@ A stage directory appears when that stage runs: `init` writes Stage 1 files, and
 Not in the constitution: epic plan files, which are session artifacts validated by `check-plan` against `epic-plan.schema.json`; generated inventories, client deliverables, HTML renderings, and anything a program writes on every run. Point at other external artifacts from a research file if they matter.
 
 Migration recovery files at the repository root also stay outside `.constitution/`: `.constitution-migration-sources-<unique>/` preserves removed nonempty source files byte-for-byte, and `.constitution-migration-report.md` names each source, destination, and conservation task. Remove them only after comparing all source records and fields with their destinations and resolving unsupported content.
+
+## Migrating the pre-v0.1.0 Stage 1 layout
+
+A constitution written before v0.1.0 keeps Stage 1 under `.constitution/prd/` with `schema_version: 1`. `validate` and every other command stop on it with one STR-008 finding; `migrate-layout` is the only command that reads it, whether the constitution is structured or still markdown.
+
+```bash
+bun <skills-root>/constitution-tooling/scripts/cli.ts migrate-layout --root <repo> --dry-run
+bun <skills-root>/constitution-tooling/scripts/cli.ts migrate-layout --root <repo> [--json]
+```
+
+It renames `prd/` to `product/` with a plain filesystem rename, sets `schema_version: 2` when `constitution.yaml` exists, renames `reports/*-interview-prd.md` to `*-interview-product.md`, and rewrites references by class instead of replacing the string `prd`:
+
+| Rewritten | Preserved and listed |
+| :--- | :--- |
+| `stage: prd` and `directory: prd` schema values in current YAML, reconciliation reports, and completed-epic closeouts | Completed-epic prose, milestone and evidence `files` arrays |
+| changelog `upstream.prd` keys | Changelog entry prose |
+| `settled[].record`, open-decision `blocks` and `applied_by`, active-epic path references | `evidence/`, `spikes/`, `research/`, interview report contents, other reports, recorded rulings |
+| References to a renamed interview report in current files | Everything else that still says `prd`, reported with its class |
+| Exact `.constitution/prd/` and `prd/<file>` paths in current stage prose and open-decision text | |
+
+References outside `.constitution/` (tracked files from `git ls-files`, or a walk that skips `.git` and `node_modules` outside git) are reported as external references requiring owner review and never edited; the upgrade workflow updates them in separate commits. The command refuses when `product/` already exists, when `prd/` does not exist, when both exist, or when renaming an interview report would overwrite an existing one; it exits 2 without touching anything. `--dry-run` prints the same summary and writes nothing; `--json` prints it as the arrays `rewritten_machine_references`, `renamed_files`, `rewritten_operational_text`, `preserved_historical_references`, and `external_references`, each item carrying `path` and, where relevant, `line`, `field`, `before`, `after`, and `class`. It never commits. Run `validate` afterward on a structured constitution; a markdown-only one then goes through the migration in SKILL.md.
