@@ -18,7 +18,7 @@ First versioned release of the constitutional framework skills. It contains a br
 - `constitution-tooling migrate-layout` moves a repository from the `prd/` layout to `product/` and bumps it to schema v2.
 - `upgrading-constitution-repos` gains a Stage 1 layout migration phase, and its survey now reports the Stage 1 layout before an upgrade.
 - Root `VERSION` file and this changelog. `scripts/package-devin-cloud-plugin.sh` reads the plugin version from `VERSION`.
-- Every skill's `SKILL.md` frontmatter carries the framework version as `metadata.version`, following the agentskills.io convention. `scripts/sync-skill-versions.ts` copies it from `VERSION`; with `--check` it fails on drift, and plugin packaging runs that check.
+- Every skill's `SKILL.md` frontmatter carries that skill's own version as `metadata.version`, following the agentskills.io convention. Skills version independently of the framework and of each other, all starting at `0.1.0`. `scripts/check-skill-versions.ts` verifies each version is present and well-formed, and plugin packaging runs it.
 
 ### Fixed
 

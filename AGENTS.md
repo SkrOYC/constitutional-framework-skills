@@ -13,7 +13,7 @@ A **skillprism v0.6.0** project. `skills/<name>/{skill.yaml,SKILL.md}` is the so
 - ✅ `bun test skills/constitution-tooling/scripts/` passes.
 - ⚠️ **The intentional canonicalization needs one review pass.** The unified source adopts the newest content for each harness, so Codex and Grok gain checks and wording they were missing (Codex `constitution-tooling` gains `format` and newer checks; `commit-push-open-pr` gains autonomous-run handling).
 - ✅ **Stage 1 is `product`.** The layout is `.constitution/product/` (was `prd/`), the constitution schema is v2, checks are `PRODUCT-001..006`, and a legacy or mixed layout stops with `STR-008`. `constitution-tooling migrate-layout` converts a repository, driven by the layout migration phase in `upgrading-constitution-repos`.
-- ✅ **Versioned.** The framework is `0.1.0` (root `VERSION`, `CHANGELOG.md`). Every rendered `SKILL.md` carries it as `metadata.version`, the agentskills.io convention.
+- ✅ **Versioned.** The framework is `0.1.0` (root `VERSION`, `CHANGELOG.md`). Each skill also carries its own version as `metadata.version`, the agentskills.io convention; skills version independently.
 
 ## Harnesses
 
@@ -48,7 +48,7 @@ dist/<harness>/         # build output (gitignored)
 
 ## Rules
 
-- **Every skill carries the framework version as `metadata.version`.** Each `skill.yaml` holds `version: 'X.Y.Z'` under `metadata:`, and each `SKILL.md` frontmatter emits it with `version: {{ metadata.version | yaml_str }}` as the last `metadata` line. The value is copied from the root `VERSION` by `bun scripts/sync-skill-versions.ts`; never edit it by hand. skillprism 0.6.0 cannot share one value: a group `skills/skill.yaml` variable works in `validate` and `build`, but `add` renders each skill on its own and fails with an undefined variable, so every `skill.yaml` keeps its own copy. A new skill needs both lines, or the check fails.
+- **Every skill carries its own version as `metadata.version`.** Each `skill.yaml` holds `version: 'X.Y.Z'` under `metadata:`, and each `SKILL.md` frontmatter emits it with `version: {{ metadata.version | yaml_str }}` as the last `metadata` line. Skills version independently of each other and of the framework `VERSION`: bump a skill's version (semver) in the change that alters that skill, and leave the others alone. A new skill starts at `0.1.0` and needs both lines. `bun scripts/check-skill-versions.ts` verifies the version is present and well-formed and that the template emits it; it does not decide when to bump.
 - **One short description for every harness, comfortably under Codex's 500-byte cap.** Codex rejects a description over 500 (Claude Code allows more, Grok none documented) and caps its initial skills list, so keep descriptions short and clear rather than rich; check the length yourself, because `validate` does not. `validate` reads the *source* `skill.yaml` description, not the rendered frontmatter, so a per-harness description branch cannot work.
 - **Harness conditionals in `SKILL.md` live only in the nine skills that genuinely differ**: `constitution-tooling`, `execute-epic-end-to-end`, `execute-wave`, `interview`, `pr-review-fix-loop`, `reviewing-milestone-commits`, `reviewing-pull-requests`, `specifying-technical-implementation`, `upgrading-constitution-repos`. Constitution tooling and the review entrypoints add Codex-only bridge references. Use explicit `devin-cloud` and `devin-cli` branches for session delegation and planning, with Grok as the final `else`; Codex-only bridge files are omitted for both Devin harnesses. A skill without delegation branches stays neutral except for tooling paths and the Devin path definition.
 - **Tooling paths** keep existing harness roots unchanged. For the Devin harnesses, render `<skills-root>/...`, where `<skills-root>` is the parent directory of the invoked skill’s `Base directory: <dir>`; define it in each Devin `SKILL.md` that uses it.
@@ -106,7 +106,7 @@ Then confirm:
 - Skills differ per harness only in the expected regions: tooling paths, harness-conditional `SKILL.md` or reference text, and frontmatter quoting. A skill with none of those stays byte-identical across harnesses.
 - The seven rendered `references/framework-overview.md` copies are identical within a harness.
 - `references/devin-cli-headless.md` exists only in `dist/claude`, `dist/codex`, and `dist/grok`; it is absent from `dist/antigravity`, `dist/devin-cloud`, and `dist/devin-cli`.
-- `bun scripts/sync-skill-versions.ts --check` passes: every `skill.yaml` `metadata.version` equals `VERSION`, and every `SKILL.md` frontmatter emits it.
+- `bun scripts/check-skill-versions.ts` passes: every `skill.yaml` has an `X.Y.Z` `metadata.version` and every `SKILL.md` frontmatter emits it. A skill you changed has a bumped version.
 - `bun test skills/constitution-tooling/scripts/` passes. Bun's path filter is a substring match, so with a `dist/` present it also collects the rendered test copies under `dist/`, which can fail on a stale or partial build; to run only the source suite, run it before building or from the skill directory with `cd skills/constitution-tooling && bun test ./scripts`.
 - After changing the bridge, `bun test dist/codex/constitution-tooling/scripts/ccbridge.test.ts` passes. Its source is a template, so the source-directory test command doesn't execute it.
 - Delete `dist/` when done unless packaging for installation; leave `dist/devin-cloud-plugin/` in place when it is the requested deliverable.
@@ -179,10 +179,10 @@ Unless explicitly asked, **never** run `skillprism add --target user`, edit anyt
 
 ## Releasing
 
-The framework version is the root `VERSION` file (currently `0.1.0`); `scripts/package-devin-cloud-plugin.sh` reads it for the plugin version and refuses to package when any skill's `metadata.version` differs. To cut a release:
+The framework version is the root `VERSION` file (currently `0.1.0`); `scripts/package-devin-cloud-plugin.sh` reads it for the plugin version and runs `scripts/check-skill-versions.ts` before packaging. To cut a release:
 
 1. Update `VERSION` to `X.Y.Z`.
-2. Run `bun scripts/sync-skill-versions.ts` to copy it into every `skill.yaml` `metadata.version`.
+2. Confirm every skill changed since the previous release has bumped its own `metadata.version`.
 3. Add a `vX.Y.Z` entry to `CHANGELOG.md`.
 4. Run the checks in [Before calling a change done](#before-calling-a-change-done).
 5. Merge the release branch.
