@@ -1,0 +1,7 @@
+date: "2026-09-02"
+commit: "0000000"
+epics: [B]
+routed:
+  - { stage: prd, item: CAP-001 wording drifted from the shipped render command, from: B }
+proposed_decisions: []
+candidate_terms: []
