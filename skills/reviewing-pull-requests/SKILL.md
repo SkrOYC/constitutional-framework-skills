@@ -20,7 +20,7 @@ Run that workflow's checks with the shared rules below. An axis review covers on
 
 {% if harness.id == "codex" %}For a Claude caller, read [Coordinate Codex and Claude](~/.codex/skills/constitution-tooling/references/codex-claude-bridge.md). Establish your inbox, send the review through the caller's confirmed address, and keep one blocking receive waiter active alongside sends while the assignment expects continuation. Preserve the review-only scope.
 
-{% elif harness.id == "devin-cloud" %}Return the review in your final message, or the requested structured output. Use `devin_session_interact` action=`message` for an urgent caller escalation, addressed by session id.
+{% elif harness.id == "devin-cloud" %}Return the review in your final message, or the requested structured output; a subagent cannot message its caller mid-run, so an urgent escalation goes first in that final message.
 
 {% elif harness.id == "devin-cli" %}Return the review in your final message, or the requested structured output; a subagent cannot message its caller mid-run, so an urgent escalation goes first in that final message.
 
