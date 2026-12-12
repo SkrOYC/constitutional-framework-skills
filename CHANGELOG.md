@@ -1,0 +1,29 @@
+# Changelog
+
+## v0.1.0
+
+First versioned release of the constitutional framework skills. It contains a breaking change to the Stage 1 layout.
+
+### Breaking
+
+- Stage 1 is now `product`: the `.constitution/prd/` directory is `.constitution/product/`, and `--stage prd` is `--stage product`.
+- The constitution schema is now `schema_version: 2`.
+- Interview reports for Stage 1 are named `interview-product`.
+- Stage 1 check ids are renamed from the old PRD ids to `PRODUCT-001` through `PRODUCT-006`.
+- A legacy `prd/` layout, or one holding both `prd/` and `product/`, now stops with the `STR-008` error instead of being read silently.
+- The epic enum `kind: product` and the skill name `defining-product-requirements` are unchanged.
+
+### Added
+
+- `constitution-tooling migrate-layout` moves a repository from the `prd/` layout to `product/` and bumps it to schema v2.
+- `upgrading-constitution-repos` gains a Stage 1 layout migration phase, and its survey now reports the Stage 1 layout before an upgrade.
+- Root `VERSION` file and this changelog. `scripts/package-devin-cloud-plugin.sh` reads the plugin version from `VERSION`.
+
+### Fixed
+
+- `constitution-tooling` accepts four-digit open-decision ids.
+- The Codex bridge advertises the peer permission mode: `ccbridge serve` and `send` accept `--from-mode`, and messages carry it in a cross-session-message envelope.
+
+### Staying on the old behavior
+
+A repository that is intentionally not migrated can pin the pre-rename framework commit `6894d2a`. Treat that as an exception, not the normal state.
