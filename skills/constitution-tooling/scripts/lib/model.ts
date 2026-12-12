@@ -11,7 +11,7 @@ export type EpicDoc = Doc & { active: boolean; fileId: string | null };
 export type FlowDoc = Doc & { slug: string };
 export type MetaDoc = Doc & { dir: string };
 
-export const STAGE_DIRS = ["prd", "architecture", "tech-spec", "tasks"] as const;
+export const STAGE_DIRS = ["product", "architecture", "tech-spec", "tasks"] as const;
 export type StageId = (typeof STAGE_DIRS)[number];
 
 export function isStageId(v: string): v is StageId {
@@ -49,9 +49,9 @@ export interface Model {
 
 /** Files and directories a stage must have once that stage, or a later one, is present. */
 export const STAGE_LAYOUT: Record<StageId, { yaml: string[]; prose: string[]; fm: string[]; dirs: string[] }> = {
-  prd: {
-    yaml: ["prd/jobs.yaml", "prd/capabilities.yaml", "prd/constraints.yaml", "prd/glossary.yaml", "prd/changelog.yaml"],
-    prose: ["prd/vision.md", "prd/actors.md", "prd/domain-model.md"],
+  product: {
+    yaml: ["product/jobs.yaml", "product/capabilities.yaml", "product/constraints.yaml", "product/glossary.yaml", "product/changelog.yaml"],
+    prose: ["product/vision.md", "product/actors.md", "product/domain-model.md"],
     fm: [],
     dirs: [],
   },
@@ -89,7 +89,7 @@ function treeHasFiles(dir: string): boolean {
 
 export function detectStages(cdir: string): Record<StageId, boolean> {
   return {
-    prd: treeHasFiles(join(cdir, "prd")),
+    product: treeHasFiles(join(cdir, "product")),
     architecture: treeHasFiles(join(cdir, "architecture")),
     "tech-spec": treeHasFiles(join(cdir, "tech-spec")),
     tasks: treeHasFiles(join(cdir, "tasks")),
@@ -102,13 +102,13 @@ export function requiredStages(present: Record<StageId, boolean>): Record<StageI
   if (req.tasks) {
     req["tech-spec"] = true;
     req.architecture = true;
-    req.prd = true;
+    req.product = true;
   }
   if (req["tech-spec"]) {
     req.architecture = true;
-    req.prd = true;
+    req.product = true;
   }
-  if (req.architecture) req.prd = true;
+  if (req.architecture) req.product = true;
   return req;
 }
 
@@ -136,7 +136,7 @@ function loadFailure(e: unknown, file: string): Finding {
 
 export function loadModel(root: string, opts: { constitutionDir?: string } = {}): Model {
   const cdir = opts.constitutionDir ?? join(root, ".constitution");
-  const none: Record<StageId, boolean> = { prd: false, architecture: false, "tech-spec": false, tasks: false };
+  const none: Record<StageId, boolean> = { product: false, architecture: false, "tech-spec": false, tasks: false };
   const m: Model = {
     root, cdir, findings: [], present: none,
     constitution: null, jobs: null, capabilities: null, constraints: null, glossary: null, outOfScope: [],
@@ -164,10 +164,10 @@ export function loadModel(root: string, opts: { constitutionDir?: string } = {})
   const anyStage = STAGE_DIRS.some((s) => m.present[s]);
 
   m.constitution = yaml(join(cdir, "constitution.yaml"), anyStage);
-  m.jobs = yaml(join(cdir, "prd/jobs.yaml"), false);
-  m.capabilities = yaml(join(cdir, "prd/capabilities.yaml"), false);
-  m.constraints = yaml(join(cdir, "prd/constraints.yaml"), false);
-  m.glossary = yaml(join(cdir, "prd/glossary.yaml"), false);
+  m.jobs = yaml(join(cdir, "product/jobs.yaml"), false);
+  m.capabilities = yaml(join(cdir, "product/capabilities.yaml"), false);
+  m.constraints = yaml(join(cdir, "product/constraints.yaml"), false);
+  m.glossary = yaml(join(cdir, "product/glossary.yaml"), false);
   for (const s of STAGE_DIRS) {
     if (!req[s]) continue;
     for (const f of [...STAGE_LAYOUT[s].yaml, ...STAGE_LAYOUT[s].prose, ...STAGE_LAYOUT[s].fm]) {
@@ -180,7 +180,7 @@ export function loadModel(root: string, opts: { constitutionDir?: string } = {})
       if (!existsSync(p)) missing(p);
     }
   }
-  for (const n of listFiles(join(cdir, "prd/out-of-scope"), (n) => n.endsWith(".md"))) { const d = fm(join(cdir, "prd/out-of-scope", n), false); if (d) m.outOfScope.push(d); }
+  for (const n of listFiles(join(cdir, "product/out-of-scope"), (n) => n.endsWith(".md"))) { const d = fm(join(cdir, "product/out-of-scope", n), false); if (d) m.outOfScope.push(d); }
   m.boundaries = yaml(join(cdir, "architecture/boundaries.yaml"), false);
   for (const n of listFiles(join(cdir, "architecture/flows"), (n) => n.endsWith(".md"))) { const d = fm(join(cdir, "architecture/flows", n), false); if (d) m.flows.push({ ...d, slug: n.replace(/\.md$/, "") }); }
   m.stack = yaml(join(cdir, "tech-spec/stack.yaml"), false);
@@ -264,7 +264,7 @@ export function sidecarTarget(mt: MetaDoc): string {
 }
 
 /** List files whose records a closeout may settle by id, keyed by path relative to .constitution/. */
-export const RECORD_LIST_KEYS: Record<string, string> = { "prd/jobs.yaml": "jobs", "prd/capabilities.yaml": "capabilities", "prd/constraints.yaml": "constraints", "architecture/boundaries.yaml": "boundaries", "tech-spec/stack.yaml": "bill_of_materials" };
+export const RECORD_LIST_KEYS: Record<string, string> = { "product/jobs.yaml": "jobs", "product/capabilities.yaml": "capabilities", "product/constraints.yaml": "constraints", "architecture/boundaries.yaml": "boundaries", "tech-spec/stack.yaml": "bill_of_materials" };
 
 /**
  * The file a closeout or `Settles:` record `path#id` or `path` names, relative to .constitution/ and absolute, or the

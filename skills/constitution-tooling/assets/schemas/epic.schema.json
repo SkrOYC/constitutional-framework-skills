@@ -90,7 +90,7 @@
             "mode": { "$ref": "common.schema.json#/$defs/acceptanceMode" },
             "supplementary": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/acceptanceMode" } },
             "evidence": { "type": "string", "minLength": 1, "description": "Mode-specific evidence body" },
-            "constraints": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/constraintId" }, "description": "PRD meters cited by benchmark or stat_threshold modes" },
+            "constraints": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/constraintId" }, "description": "Product constraint meters cited by benchmark or stat_threshold modes" },
             "recipe": { "$ref": "common.schema.json#/$defs/slug", "description": "Name of the guidelines live_verification recipe a live_probe ticket runs; required exactly when live_probe is the mode or a supplementary mode (TSK-014)" }
           }
         },
@@ -224,7 +224,7 @@
             "additionalProperties": false,
             "required": ["record", "evidence"],
             "properties": {
-              "record": { "type": "string", "minLength": 1, "description": "File path plus record id, for example tech-spec/contracts/api.openapi.yaml or prd/capabilities.yaml#CAP-003" },
+              "record": { "type": "string", "minLength": 1, "description": "File path plus record id, for example tech-spec/contracts/api.openapi.yaml or product/capabilities.yaml#CAP-003" },
               "evidence": { "$ref": "common.schema.json#/$defs/evidence" }
             }
           }

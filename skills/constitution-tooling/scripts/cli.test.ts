@@ -35,7 +35,7 @@ describe("init", () => {
       expect(written.some((p) => p.startsWith(".constitution/tasks"))).toBe(false);
       const findings = validate(dir);
       expect(findings.filter((x) => x.severity === "error").map((x) => `${x.id} ${x.file} ${x.message}`)).toEqual([]);
-      expect(findings.some((x) => x.id === "INFO-SHAPE" && x.message === "stages present: prd")).toBe(true);
+      expect(findings.some((x) => x.id === "INFO-SHAPE" && x.message === "stages present: product")).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -55,7 +55,7 @@ describe("init", () => {
       expect(tasks).toContain(".constitution/tasks/changelog.yaml");
       const findings = validate(dir);
       expect(findings.filter((x) => x.severity === "error").map((x) => `${x.id} ${x.file}`)).toEqual([]);
-      expect(findings.some((x) => x.id === "INFO-SHAPE" && x.message === "stages present: prd, architecture, tech-spec, tasks")).toBe(true);
+      expect(findings.some((x) => x.id === "INFO-SHAPE" && x.message === "stages present: product, architecture, tech-spec, tasks")).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -66,7 +66,7 @@ describe("init", () => {
     const dir = mkdtempSync(`${tmpdir()}/constitution-init-refuse-`);
     try {
       initConstitution(dir, { acronym: "NEW", archetype: "CLI/Tooling", date: "2026-09-03" });
-      expect(() => initStage(dir, "prd")).toThrow(/prd\/ already has files/);
+      expect(() => initStage(dir, "product")).toThrow(/product\/ already has files/);
       expect(() => initStage(dir, "tech-spec")).toThrow(/tech-spec needs architecture/);
       expect(() => initStage(dir, "architecture")).not.toThrow();
       expect(() => initStage(dir, "architecture")).toThrow(/architecture\/ already has files/);
@@ -88,27 +88,27 @@ describe("init", () => {
     }
   });
 
-  test("init --stage prd rejects an invalid acronym before writing", async () => {
+  test("init --stage product rejects an invalid acronym before writing", async () => {
     const { initStage } = await import("./lib/init.ts");
     const dir = mkdtempSync(`${tmpdir()}/constitution-init-acronym-`);
     try {
       mkdirSync(`${dir}/.constitution/reports`, { recursive: true });
       writeFileSync(`${dir}/.constitution/reports/open-decisions.yaml`, "decisions: []\n");
-      expect(() => initStage(dir, "prd", { date: "2026-09-03", acronym: "x", archetype: "CLI/Tooling" })).toThrow(/2 to 6 capitals/);
+      expect(() => initStage(dir, "product", { date: "2026-09-03", acronym: "x", archetype: "CLI/Tooling" })).toThrow(/2 to 6 capitals/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  test("init --stage prd fills an interview-only constitution", async () => {
+  test("init --stage product fills an interview-only constitution", async () => {
     const { initStage } = await import("./lib/init.ts");
-    const dir = mkdtempSync(`${tmpdir()}/constitution-init-prd-`);
+    const dir = mkdtempSync(`${tmpdir()}/constitution-init-product-`);
     try {
       mkdirSync(`${dir}/.constitution/reports`, { recursive: true });
       writeFileSync(`${dir}/.constitution/reports/open-decisions.yaml`, "decisions: []\n");
-      const written = initStage(dir, "prd", { date: "2026-09-03", acronym: "NEW", archetype: "CLI/Tooling" });
+      const written = initStage(dir, "product", { date: "2026-09-03", acronym: "NEW", archetype: "CLI/Tooling" });
       expect(written).toContain(".constitution/constitution.yaml");
-      expect(written).toContain(".constitution/prd/jobs.yaml");
+      expect(written).toContain(".constitution/product/jobs.yaml");
       expect(written.some((p) => p.endsWith("open-decisions.yaml"))).toBe(false);
       expect(validate(dir).filter((x) => x.severity === "error").map((x) => `${x.id} ${x.file}`)).toEqual([]);
     } finally {
@@ -227,11 +227,11 @@ describe("migrate", () => {
     try {
       cpSync(`${FIX}/markdown`, dir, { recursive: true });
       const r = migrate(dir, { date: "2026-09-03" });
-      for (const p of ["constitution.yaml", "prd/jobs.yaml", "prd/capabilities.yaml", "prd/constraints.yaml", "prd/glossary.yaml", "prd/changelog.yaml", "architecture/boundaries.yaml", "tech-spec/stack.yaml", "tech-spec/contracts/cli-fix.meta.yaml", "tech-spec/data-models/page.schema.meta.yaml", "tasks/epics/EPIC-B-render.yaml", "tasks/completed/EPIC-A-tooling.yaml", "spikes/SPK-LEG-B001.md", "reports/open-decisions.yaml", "reports/2026-08-13-constitution-review-boundary.md"]) {
+      for (const p of ["constitution.yaml", "product/jobs.yaml", "product/capabilities.yaml", "product/constraints.yaml", "product/glossary.yaml", "product/changelog.yaml", "architecture/boundaries.yaml", "tech-spec/stack.yaml", "tech-spec/contracts/cli-fix.meta.yaml", "tech-spec/data-models/page.schema.meta.yaml", "tasks/epics/EPIC-B-render.yaml", "tasks/completed/EPIC-A-tooling.yaml", "spikes/SPK-LEG-B001.md", "reports/open-decisions.yaml", "reports/2026-08-13-constitution-review-boundary.md"]) {
         expect(existsSync(`${dir}/.constitution/${p}`)).toBe(true);
       }
-      for (const gone of ["prd/glossary.md", "prd/capabilities.md", "tech-spec/stack.md", "tasks/active", "reports/2026-08-13-open-decisions.md"]) expect(existsSync(`${dir}/.constitution/${gone}`)).toBe(false);
-      const caps = readFileSync(`${dir}/.constitution/prd/capabilities.yaml`, "utf8");
+      for (const gone of ["product/glossary.md", "product/capabilities.md", "tech-spec/stack.md", "tasks/active", "reports/2026-08-13-open-decisions.md"]) expect(existsSync(`${dir}/.constitution/${gone}`)).toBe(false);
+      const caps = readFileSync(`${dir}/.constitution/product/capabilities.yaml`, "utf8");
       expect(caps).toContain("legacy_id: E1.1");
       expect(caps).toContain("jobs: [JOB-01]");
       const epic = readFileSync(`${dir}/.constitution/tasks/epics/EPIC-B-render.yaml`, "utf8");
@@ -314,13 +314,13 @@ closeout:
   code_decisions:
     - { summary: Links are split on newlines rather than parsed, kind: pattern, paths: [src/core/links.ts], commit: abc1234 }
   settled:
-    - record: prd/capabilities.yaml#CAP-003
+    - record: product/capabilities.yaml#CAP-003
       evidence: { kind: repository, ref: tests/render.test.ts, version: "0000000", date: "2026-09-03" }
 `;
       writeFileSync(epicPath, epic); g("add", "."); g("commit", "-q", "-m", "Closeout EPIC-C");
       const r = reconcile(dir, { date: "2026-09-03" });
       expect(r.archived).toEqual(["EPIC-C"]);
-      expect(r.settled).toEqual(["prd/capabilities.yaml#CAP-003"]);
+      expect(r.settled).toEqual(["product/capabilities.yaml#CAP-003"]);
       expect(r.proposed).toEqual(["OD-04"]);
       expect(r.versions).toEqual({ "tech-spec": "v0.0.3", tasks: "v0.0.3" });
       expect(readFileSync(`${dir}/.constitution/tech-spec/guidelines.md`, "utf8")).toMatch(/bun run bench[\s\S]*?exists: true/);
@@ -332,7 +332,7 @@ closeout:
       expect(done).toContain("milestones: 2");
       expect(done).toContain("review_rounds: 1");
       expect(done).not.toMatch(/^decisions:/m);
-      expect(readFileSync(`${dir}/.constitution/prd/capabilities.yaml`, "utf8")).toMatch(/id: CAP-003[\s\S]*?certainty: settled/);
+      expect(readFileSync(`${dir}/.constitution/product/capabilities.yaml`, "utf8")).toMatch(/id: CAP-003[\s\S]*?certainty: settled/);
       expect(readFileSync(`${dir}/.constitution/reports/open-decisions.yaml`, "utf8")).toContain("proposed_by: EPIC-C @");
       expect(readFileSync(`${dir}/.constitution/tasks/critical-path.md`, "utf8")).toContain("EPIC-D");
       expect(r.report).toBe(".constitution/reports/2026-09-03-reconciliation.yaml");
@@ -626,7 +626,7 @@ describe("reconcile fast lane", () => {
       g("init", "-q", "-b", "main"); g("add", "."); g("commit", "-q", "-m", "Plan");
       expect(() => reconcile(dir, { date: "2026-09-05" })).toThrow(/no fast-lane commit/);
       writeFileSync(`${dir}/src/core/render.ts`, "export const render = (s: string) => s.trimEnd();\n"); g("add", ".");
-      g("commit", "-q", "-m", "fix: trim trailing whitespace from rendered Pages", "-m", "Constitution-Lane: fast\nSettles: prd/capabilities.yaml#CAP-002\nEvidence: src/core/render.ts");
+      g("commit", "-q", "-m", "fix: trim trailing whitespace from rendered Pages", "-m", "Constitution-Lane: fast\nSettles: product/capabilities.yaml#CAP-002\nEvidence: src/core/render.ts");
       writeFileSync(`${dir}/src/core/toc.ts`, "export const toc = () => [];\n"); g("add", ".");
       g("commit", "-q", "-m", "fix: empty table of contents", "-m", "Constitution-Lane: fast");
       writeFileSync(`${dir}/README.md`, "# Fixture\n"); g("add", "."); g("commit", "-q", "-m", "docs: readme without a lane");
@@ -648,8 +648,8 @@ describe("reconcile fast lane", () => {
       expect(r.routed.some((x) => x.from === "fast-lane" && x.item.includes("was applied but touches paths EPIC-D owns"))).toBe(true);
       expect(r.fastLane[2].reason).toMatch(/^names ticket FIX-C001/);
       expect(r.fastLane[3].reason).toMatch(/touches paths owned by EPIC-C and EPIC-D/);
-      expect(r.settled).toEqual(["prd/capabilities.yaml#CAP-002"]);
-      expect(readFileSync(`${dir}/.constitution/prd/capabilities.yaml`, "utf8")).toMatch(/id: CAP-002[\s\S]*?certainty: settled[\s\S]*?ref: src\/core\/render\.ts/);
+      expect(r.settled).toEqual(["product/capabilities.yaml#CAP-002"]);
+      expect(readFileSync(`${dir}/.constitution/product/capabilities.yaml`, "utf8")).toMatch(/id: CAP-002[\s\S]*?certainty: settled[\s\S]*?ref: src\/core\/render\.ts/);
       const log = readFileSync(`${dir}/.constitution/tasks/changelog.yaml`, "utf8");
       expect(log).toContain("fixed:");
       expect(log).toMatch(/fix: trim trailing whitespace from rendered Pages \([0-9a-f]{7,}, fast lane\)/);
@@ -682,16 +682,16 @@ describe("reconcile fast lane", () => {
       cpSync(`${FIX}/valid`, dir, { recursive: true });
       g("init", "-q", "-b", "main"); g("add", "."); g("commit", "-q", "-m", "Plan");
       writeFileSync(`${dir}/src/core/render.ts`, "export const render = (s: string) => s.trimEnd();\n"); g("add", ".");
-      g("commit", "-q", "-m", "fix: trim with no evidence", "-m", "Constitution-Lane: fast\nSettles: prd/capabilities.yaml#CAP-002");
+      g("commit", "-q", "-m", "fix: trim with no evidence", "-m", "Constitution-Lane: fast\nSettles: product/capabilities.yaml#CAP-002");
       writeFileSync(`${dir}/src/core/render.ts`, "export const render = (s: string) => s.trim();\n"); g("add", ".");
-      g("commit", "-q", "-m", "fix: trim with a missing evidence path", "-m", "Constitution-Lane: fast\nSettles: prd/capabilities.yaml#CAP-003\nEvidence: tests/links.test.ts");
+      g("commit", "-q", "-m", "fix: trim with a missing evidence path", "-m", "Constitution-Lane: fast\nSettles: product/capabilities.yaml#CAP-003\nEvidence: tests/links.test.ts");
       const r = reconcile(dir, { date: "2026-09-05" });
       expect(r.fastLane.map((c) => [c.subject, c.status, c.reason])).toEqual([
         ["fix: trim with no evidence", "routed", "has Settles without Evidence; name the repository path that proves the record in an Evidence trailer"],
         ["fix: trim with a missing evidence path", "routed", "names Evidence tests/links.test.ts, which does not exist at that commit"],
       ]);
       expect(r.settled).toEqual([]);
-      const caps = readFileSync(`${dir}/.constitution/prd/capabilities.yaml`, "utf8");
+      const caps = readFileSync(`${dir}/.constitution/product/capabilities.yaml`, "utf8");
       expect(caps).toMatch(/id: CAP-002[\s\S]*?certainty: assumed/);
       expect(caps).toMatch(/id: CAP-003[\s\S]*?certainty: assumed/);
     } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -712,21 +712,21 @@ describe("reconcile fast lane", () => {
 });
 
 describe("settled record paths stay inside .constitution", () => {
-  const ESCAPES = ["../config.yaml", ".constitution/../config.yaml", "prd/../../config.yaml", "/etc/hostname", "prd/link.yaml"];
+  const ESCAPES = ["../config.yaml", ".constitution/../config.yaml", "product/../../config.yaml", "/etc/hostname", "product/link.yaml"];
 
   test("recordPath refuses absolute paths, .. segments, and symlinks that leave .constitution", async () => {
     const { symlinkSync } = await import("node:fs");
     const { recordPath, recordProblem } = await import("./lib/model.ts");
     const dir = mkdtempSync(`${tmpdir()}/constitution-recordpath-`);
     try {
-      mkdirSync(`${dir}/.constitution/prd`, { recursive: true });
+      mkdirSync(`${dir}/.constitution/product`, { recursive: true });
       writeFileSync(`${dir}/config.yaml`, "secret: 1\n");
-      writeFileSync(`${dir}/.constitution/prd/capabilities.yaml`, "capabilities: []\n");
-      symlinkSync("../../config.yaml", `${dir}/.constitution/prd/link.yaml`);
+      writeFileSync(`${dir}/.constitution/product/capabilities.yaml`, "capabilities: []\n");
+      symlinkSync("../../config.yaml", `${dir}/.constitution/product/link.yaml`);
       const cdir = `${dir}/.constitution`;
       for (const record of ESCAPES) expect("problem" in recordPath(cdir, record)).toBe(true);
       for (const record of ESCAPES) expect(recordProblem(cdir, record)).toMatch(/absolute path|\.\. segment|resolves outside/);
-      expect(recordPath(cdir, ".constitution/prd/./capabilities.yaml#CAP-001")).toEqual({ rel: "prd/capabilities.yaml", path: `${cdir}/prd/capabilities.yaml` });
+      expect(recordPath(cdir, ".constitution/product/./capabilities.yaml#CAP-001")).toEqual({ rel: "product/capabilities.yaml", path: `${cdir}/product/capabilities.yaml` });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
@@ -799,14 +799,14 @@ test("migrates the field-list markdown format without dropping records", async (
     const y = (p: string) => readFileSync(`${dir}/.constitution/${p}`, "utf8");
     expect(y("constitution.yaml")).toContain("CLI/Tooling");
     expect(y("constitution.yaml")).toContain("Web/Cloud");
-    expect(y("prd/jobs.yaml")).toContain("Provision reproducible environments");
-    expect(y("prd/capabilities.yaml")).toContain("legacy_id: SURF-01");
-    expect(y("prd/capabilities.yaml")).toContain("legacy_id: SURF-02");
-    expect(y("prd/capabilities.yaml")).toContain("jobs: [JOB-02]");
-    expect(y("prd/constraints.yaml")).toContain("legacy_id: Con-001");
-    expect(y("prd/constraints.yaml")).toContain("binary");
-    expect(y("prd/constraints.yaml")).toContain('goal: "≤ 3 seconds"');
-    expect(y("prd/constraints.yaml")).toContain('stretch: "≤ 1 second"');
+    expect(y("product/jobs.yaml")).toContain("Provision reproducible environments");
+    expect(y("product/capabilities.yaml")).toContain("legacy_id: SURF-01");
+    expect(y("product/capabilities.yaml")).toContain("legacy_id: SURF-02");
+    expect(y("product/capabilities.yaml")).toContain("jobs: [JOB-02]");
+    expect(y("product/constraints.yaml")).toContain("legacy_id: Con-001");
+    expect(y("product/constraints.yaml")).toContain("binary");
+    expect(y("product/constraints.yaml")).toContain('goal: "≤ 3 seconds"');
+    expect(y("product/constraints.yaml")).toContain('stretch: "≤ 1 second"');
     expect(y("architecture/boundaries.yaml")).toContain("name: Skr Client");
     expect(y("architecture/boundaries.yaml")).toContain("name: Core Daemon");
     const bnd = y("architecture/boundaries.yaml");
@@ -824,14 +824,14 @@ test("migrates the field-list markdown format without dropping records", async (
     expect(epic).toContain("name: Seed and direct-image admission");
     expect(epic).toContain("Skrpkgs/bootstrap/seed.toml");
     expect(epic.split("out:")[1].slice(0, 200)).toContain("Skrpkgs");
-    expect(y("prd/capabilities.yaml")).toContain("legacy_id: CAP-ACCESS-001");
-    expect(y("prd/constraints.yaml")).toContain("statement: Tenant scale");
-    expect(y("prd/constraints.yaml")).toContain("meter: Count of production Tenants");
+    expect(y("product/capabilities.yaml")).toContain("legacy_id: CAP-ACCESS-001");
+    expect(y("product/constraints.yaml")).toContain("statement: Tenant scale");
+    expect(y("product/constraints.yaml")).toContain("meter: Count of production Tenants");
     expect(y("architecture/boundaries.yaml")).toContain("name: Cargo module");
     expect(y("architecture/boundaries.yaml")).not.toContain("name: Domain module boundaries");
-    expect(y("prd/capabilities.yaml")).toContain("legacy_id: CAP-GOV-001");
-    expect(y("prd/constraints.yaml")).toContain("statement: Search Latency");
-    expect(y("prd/constraints.yaml")).toContain("legacy_id: search-latency");
+    expect(y("product/capabilities.yaml")).toContain("legacy_id: CAP-GOV-001");
+    expect(y("product/constraints.yaml")).toContain("statement: Search Latency");
+    expect(y("product/constraints.yaml")).toContain("legacy_id: search-latency");
     expect(y("architecture/boundaries.yaml")).toContain("name: Experience Shell");
     expect(y("architecture/boundaries.yaml")).toContain("kind: container");
     expect(y("tech-spec/stack.yaml")).not.toContain("Canonical AST");
@@ -840,8 +840,8 @@ test("migrates the field-list markdown format without dropping records", async (
     expect(epic).toContain("Given an empty Store");
     expect(epic).not.toContain("paths: [crates/skr-store, Skrpkgs/bootstrap/seed.toml, All");
     expect(y("tech-spec/guidelines.md")).toContain("command: cargo bench -p skr-core");
-    expect(y("prd/constraints.yaml")).toContain("Flags: spike-gated");
-    expect(y("prd/constraints.yaml")).toContain("No public benchmark validates the 1 ms figure");
+    expect(y("product/constraints.yaml")).toContain("Flags: spike-gated");
+    expect(y("product/constraints.yaml")).toContain("No public benchmark validates the 1 ms figure");
     expect(bnd.split("name: Core Daemon")[1].split("name:")[0]).toContain("trust_boundary: true");
     expect(epic).toContain("depends_on: [SKA-C001]");
     expect(y("reports/open-decisions.yaml")).toContain("id: OD-01");
@@ -898,8 +898,8 @@ describe("partial constitutions", () => {
     writeFileSync(p, content.endsWith("\n") ? content : content + "\n");
   }
 
-  function p0Prd(root: string): void {
-    put(root, "prd/jobs.yaml", `jobs:
+  function p0Product(root: string): void {
+    put(root, "product/jobs.yaml", `jobs:
   - id: JOB-01
     actor: Operator
     statement: Check a note for broken links
@@ -907,7 +907,7 @@ describe("partial constitutions", () => {
     certainty: assumed
     assumption: Greenfield; not yet observed.
 `);
-    put(root, "prd/capabilities.yaml", `capabilities:
+    put(root, "product/capabilities.yaml", `capabilities:
   - id: CAP-001
     group: Checking
     priority: P0
@@ -926,7 +926,7 @@ describe("partial constitutions", () => {
     date: "2026-09-03"
     added: [Started]
     by: stage
-    upstream: { prd: v0.0.1 }
+    upstream: { product: v0.0.1 }
 `);
     put(root, "architecture/strategy.md", "# Strategy\n\nNot written yet.\n");
     put(root, "architecture/containers.md", "# Containers\n\nNot written yet.\n");
@@ -946,7 +946,7 @@ compatibility_policy:
     date: "2026-09-03"
     added: [Started]
     by: stage
-    upstream: { prd: v0.0.1, architecture: v0.0.1 }
+    upstream: { product: v0.0.1, architecture: v0.0.1 }
 `);
     put(root, "tech-spec/guidelines.md", `---
 verification_commands:
@@ -963,7 +963,7 @@ commit_convention: Not written yet.
     const { dir, cleanup } = tempRoot();
     try {
       initConstitution(dir, { acronym: "NEW", archetype: "CLI/Tooling", date: "2026-09-03" });
-      p0Prd(dir);
+      p0Product(dir);
       const findings = validate(dir);
       const errors = findings.filter((x) => x.severity === "error");
       expect(errors.map((x) => `${x.id} ${x.file}`)).toEqual([]);
@@ -978,7 +978,7 @@ commit_convention: Not written yet.
     const { dir, cleanup } = tempRoot();
     try {
       initConstitution(dir, { acronym: "NEW", archetype: "CLI/Tooling", date: "2026-09-03" });
-      p0Prd(dir);
+      p0Product(dir);
       architectureStub(dir);
       const ids = new Set(validate(dir).filter((x) => x.severity === "error").map((x) => x.id));
       expect(ids.has("PRD-001")).toBe(true);
@@ -1024,7 +1024,7 @@ commit_convention: Not written yet.
     const { dir, cleanup } = tempRoot();
     try {
       mkdirSync(`${dir}/.constitution/tasks/epics`, { recursive: true });
-      writeFileSync(`${dir}/.constitution/constitution.yaml`, `schema_version: 1
+      writeFileSync(`${dir}/.constitution/constitution.yaml`, `schema_version: 2
 acronym: NEW
 archetype:
   primary: CLI/Tooling
@@ -1039,7 +1039,7 @@ surfaces: []
     by: stage
 `);
       const errors = validate(dir).filter((x) => x.id === "STR-001");
-      expect(errors.some((x) => x.file.endsWith("prd/jobs.yaml"))).toBe(true);
+      expect(errors.some((x) => x.file.endsWith("product/jobs.yaml"))).toBe(true);
       expect(errors.some((x) => x.file.endsWith("architecture/boundaries.yaml"))).toBe(true);
       expect(errors.some((x) => x.file.endsWith("tech-spec/stack.yaml"))).toBe(true);
     } finally { cleanup(); }
@@ -1447,12 +1447,12 @@ describe("Stage 1 review checks", () => {
   };
 
   test("STR-002 accepts each interview target in any case and names the targets for an unknown one", async () => {
-    const accepted = ["prd", "PRD", "architecture", "Architecture", "techspec", "TechSpec", "tech-spec", "Tech-Spec", "tasks", "Tasks", "realign", "Realign"];
-    const { dir, cleanup } = await stage1(Object.fromEntries([...accepted, "design", "PRD-notes"].map((t) => [`.constitution/reports/2026-09-25-interview-${t}.md`, "# Interview\n"])));
+    const accepted = ["product", "Product", "architecture", "Architecture", "techspec", "TechSpec", "tech-spec", "Tech-Spec", "tasks", "Tasks", "realign", "Realign"];
+    const { dir, cleanup } = await stage1(Object.fromEntries([...accepted, "design", "Product-notes"].map((t) => [`.constitution/reports/2026-09-25-interview-${t}.md`, "# Interview\n"])));
     try {
       const str = validate(dir).filter((x) => x.id === "STR-002");
-      expect(str.map((x) => x.file).sort()).toEqual([".constitution/reports/2026-09-25-interview-PRD-notes.md", ".constitution/reports/2026-09-25-interview-design.md"]);
-      for (const x of str) expect(x.message).toContain("is not one of prd, architecture, techspec, tech-spec, tasks, realign (any case)");
+      expect(str.map((x) => x.file).sort()).toEqual([".constitution/reports/2026-09-25-interview-Product-notes.md", ".constitution/reports/2026-09-25-interview-design.md"]);
+      for (const x of str) expect(x.message).toContain("is not one of product, architecture, techspec, tech-spec, tasks, realign (any case)");
     } finally { cleanup(); }
   });
 
@@ -1528,14 +1528,14 @@ flowchart LR
     UNKNOWN_NODE --> OTHER_NODE
 \`\`\`
 `;
-    const { dir, cleanup } = await stage1({ ".constitution/prd/glossary.yaml": glossary, ".constitution/prd/domain-model.md": model });
+    const { dir, cleanup } = await stage1({ ".constitution/product/glossary.yaml": glossary, ".constitution/product/domain-model.md": model });
     try {
-      const prd = validate(dir).filter((x) => x.id === "PRD-005");
-      expect(prd.map((x) => x.severity)).toEqual(["warning", "warning"]);
-      expect(prd.map((x) => x.message.split(" ")[2])).toEqual(["RENDERING", "BUNDLE"]);
-      expect(prd[0].file).toBe(".constitution/prd/domain-model.md");
+      const product = validate(dir).filter((x) => x.id === "PRD-005");
+      expect(product.map((x) => x.severity)).toEqual(["warning", "warning"]);
+      expect(product.map((x) => x.message.split(" ")[2])).toEqual(["RENDERING", "BUNDLE"]);
+      expect(product[0].file).toBe(".constitution/product/domain-model.md");
       // No glossary file: the check has nothing to resolve against and stays silent.
-      unlinkSync(`${dir}/.constitution/prd/glossary.yaml`);
+      unlinkSync(`${dir}/.constitution/product/glossary.yaml`);
       expect(validate(dir).some((x) => x.id === "PRD-005")).toBe(false);
     } finally { cleanup(); }
   });
@@ -1543,7 +1543,7 @@ flowchart LR
   test("PRD-005 is silent when the domain model is absent", async () => {
     const { dir, cleanup } = await stage1();
     try {
-      unlinkSync(`${dir}/.constitution/prd/domain-model.md`);
+      unlinkSync(`${dir}/.constitution/product/domain-model.md`);
       expect(validate(dir).some((x) => x.id === "PRD-005")).toBe(false);
     } finally { cleanup(); }
   });
@@ -1626,13 +1626,13 @@ describe("settles targets must be certainty-bearing records", () => {
     try {
       cpSync(`${FIX}/valid`, dir, { recursive: true });
       const epicPath = `${dir}/.constitution/tasks/epics/EPIC-C-checking.yaml`;
-      writeFileSync(epicPath, readFileSync(epicPath, "utf8") + `closeout:\n  tickets_completed: []\n  tickets_deferred: []\n  points_completed: 0\n  spec_patches: []\n  changelog_entries: []\n  candidate_terms: []\n  routed_upstream: []\n  follow_ups: []\n  settled:\n    - record: tech-spec/guidelines.md\n      evidence: ${EVIDENCE}\n    - record: prd/capabilities.yaml#CAP-003\n      evidence: ${EVIDENCE}\n`);
+      writeFileSync(epicPath, readFileSync(epicPath, "utf8") + `closeout:\n  tickets_completed: []\n  tickets_deferred: []\n  points_completed: 0\n  spec_patches: []\n  changelog_entries: []\n  candidate_terms: []\n  routed_upstream: []\n  follow_ups: []\n  settled:\n    - record: tech-spec/guidelines.md\n      evidence: ${EVIDENCE}\n    - record: product/capabilities.yaml#CAP-003\n      evidence: ${EVIDENCE}\n`);
       g("init", "-q", "-b", "main"); g("add", "."); g("commit", "-q", "-m", "Plan");
       const guidelines = `${dir}/.constitution/tech-spec/guidelines.md`;
       const before = readFileSync(guidelines, "utf8");
       const r = reconcile(dir, { date: "2026-09-05" });
       expect(readFileSync(guidelines, "utf8")).toBe(before);
-      expect(r.settled).toEqual(["prd/capabilities.yaml#CAP-003"]);
+      expect(r.settled).toEqual(["product/capabilities.yaml#CAP-003"]);
       expect(r.refusedSettles).toEqual([{ file: ".constitution/tasks/epics/EPIC-C-checking.yaml", epic: "EPIC-C", settles: "tech-spec/guidelines.md", reason: expect.stringContaining("not a certainty-bearing record") }]);
       const report = readFileSync(`${dir}/${r.report}`, "utf8");
       expect(report).toContain("refused_settles:");
@@ -1687,7 +1687,7 @@ describe("four-digit open-decision ids", () => {
     const dir = mkdtempSync(`${tmpdir()}/constitution-od4-`);
     try {
       cpSync(`${FIX}/valid`, dir, { recursive: true });
-      appendFileSync(`${dir}/.constitution/prd/vision.md`, "\nSee OD-1000 for the deferred question.\n");
+      appendFileSync(`${dir}/.constitution/product/vision.md`, "\nSee OD-1000 for the deferred question.\n");
       const xr = () => validate(dir).filter((x) => x.id === "XR-001");
       expect(xr().map((x) => x.message)).toEqual(["names OD-1000, which does not exist in the register"]);
       const regPath = `${dir}/.constitution/reports/open-decisions.yaml`;
@@ -1695,6 +1695,44 @@ describe("four-digit open-decision ids", () => {
       const block = reg.slice(reg.indexOf("  - id: OD-02"), reg.indexOf("  - id: OD-03"));
       writeFileSync(regPath, reg.trimEnd() + "\n" + block.replace("id: OD-02", "id: OD-1000"));
       expect(xr()).toEqual([]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe("constitution schema v2 and the product stage id", () => {
+  test("schema is pinned to version 2 and the product stage id", async () => {
+    const { SchemaSet } = await import("./lib/schema.ts");
+    const schemas = new SchemaSet(resolve(import.meta.dir, "../assets/schemas"));
+    const constitution = schemas.get("constitution.schema.json")!;
+    expect(constitution.properties.schema_version.const).toBe(2);
+    const stage = schemas.get("common.schema.json")!.$defs.stage.enum;
+    expect(stage).toEqual(["product", "architecture", "tech-spec", "tasks"]);
+    expect(stage).not.toContain("prd");
+  });
+
+  test("validate rejects schema_version 1 in constitution.yaml", async () => {
+    const { cpSync, mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(`${tmpdir()}/constitution-v1-`);
+    try {
+      cpSync(`${FIX}/valid`, dir, { recursive: true });
+      const path = `${dir}/.constitution/constitution.yaml`;
+      writeFileSync(path, readFileSync(path, "utf8").replace(/^schema_version: 2$/m, "schema_version: 1"));
+      const sch = validate(dir).filter((x) => x.id === "SCH-001" && x.file.endsWith("constitution.yaml"));
+      expect(sch.length).toBeGreaterThan(0);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("init writes schema_version 2 and the product layout", async () => {
+    const { initConstitution } = await import("./lib/init.ts");
+    const { mkdtempSync, rmSync, existsSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(`${tmpdir()}/constitution-v2-`);
+    try {
+      initConstitution(dir, { date: "2026-09-03", acronym: "NEW", archetype: "CLI/Tooling" });
+      expect(readFileSync(`${dir}/.constitution/constitution.yaml`, "utf8")).toMatch(/^schema_version: 2$/m);
+      expect(existsSync(`${dir}/.constitution/product/jobs.yaml`)).toBe(true);
+      expect(existsSync(`${dir}/.constitution/prd`)).toBe(false);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

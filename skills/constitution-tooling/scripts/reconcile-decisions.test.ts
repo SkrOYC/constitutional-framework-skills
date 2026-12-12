@@ -354,7 +354,7 @@ describe("reconcile proposed-result validation", () => {
   });
 
   test("publishes a valid proposal with original repository evidence and leaves no-commit index and history unchanged", () => withFixture((root, decision) => {
-    closeout(root, "C", [ruled(decision)], [{ record: "prd/capabilities.yaml#CAP-003", evidence: { kind: "repository", ref: "src/core/render.ts", version: "0000000", date: DATE } }]);
+    closeout(root, "C", [ruled(decision)], [{ record: "product/capabilities.yaml#CAP-003", evidence: { kind: "repository", ref: "src/core/render.ts", version: "0000000", date: DATE } }]);
     const epicPath = join(root, ".constitution/tasks/epics/EPIC-C-checking.yaml");
     initialize(root);
     const before = snapshot(root);
@@ -362,7 +362,7 @@ describe("reconcile proposed-result validation", () => {
     expect(applied.exitCode).toBe(0);
     const result = record(JSON.parse(applied.stdout.toString()));
     expect(result.archived).toEqual(["EPIC-C"]);
-    expect(result.settled).toEqual(["prd/capabilities.yaml#CAP-003"]);
+    expect(result.settled).toEqual(["product/capabilities.yaml#CAP-003"]);
     expect(result.commit).toBeNull();
     expect(existsSync(epicPath)).toBe(false);
     expect(existsSync(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml"))).toBe(true);
@@ -376,16 +376,16 @@ describe("reconcile proposed-result validation", () => {
 
   test("preserves internal settlement symlinks and routes escaping ones without changing their targets", () => {
     for (const internal of [true, false]) withFixture((root, decision) => {
-      const path = join(root, ".constitution/prd/capabilities.yaml");
-      const target = internal ? join(root, ".constitution/prd/capabilities-source.yaml") : join(root, "capabilities-source.yaml");
+      const path = join(root, ".constitution/product/capabilities.yaml");
+      const target = internal ? join(root, ".constitution/product/capabilities-source.yaml") : join(root, "capabilities-source.yaml");
       renameSync(path, target);
       symlinkSync(target, path);
       const before = readFileSync(target, "utf8");
-      closeout(root, "C", [ruled(decision)], [{ record: "prd/capabilities.yaml#CAP-003", evidence: { kind: "repository", ref: "src/core/render.ts", version: "0000000", date: DATE } }]);
+      closeout(root, "C", [ruled(decision)], [{ record: "product/capabilities.yaml#CAP-003", evidence: { kind: "repository", ref: "src/core/render.ts", version: "0000000", date: DATE } }]);
       initialize(root);
       const result = reconcile(root, { date: DATE, commit: false });
       expect(readlinkSync(path)).toBe(target);
-      expect(result.settled).toEqual(internal ? ["prd/capabilities.yaml#CAP-003"] : []);
+      expect(result.settled).toEqual(internal ? ["product/capabilities.yaml#CAP-003"] : []);
       expect(result.refusedSettles).toHaveLength(internal ? 0 : 1);
       if (internal) expect(readFileSync(target, "utf8")).not.toBe(before);
       else {
@@ -406,7 +406,7 @@ describe("reconcile proposed-result validation", () => {
       closeout(root, "C", [ruled(decision)]);
       const source = join(root, ".constitution/tasks/epics/EPIC-C-checking.yaml");
       const target = join(root, ".constitution/tasks/epics/epic-source.txt");
-      const duplicate = join(root, ".constitution/prd/duplicate-epic.txt");
+      const duplicate = join(root, ".constitution/product/duplicate-epic.txt");
       const duplicateTarget = "../tasks/epics/epic-source.txt";
       renameSync(source, target);
       symlinkSync(absolute ? target : "epic-source.txt", source);
@@ -433,7 +433,7 @@ describe("reconcile proposed-result validation", () => {
     for (const absolute of [false, true]) withFixture((root) => {
       closeout(root, "C", []);
       const source = join(root, ".constitution/tasks/epics/EPIC-C-checking.yaml");
-      const alias = join(root, ".constitution/prd/epic-alias.txt");
+      const alias = join(root, ".constitution/product/epic-alias.txt");
       symlinkSync(absolute ? source : "../tasks/epics/EPIC-C-checking.yaml", alias);
       initialize(root);
       expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);

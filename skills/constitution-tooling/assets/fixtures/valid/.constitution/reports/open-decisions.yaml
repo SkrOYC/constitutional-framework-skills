@@ -21,7 +21,7 @@ decisions:
     closure: ruling
     ruler: Operator
     waiting_on: research/remote-link-checking-review.md
-    interim: { assumption: Local only, applied_by: [prd/capabilities.yaml#CAP-003] }
+    interim: { assumption: Local only, applied_by: [product/capabilities.yaml#CAP-003] }
     status: open
     asked: { date: "2026-09-02", in: reports/2026-09-02-interview-tasks.md }
   - id: OD-03

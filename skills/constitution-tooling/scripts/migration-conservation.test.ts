@@ -53,12 +53,12 @@ test("CLI migration imports table and bullet constraints while preserving every 
 
 DEFER-17: Preserve tenant data during upgrades; the measurement and budget still need a ruling.
 `;
-  writeFileSync(join(constitution, "prd/constraints.md"), constraints);
-  const capabilityPath = join(constitution, "prd/capabilities.md");
+  writeFileSync(join(constitution, "product/constraints.md"), constraints);
+  const capabilityPath = join(constitution, "product/capabilities.md");
   writeFileSync(capabilityPath, readFileSync(capabilityPath, "utf8") + "\n## Future obligations\n\nUNPARSED-42: Support offline export after an owner ruling.\n");
   const paths = [
-    "prd/changelog.md", "architecture/changelog.md", "tech-spec/changelog.md", "tasks/changelog.md",
-    "prd/capabilities.md", "prd/constraints.md", "prd/glossary.md", "tech-spec/stack.md",
+    "product/changelog.md", "architecture/changelog.md", "tech-spec/changelog.md", "tasks/changelog.md",
+    "product/capabilities.md", "product/constraints.md", "product/glossary.md", "tech-spec/stack.md",
     "tasks/active/EPIC-B-render.md", "tasks/completed/EPIC-A-tooling.md", "tasks/critical-path.md",
     "reports/2026-08-10-open-decisions.md", "reports/2026-08-13-open-decisions.md",
   ];
@@ -66,7 +66,7 @@ DEFER-17: Preserve tenant data during upgrades; the measurement and budget still
   const result = runMigration(root);
   expect(result.stderr.toString()).toBe("");
   expect(result.exitCode).toBe(0);
-  expect(loadYamlFile(join(constitution, "prd/constraints.yaml"))).toMatchObject({
+  expect(loadYamlFile(join(constitution, "product/constraints.yaml"))).toMatchObject({
     constraints: expect.arrayContaining([
       expect.objectContaining({ legacy_id: "PERF-01", class: "performance", scale: "Idle frame requests", goal: "0", fail: "Any request after settlement" }),
       expect.objectContaining({ legacy_id: "PERF-02", meter: "Percentiles on each reference platform", goal: "Measured ceiling before qualification" }),
@@ -80,14 +80,14 @@ DEFER-17: Preserve tenant data during upgrades; the measurement and budget still
     expect(report.split("\n").some((line) => line.startsWith("- [ ] ") && line.includes(`.constitution/${path}`) && line.includes(`${directory}/${path}`))).toBe(true);
     if (path !== "tasks/critical-path.md") expect(existsSync(join(constitution, path))).toBe(false);
   }
-  const constraintsTodo = report.split("\n").find((line) => line.startsWith("- [ ] .constitution/prd/constraints.md:"));
-  expect(constraintsTodo).toContain(".constitution/prd/constraints.yaml");
-  expect(readFileSync(join(root, directory, "prd/constraints.md"), "utf8")).toContain("DEFER-17");
-  expect(readFileSync(join(root, directory, "prd/capabilities.md"), "utf8")).toContain("UNPARSED-42");
+  const constraintsTodo = report.split("\n").find((line) => line.startsWith("- [ ] .constitution/product/constraints.md:"));
+  expect(constraintsTodo).toContain(".constitution/product/constraints.yaml");
+  expect(readFileSync(join(root, directory, "product/constraints.md"), "utf8")).toContain("DEFER-17");
+  expect(readFileSync(join(root, directory, "product/capabilities.md"), "utf8")).toContain("UNPARSED-42");
 }));
 
 test("CLI migration leaves sources intact when it cannot record the conservation obligation", () => withFixture((root) => {
-  const path = "prd/changelog.md";
+  const path = "product/changelog.md";
   const original = readFileSync(join(root, ".constitution", path));
   mkdirSync(join(root, ".constitution-migration-report.md"));
   const result = runMigration(root);
@@ -97,7 +97,7 @@ test("CLI migration leaves sources intact when it cannot record the conservation
 }));
 
 test("CLI validation excludes preserved root recovery directories while checking similarly named source paths", () => withFixture((root) => {
-  const original = readFileSync(join(root, ".constitution/prd/glossary.md"));
+  const original = readFileSync(join(root, ".constitution/product/glossary.md"));
   expect(runMigration(root).exitCode).toBe(0);
   const directory = preservedDirectory(root);
   const configPath = join(root, ".constitution/constitution.yaml");
@@ -113,22 +113,22 @@ test("CLI validation excludes preserved root recovery directories while checking
   const findings = parsed.map(record);
   expect(findings.filter((finding) => typeof finding.file === "string" && finding.file.startsWith(`${directory}/`))).toEqual([]);
   for (const path of [nested, rootFile]) expect(findings).toContainEqual(expect.objectContaining({ id: "GLS-001", severity: "error", file: path }));
-  expect(readFileSync(join(root, directory, "prd/glossary.md"))).toEqual(original);
-  expect(readFileSync(join(root, ".constitution-migration-report.md"), "utf8")).toContain(`${directory}/prd/glossary.md`);
+  expect(readFileSync(join(root, directory, "product/glossary.md"))).toEqual(original);
+  expect(readFileSync(join(root, ".constitution-migration-report.md"), "utf8")).toContain(`${directory}/product/glossary.md`);
 }));
 
 test("CLI migration accepts genuinely empty sources without an unsupported-record obligation", () => {
   const root = mkdtempSync(join(tmpdir(), "constitution-migration-empty-"));
   try {
-    const prd = join(root, ".constitution/prd");
-    mkdirSync(prd, { recursive: true });
-    writeFileSync(join(prd, "constraints.md"), " \n\t\n");
+    const product = join(root, ".constitution/product");
+    mkdirSync(product, { recursive: true });
+    writeFileSync(join(product, "constraints.md"), " \n\t\n");
     const result = runMigration(root);
     expect(result.exitCode).toBe(0);
-    expect(loadYamlFile(join(prd, "constraints.yaml"))).toEqual({ constraints: [], deferred: [] });
-    expect(existsSync(join(prd, "constraints.md"))).toBe(false);
+    expect(loadYamlFile(join(product, "constraints.yaml"))).toEqual({ constraints: [], deferred: [] });
+    expect(existsSync(join(product, "constraints.md"))).toBe(false);
     expect(readdirSync(root).filter((name) => name.startsWith(".constitution-migration-sources-"))).toEqual([]);
-    expect(readFileSync(join(root, ".constitution-migration-report.md"), "utf8").split("\n").filter((line) => line.startsWith("- [ ] ") && line.includes("prd/constraints"))).toEqual([]);
+    expect(readFileSync(join(root, ".constitution-migration-report.md"), "utf8").split("\n").filter((line) => line.startsWith("- [ ] ") && line.includes("product/constraints"))).toEqual([]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "capabilities.schema.json",
-  "title": ".constitution/prd/capabilities.yaml",
+  "title": ".constitution/product/capabilities.yaml",
   "type": "object",
   "additionalProperties": false,
   "required": ["capabilities"],
