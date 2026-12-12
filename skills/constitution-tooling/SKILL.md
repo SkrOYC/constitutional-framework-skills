@@ -28,8 +28,8 @@ Facts that something reads mechanically live in YAML files validated by the sche
 | Command | What it does | Who runs it |
 | :--- | :--- | :--- |
 | `validate` | Schemas, cross-file invariants, and repository-facing checks. Missing later stages are not errors; coverage checks that need a later stage run once it is present. Exit 1 on any error; `--json` for machine output. | One execution owner per set of validation inputs; stages, leads, and reviewers inspect that result and rerun when inputs change; reconciliation before and after |
-| `init --acronym ABC --archetype <name>` | Scaffolds Stage 1 files that validate, with `prd/changelog.yaml` at `v0.0.1`. Optional `--secondary a,b`, `--default-branch`. Refuses if `.constitution/` already exists; use `--stage` instead. | Stage 1, once, on a repository with no constitution |
-| `init --stage STAGE` | Adds one stage's empty files to an existing constitution. `STAGE` is `prd`, `architecture`, `tech-spec`, or `tasks`. Refuses if the stage already has files or an upstream stage is missing. `--stage prd` on an interview-only tree needs `--acronym` and `--archetype` when `constitution.yaml` is missing. | The matching stage skill, at the start of the pass |
+| `init --acronym ABC --archetype <name>` | Scaffolds Stage 1 files that validate, with `product/changelog.yaml` at `v0.0.1`. Optional `--secondary a,b`, `--default-branch`. Refuses if `.constitution/` already exists; use `--stage` instead. | Stage 1, once, on a repository with no constitution |
+| `init --stage STAGE` | Adds one stage's empty files to an existing constitution. `STAGE` is `product`, `architecture`, `tech-spec`, or `tasks`. Refuses if the stage already has files or an upstream stage is missing. `--stage product` on an interview-only tree needs `--acronym` and `--archetype` when `constitution.yaml` is missing. | The matching stage skill, at the start of the pass |
 | `render` | Regenerates `tasks/critical-path.md` from active and archived epic records: totals, longest chain, eligible waves, blocked prerequisites, out-of-band conflicts, outstanding obligations, build order, ticket order, and concurrency mechanics. `--stdout` prints instead of writing. Refuses to write before Stage 4 has run. | Stage 4 after writing epics; reconcile runs it itself |
 | `migrate` | Converts a markdown constitution to the structured layout, then renders. Before removing a nonempty source, preserves its exact bytes, at its relative path, under the repository-root `.constitution-migration-sources-<unique>/` directory, and records source, destination, and conservation work in `.constitution-migration-report.md`. `--date` fixes the date. Migrated epics carry `estimate_source: migrated` and no estimate; actuals never become estimates. | Once per repository, in a worktree |
 | `migrate --repair-estimates` | On an already structured constitution, marks every completed epic whose planned estimate equals its measured diff as `estimate_source: backfilled`, editing that one line in place, and prints the files. Never runs the markdown migration or commits. | Once, on a repository migrated before estimates carried a source |
@@ -53,7 +53,7 @@ A code-only fix that skips the epic flow marks itself with git trailers in the l
 
 ```text
 Constitution-Lane: fast
-Settles: prd/capabilities.yaml#CAP-002
+Settles: product/capabilities.yaml#CAP-002
 Evidence: src/core/render.ts
 ```
 

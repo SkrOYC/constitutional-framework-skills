@@ -6,10 +6,10 @@ The pipeline reduces ambiguity in layers. Each stage reads the directories above
 
 | Stage | Skill | Reads | Writes | Decides |
 | :--- | :--- | :--- | :--- | :--- |
-| 1 | `defining-product-requirements` | User intent, the codebase | `constitution.yaml` archetype, `prd/` | What to build, for whom, and why |
-| 2 | `designing-solution-architecture` | `prd/` | `architecture/` | The logical shape of the system |
-| 3 | `specifying-technical-implementation` | `prd/`, `architecture/`, the code | `tech-spec/` | The technical decisions, and where each artifact lives in the code |
-| 4 | `planning-engineering-execution` | `prd/`, `architecture/`, `tech-spec/` | `tasks/`, `constitution.yaml` concurrency | The epic graph and its tickets |
+| 1 | `defining-product-requirements` | User intent, the codebase | `constitution.yaml` archetype, `product/` | What to build, for whom, and why |
+| 2 | `designing-solution-architecture` | `product/` | `architecture/` | The logical shape of the system |
+| 3 | `specifying-technical-implementation` | `product/`, `architecture/`, the code | `tech-spec/` | The technical decisions, and where each artifact lives in the code |
+| 4 | `planning-engineering-execution` | `product/`, `architecture/`, `tech-spec/` | `tasks/`, `constitution.yaml` concurrency | The epic graph and its tickets |
 
 The optional `interview` skill runs before any of the four stages. It writes an interview record, owns the open-decisions register, and never writes a stage directory. It can close a question on the spot with a bounded spike or commission a design review the user rules from; a stage that hits a question only evidence can answer sends the user back to it. Its Realign target audits a running project against the whole constitution and schedules Evolution passes down the pipeline.
 
@@ -25,7 +25,7 @@ Execution skills have separate write authority: they read the constitution, and 
 
 | Skill | Role | Reads | Writes |
 | :--- | :--- | :--- | :--- |
-| `execute-epic-end-to-end` | Epic lead: {% if harness.id == "grok" %}designs its own plan in a step-0 plan-mode session when standalone (or skips plan mode when the plan is already approved), writes the repo plan file after exit, or executes{% elif harness.id == "codex" %}writes its own plan file in step 0 when standalone, or executes{% elif harness.id == "devin-cloud" or harness.id == "devin-cli" %}writes its own plan file in step 0 when standalone, or executes{% else %}writes its own plan file in a step-0 plan-mode session when standalone, or executes{% endif %} the wave lead's plan file when orchestrated; then runs without questions, dispatching a fresh worker per milestone, verifying (including live-verification recipes), committing, getting each milestone reviewed, opening the pull request, and running its review loop to clean | The epic file, the plan file when orchestrated, `critical-path.md`, `tech-spec/`, `architecture/`, `prd/`, the open-decisions register | Milestone commits; the epic's own file (status, deviations, discovered decisions, closeout); `evidence/` manifests |
+| `execute-epic-end-to-end` | Epic lead: {% if harness.id == "grok" %}designs its own plan in a step-0 plan-mode session when standalone (or skips plan mode when the plan is already approved), writes the repo plan file after exit, or executes{% elif harness.id == "codex" %}writes its own plan file in step 0 when standalone, or executes{% elif harness.id == "devin-cloud" or harness.id == "devin-cli" %}writes its own plan file in step 0 when standalone, or executes{% else %}writes its own plan file in a step-0 plan-mode session when standalone, or executes{% endif %} the wave lead's plan file when orchestrated; then runs without questions, dispatching a fresh worker per milestone, verifying (including live-verification recipes), committing, getting each milestone reviewed, opening the pull request, and running its review loop to clean | The epic file, the plan file when orchestrated, `critical-path.md`, `tech-spec/`, `architecture/`, `product/`, the open-decisions register | Milestone commits; the epic's own file (status, deviations, discovered decisions, closeout); `evidence/` manifests |
 | Worker (dispatched by the lead) | Implements one bounded milestone, including routine formatting, types, and focused verification; never reused for another milestone | The assigned outcome, exact revision, named ticket and spec pointers, constraints, and required evidence | Code, tests, config; a spike file for a `Spike` ticket; nothing else under `.constitution/` |
 | Spec-patch worker (dispatched by the lead) | Answers one physical drift report | The drift report, the named tech-spec files | Only those `tech-spec/` files, in a commit with no code |
 | `reviewing-milestone-commits` | Independent review of one committed milestone | The commit, surrounding code, the constitution, `validate` output | Nothing |
@@ -86,10 +86,12 @@ Identify the mode before you start; it changes what you read and how much you re
 
 Authority flows downward:
 
-1. User intent, repository reality, and existing artifacts inform `prd/`.
-2. `prd/` binds `architecture/`.
+1. User intent, repository reality, and existing artifacts inform `product/`.
+2. `product/` binds `architecture/`.
 3. `architecture/` binds `tech-spec/`.
 4. `tech-spec/` binds `tasks/`.
+
+A constitution written before v0.1.0 keeps Stage 1 under `prd/`; run `constitution-tooling`'s `migrate-layout` before any other command.
 
 Brownfield code often reveals a stale upstream directory; report the mismatch instead of rewriting the upstream contract downstream. Preserve stable identifiers downstream; rename them only when the user approves a migration.
 
@@ -104,7 +106,7 @@ Each role writes only what this table allows; any other write is a defect, whate
 | Path | Stage pass | Interview | Epic lead | Worker | Spec-patch worker | Reconcile |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `constitution.yaml` | Stage 1 (archetype), Stage 4 (concurrency) | No | No | No | No | No |
-| `prd/` | Stage 1 only | No | No | No | No | Certainty of records a closeout settled |
+| `product/` | Stage 1 only | No | No | No | No | Certainty of records a closeout settled |
 | `architecture/` | Stage 2 only | No | No | No | No | Certainty of records a closeout settled |
 | `tech-spec/` (except changelog) | Stage 3 only | No | No | No | Only the files named in its drift report, and only files the epic declared | Settled-record certainty and verification flags for archived owners; `derive --write` separately updates pin versions and layout flags |
 | `tech-spec/changelog.yaml` | Stage 3 | No | No | No | No | Yes |
@@ -117,7 +119,7 @@ Each role writes only what this table allows; any other write is a defect, whate
 | `reports/open-decisions.yaml` | No | Yes | No | No | No | Appends proposed entries and applies already approved rulings |
 | `reports/` others | Audit, constitution review | The interview record | No | No | No | The reconciliation report |
 
-**The two-commit rule.** No commit changes both code and `prd/`, `architecture/`, or `tech-spec/`. The epic's own file, a spike file, and evidence files are bookkeeping and may ride in a code commit. The reviewer treats any other mix as a `P1`, because it defeats review: the code would be judged against a spec rewritten in the same commit.
+**The two-commit rule.** No commit changes both code and `product/`, `architecture/`, or `tech-spec/`. The epic's own file, a spike file, and evidence files are bookkeeping and may ride in a code commit. The reviewer treats any other mix as a `P1`, because it defeats review: the code would be judged against a spec rewritten in the same commit.
 
 **Drift is reported, not applied.** Contract and data-model artifacts live in the code, so changing one inside the epic's owned paths is ordinary milestone work, not drift; the reviewer checks it against the sidecar, the compatibility ADR, and any pinned shape. A worker that cannot follow a `tech-spec/` record returns a drift report, which the epic lead classifies. Physical drift (a guideline, a stack pin, an ADR detail, or a sidecar field, in a file the epic declared it may patch) becomes a spec-patch milestone by a fresh worker, reviewed on its own. Logical drift (a boundary, a communication style, a trust boundary, scope, priority, or a pinned contract) becomes a blocker the plan's `autonomy` policy resolves.
 
@@ -137,7 +139,7 @@ Settling records a supported fact: a closeout names the records meaningful verif
 
 ## Keep the vocabulary fixed
 
-`prd/glossary.yaml` defines the canonical domain vocabulary: the concepts in the domain model, the capabilities, or on a user-facing surface. Technical vocabulary such as pool, worker, cache, migration, or handler belongs to Stage 3 and needs no glossary entry, and a banned list never contains generic English or technical words.
+`product/glossary.yaml` defines the canonical domain vocabulary: the concepts in the domain model, the capabilities, or on a user-facing surface. Technical vocabulary such as pool, worker, cache, migration, or handler belongs to Stage 3 and needs no glossary entry, and a banned list never contains generic English or technical words.
 
 Two checks follow, and only two:
 

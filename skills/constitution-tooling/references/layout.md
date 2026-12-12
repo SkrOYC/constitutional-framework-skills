@@ -7,13 +7,13 @@ A stage directory appears when that stage runs: `init` writes Stage 1 files, and
 | Path | Form | Schema | Writer |
 | :--- | :--- | :--- | :--- |
 | `constitution.yaml` | Data: acronym, archetype, surfaces, diff exclusions, default branch, concurrency mechanics, exceptions | `constitution.schema.json` | Stage 1 (archetype), Stage 4 (concurrency), user (exceptions) |
-| `prd/jobs.yaml` | Jobs to be done, with priority and certainty | `jobs.schema.json` | Stage 1 |
-| `prd/capabilities.yaml` | Capabilities grouped, prioritized, mapped to jobs, with certainty | `capabilities.schema.json` | Stage 1 |
-| `prd/constraints.yaml` | Planguage meters plus deferred classes with named risk | `constraints.schema.json` | Stage 1 |
-| `prd/glossary.yaml` | Canonical domain terms and banned synonyms | `glossary.schema.json` | Stage 1 |
-| `prd/vision.md`, `actors.md`, `domain-model.md` | Prose | none | Stage 1 |
-| `prd/out-of-scope/*.md` | Prose with front matter: decision, date, ruling | `out-of-scope.schema.json` | Stage 1 |
-| `prd/changelog.yaml` | Entries newest first, oldest `v0.0.1` | `changelog.schema.json` | Stage 1 |
+| `product/jobs.yaml` | Jobs to be done, with priority and certainty | `jobs.schema.json` | Stage 1 |
+| `product/capabilities.yaml` | Capabilities grouped, prioritized, mapped to jobs, with certainty | `capabilities.schema.json` | Stage 1 |
+| `product/constraints.yaml` | Planguage meters plus deferred classes with named risk | `constraints.schema.json` | Stage 1 |
+| `product/glossary.yaml` | Canonical domain terms and banned synonyms | `glossary.schema.json` | Stage 1 |
+| `product/vision.md`, `actors.md`, `domain-model.md` | Prose | none | Stage 1 |
+| `product/out-of-scope/*.md` | Prose with front matter: decision, date, ruling | `out-of-scope.schema.json` | Stage 1 |
+| `product/changelog.yaml` | Entries newest first, oldest `v0.0.1` | `changelog.schema.json` | Stage 1 |
 | `architecture/boundaries.yaml` | Logical boundaries and protocol-labeled edges, with certainty | `boundaries.schema.json` | Stage 2 |
 | `architecture/flows/*.md` | Prose with front matter: job, capabilities, boundaries, view, certainty | `flow.schema.json` | Stage 2 |
 | `architecture/strategy.md`, `containers.md`, `resilience.md`, `risks.md` | Prose (containers holds the diagram) | none | Stage 2 |
