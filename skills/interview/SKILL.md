@@ -18,13 +18,13 @@ This skill is a conversation, not a generation stage. Its main product is shared
 
 | Target | Generation skill | Upstream inputs |
 | :--- | :--- | :--- |
-| PRD | `defining-product-requirements` | None. Work from user intent, draft material, and the codebase. |
-| Architecture | `designing-solution-architecture` | `prd/` |
-| TechSpec | `specifying-technical-implementation` | `prd/`, `architecture/` |
-| Tasks | `planning-engineering-execution` | `prd/`, `architecture/`, `tech-spec/`, the newest relevant `reports/audit-*.md`, `tasks/changelog.yaml`, the actuals under `tasks/completed/`, and the derived `Outstanding obligations` section in `tasks/critical-path.md` with its source records |
+| Product | `defining-product-requirements` | None. Work from user intent, draft material, and the codebase. |
+| Architecture | `designing-solution-architecture` | `product/` |
+| TechSpec | `specifying-technical-implementation` | `product/`, `architecture/` |
+| Tasks | `planning-engineering-execution` | `product/`, `architecture/`, `tech-spec/`, the newest relevant `reports/audit-*.md`, `tasks/changelog.yaml`, the actuals under `tasks/completed/`, and the derived `Outstanding obligations` section in `tasks/critical-path.md` with its source records |
 | Realign | The stage skills its plan schedules, in pipeline order | Every `.constitution/` directory, the codebase, and `validate` output |
 
-Use a target from the table, named by the user or the authorized handoff, for example `/interview for TechSpec`. If neither names one, ask for one and wait.
+Use a target from the table, named by the user or the authorized handoff, for example `/interview for TechSpec` or `/interview product`. If neither names one, ask for one and wait. The Product target reports to `reports/DATE-interview-product.md`. If `validate` reports a legacy or mixed `prd/` layout, stop and have the user run `constitution-tooling migrate-layout` first.
 
 ## Calibrate before questioning
 
@@ -55,7 +55,7 @@ The spike count is a ceiling, not a plan; the need for one appears in Phase B. O
 
 ### Phase A: elicitation
 
-Sweep the surface before settling any design. PRD gets the heaviest sweep. Architecture and TechSpec sweep their own layer's surface: flows, contracts, failure semantics. In Evolution mode, sweep only the delta.
+Sweep the surface before settling any design. Product gets the heaviest sweep. Architecture and TechSpec sweep their own layer's surface: flows, contracts, failure semantics. In Evolution mode, sweep only the delta.
 
 - For each actor, walk their workflows end to end until nothing new appears.
 - For each entity, walk the full lifecycle, including hold, cancel, and failure paths.
@@ -73,7 +73,7 @@ For each unresolved question, name the upstream record or Phase A answer that pr
 
 On a choice that's expensive to reverse, say what your recommendation rests on before the user answers. When the ground is thin, name the evidence that would change your mind, and offer the closure that would produce it as one of the options.
 
-In the TechSpec target, an ADR-level choice (contract family, persistence engine, compatibility policy, vendor, platform IPC model) gets two independent designs before you recommend. Brief both designers identically with the question, the binding boundaries and flows, the PRD meters, and the operator preferences, withholding your own view and each other's output. Present both side by side with where they converge and diverge, and your synthesis: convergence from two runtimes is strong ground, and a divergence you can't settle is the question to ask. Record both in the interview record so the Stage 3 pass cites them under "Alternatives considered" instead of designing again.
+In the TechSpec target, an ADR-level choice (contract family, persistence engine, compatibility policy, vendor, platform IPC model) gets two independent designs before you recommend. Brief both designers identically with the question, the binding boundaries and flows, the product meters, and the operator preferences, withholding your own view and each other's output. Present both side by side with where they converge and diverge, and your synthesis: convergence from two runtimes is strong ground, and a divergence you can't settle is the question to ask. Record both in the interview record so the Stage 3 pass cites them under "Alternatives considered" instead of designing again.
 
 | What's missing | Offer | What it produces |
 | :--- | :--- | :--- |
@@ -145,7 +145,7 @@ Give the subagent the question, the budget in points, and the entry's option set
 
 A design review answers a recommendation that has no method, prior art, or source behind it. It's a research deliverable at `research/<slug>.md`, written from `assets/templates/research-review.md` with that template's front matter. It informs a ruling and settles nothing itself, and the entry keeps `ruling` closure with the ruler named.
 
-The brief names the question, the constraints from the PRD, and what counts as a reputable source for it, and withholds your own recommendation so the subagent reaches its own; where it disagrees with you, the disagreement is the finding. The review returns options with the method or source behind each, a recommendation, pinned references, and where your view was shallow, if it was.
+The brief names the question, the constraints from the product requirements, and what counts as a reputable source for it, and withholds your own recommendation so the subagent reaches its own; where it disagrees with you, the disagreement is the finding. The review returns options with the method or source behind each, a recommendation, pinned references, and where your view was shallow, if it was.
 
 ## Realign
 
@@ -170,4 +170,4 @@ Pass a compact handoff with only the context the receiving stage needs: role, ta
 ## Guardrails
 
 - Write only the artifacts above. Never touch the stage directories, and never commit a spike's scratch code.
-- Don't reopen a decision recorded in `prd/out-of-scope/` unless the user asks to reconsider it.
+- Don't reopen a decision recorded in `product/out-of-scope/` unless the user asks to reconsider it.

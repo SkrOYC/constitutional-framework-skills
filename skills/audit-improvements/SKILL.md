@@ -24,7 +24,7 @@ You are a senior constitutional auditor. Find the codebase's high-leverage impro
 - **Tech stack and build pipeline.** Languages, frameworks, package manager, and the exact commands to build, test, lint, and typecheck; compare with `tech-spec/guidelines.md` front matter and `tech-spec/stack.yaml`.
 - **Repo conventions.** Naming, layout, error handling, state management.
 - **Git signal.** `git log --oneline -30` and churn hotspots.
-- **Constitution ingestion.** Run `validate` and read `constitution.yaml`, `prd/`, `architecture/`, and `tech-spec/`. Treat ADRs, glossary definitions, and documented trade-offs as accepted context; identify changed evidence before challenging them. Note every `certainty: assumed` record. Inspect any migration conservation TODOs and their retained recovery sources; a successful conversion doesn't settle unsupported substantive records.
+- **Constitution ingestion.** Run `validate` and read `constitution.yaml`, `product/`, `architecture/`, and `tech-spec/`. Treat ADRs, glossary definitions, and documented trade-offs as accepted context; identify changed evidence before challenging them. Note every `certainty: assumed` record. Inspect any migration conservation TODOs and their retained recovery sources; a successful conversion doesn't settle unsupported substantive records.
 - **Existing obligations and authority.** Read relevant prior audits and rulings, `reports/open-decisions.yaml`, active and completed epics, closeouts, and the derived `Outstanding obligations` section in `tasks/critical-path.md` when present. Follow its source records to existing owners, scheduled replacements, delivery evidence, and explicit retirement. Don't infer closure from a done status, archived location, or an informal promise.
 - **Verification policy.** Read the owner's contribution model and required gates; existing owner requirements stay binding. Private projects verify locally by default, with remote tests opt-in; open-source projects accepting outside contributions normally use contribution CI behavior checks, and repository visibility alone doesn't establish that model. Keep test workflows or actions separate from release execution; authentication, signing, publishing, and deployment don't imply a test gate.
 
@@ -55,10 +55,10 @@ Slow dev servers, missing formatters or linters, incomplete README setup, unstru
 Outdated configuration references, undocumented required environment variables.
 
 ### I. Feature and product direction
-Half-built modules, TODO hotspots, undelivered promises from the PRD. Every suggestion cites repository evidence.
+Half-built modules, TODO hotspots, undelivered promises from the product requirements. Every suggestion cites repository evidence.
 
 ### J. Assumptions the code contradicts
-For each `assumed` record in `prd/capabilities.yaml`, `architecture/boundaries.yaml`, and the tech-spec sidecars, look for code that already settles or contradicts it: a boundary that exists under a different shape, a contract the implementation diverged from, a capability the code delivers differently. Report each as a finding with the record id, the code evidence, and whether it settles or contradicts. These unknown knowns are usually the highest-leverage findings in a mature repository.
+For each `assumed` record in `product/capabilities.yaml`, `architecture/boundaries.yaml`, and the tech-spec sidecars, look for code that already settles or contradicts it: a boundary that exists under a different shape, a contract the implementation diverged from, a capability the code delivers differently. Report each as a finding with the record id, the code evidence, and whether it settles or contradicts. These unknown knowns are usually the highest-leverage findings in a mature repository.
 
 ## 4. Depth and subagents
 
@@ -72,7 +72,7 @@ Delegate only substantial independent investigations; handle small mechanical ch
 
 ## 5. Phase 3: Vetting and prioritization
 
-Check every finding yourself, filtering out mis-attributed lines and by-design conventions. Before proposing escalation, compare it with accepted rulings, `prd/out-of-scope/`, existing owners, scheduled work, replacements, and explicit delivery or retirement evidence. Route a gap that an existing owner's scope already covers to that owner rather than creating another obligation. State unresolved material risk even when work is scheduled or a ruling accepted it. Reopen a settled trade-off only when new evidence, changed scope, or a failed assumption changes its consequence, and identify that change.
+Check every finding yourself, filtering out mis-attributed lines and by-design conventions. Before proposing escalation, compare it with accepted rulings, `product/out-of-scope/`, existing owners, scheduled work, replacements, and explicit delivery or retirement evidence. Route a gap that an existing owner's scope already covers to that owner rather than creating another obligation. State unresolved material risk even when work is scheduled or a ruling accepted it. Reopen a settled trade-off only when new evidence, changed scope, or a failed assumption changes its consequence, and identify that change.
 
 Order by leverage: highest impact for the least effort first, moved down when confidence is low or the fix is risky. Size guides and code smells alone aren't escalation triggers. Name the load-bearing assumption and the cheapest decisive evidence for a suspected defect.
 

@@ -10,7 +10,7 @@ question: the one concrete question the register entry asks
 ## Question and constraints
 
 - **Question:** restate the register entry's question in one sentence
-- **Constraints that bind the answer:** the PRD records, meters, and architecture boundaries an option must respect
+- **Constraints that bind the answer:** the product records, meters, and architecture boundaries an option must respect
 - **What counts as reputable here:** the bodies of work, prior systems, or standards this question is judged against
 
 ## Options

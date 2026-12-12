@@ -59,7 +59,7 @@ Use these questions to direct investigation, not as a quota or automatic refacto
 - *Verification:* Do assertions observe meaningful public behavior, and does existing coverage address the important regression risk?
 - *Operability:* Can required failure states be diagnosed with the project's logs, metrics, traces, or runbooks? Do not invent a telemetry project.
 - *Maintainability and standards:* Is the changed code locally coherent and compliant with project rules? Investigate smells before recommending abstraction or comments.
-- *Domain language:* Use canonical glossary terms where applicable. Route a real new domain concept to its owning stage through the closeout; do not demand an unauthorized code-commit edit to `prd/`.
+- *Domain language:* Use canonical glossary terms where applicable. Route a real new domain concept to its owning stage through the closeout; do not demand an unauthorized code-commit edit to `product/`.
 
 Apply the owner's required gates and contribution policy; remote tests and arbitrary CI green are not universal review conditions. Failing checks are evidence to investigate, not a substitute for code analysis.
 

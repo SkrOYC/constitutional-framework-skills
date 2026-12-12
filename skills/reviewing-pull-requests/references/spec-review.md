@@ -6,7 +6,7 @@ Review whether the integrated PR satisfies its declared acceptance criteria, con
 
 Read the active epic tickets in `.constitution/tasks/epics/EPIC-*.yaml`, their acceptance modes and evidence bodies, and the relevant authorized plan. Read the TechSpec guidelines, verification recipes, compatibility ADR, contract and data-model sidecars, their actual artifacts at `artifact_path`, and any `pinned` shape.
 
-Use `.constitution/architecture/` for boundaries and flows, `.constitution/prd/` for capability intent and constraints, and `glossary.yaml` for canonical domain terms. In a repository without a constitution, use the referenced issues and owner requirements. State missing requirements as a confidence limit; do not invent them. Cite and quote the exact requirement a finding depends on, though a concrete code defect can also be established by its source trace and affected contract.
+Use `.constitution/architecture/` for boundaries and flows, `.constitution/product/` for capability intent and constraints, and `glossary.yaml` for canonical domain terms. In a repository without a constitution, use the referenced issues and owner requirements. State missing requirements as a confidence limit; do not invent them. Cite and quote the exact requirement a finding depends on, though a concrete code defect can also be established by its source trace and affected contract.
 
 ## Match the review to the delta
 

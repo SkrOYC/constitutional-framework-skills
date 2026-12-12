@@ -61,7 +61,7 @@ Capture touched tests, contracts, validation artifacts, and evidence. For a broa
 
 ## Check commit authority and change type
 
-Apply code/spec separation to each commit, not to the aggregate range: a code commit cannot also change `.constitution/prd/`, `.constitution/architecture/`, or `.constitution/tech-spec/`. The epic's own task bookkeeping, `.constitution/spikes/`, and `.constitution/evidence/` are exempt bookkeeping. An actual code/spec mix in one commit is a `P1` with the offending paths.
+Apply code/spec separation to each commit, not to the aggregate range: a code commit cannot also change `.constitution/product/`, `.constitution/architecture/`, or `.constitution/tech-spec/`. The epic's own task bookkeeping, `.constitution/spikes/`, and `.constitution/evidence/` are exempt bookkeeping. An actual code/spec mix in one commit is a `P1` with the offending paths.
 
 A coherent milestone range can include separately authorized spec and implementation commits; inspect their order and ownership. Judge code against the applicable authorized spec state, not an upstream rewrite in the same code commit. A shared range or PR does not transfer stage authority.
 
@@ -76,7 +76,7 @@ Choose the checks suited to the changed surfaces:
 
 ## Read contracts and surrounding code
 
-Use the active epic's `.constitution/tasks/epics/EPIC-*.yaml` for scope, dependencies, acceptance modes, and outcomes; TechSpec verification recipes, compatibility ADRs, sidecars, actual `artifact_path` artifacts, and `pinned` shapes for contracts; architecture and PRD records for boundaries, capability intent, constraints, and domain language; and applicable authorized decisions.
+Use the active epic's `.constitution/tasks/epics/EPIC-*.yaml` for scope, dependencies, acceptance modes, and outcomes; TechSpec verification recipes, compatibility ADRs, sidecars, actual `artifact_path` artifacts, and `pinned` shapes for contracts; architecture and product records for boundaries, capability intent, constraints, and domain language; and applicable authorized decisions.
 
 Compare the changed behavior and paths with the approved envelope and recorded deviations. Routine regrouping, incidental corrections, and implementation adaptations inside that envelope need no wave amendment; distinguish them from a changed outcome, contract, dependency, shared resource, or out-of-authority scope. Flag unexplained material drift at the severity its consequence warrants, without inventing a blocker for every incidental file.
 
