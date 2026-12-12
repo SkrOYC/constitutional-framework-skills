@@ -12,6 +12,8 @@ A **skillprism v0.6.0** project. `skills/<name>/{skill.yaml,SKILL.md}` is the so
 - ✅ **References are templated now.** v0.5.0 renders any `*.j2` file anywhere in a skill directory, stripping the suffix. The harness-sensitive references (`framework-overview.md`, `epic-plan.md`, `documents-review.md`, `move-map.md`, `checks.md`) are `.md.j2` templates.
 - ✅ `bun test skills/constitution-tooling/scripts/` passes.
 - ⚠️ **The intentional canonicalization needs one review pass.** The unified source adopts the newest content for each harness, so Codex and Grok gain checks and wording they were missing (Codex `constitution-tooling` gains `format` and newer checks; `commit-push-open-pr` gains autonomous-run handling).
+- ✅ **Stage 1 is `product`.** The layout is `.constitution/product/` (was `prd/`), the constitution schema is v2, checks are `PRODUCT-001..006`, and a legacy or mixed layout stops with `STR-008`. `constitution-tooling migrate-layout` converts a repository, driven by the layout migration phase in `upgrading-constitution-repos`.
+- ✅ **Versioned.** The framework is `0.1.0` (root `VERSION`, `CHANGELOG.md`).
 
 ## Harnesses
 
@@ -120,7 +122,7 @@ From this checkout, run:
 ./scripts/package-devin-cloud-plugin.sh
 ```
 
-The script pins `SKILLPRISM_VERSION=0.6.0`, builds all 14 skills for all six harnesses, and assembles `dist/devin-cloud-plugin/` with `.devin-plugin/plugin.json` and `skills/`. Install or upload that directory as a Devin plugin; the script does not modify live user skills. Plugin version starts at `0.2.0`. Keep the packaged directory for installation. Re-upload the plugin when moving to this version: `plugin.json` carries `platforms: ["cloud"]`, which prevents it loading in the Devin CLI.
+The script pins `SKILLPRISM_VERSION=0.6.0`, builds all 14 skills for all six harnesses, and assembles `dist/devin-cloud-plugin/` with `.devin-plugin/plugin.json` and `skills/`. Install or upload that directory as a Devin plugin; the script does not modify live user skills. The plugin version is read from the root `VERSION` file. Keep the packaged directory for installation. Re-upload the plugin when moving to this version: `plugin.json` carries `platforms: ["cloud"]`, which prevents it loading in the Devin CLI.
 
 Devin Cloud children run on their own VMs: pass the repository, pushed branch, plan path and contents, and skill to invoke. Choose the child’s batch-level `devin_mode`, request `notify_on_response=true`, and wait for settle notifications rather than polling. Use session ids for messages. A lane’s `worktree` records a verification checkout on the lead VM; fetch the remote branch before verifying child work. Transport-only child commits carry patches to the lead, which owns final milestone commits.
 
@@ -172,3 +174,15 @@ Devin CLI `read_config_from` imports (from Claude or Codex) can load duplicate c
 ## Do not touch user-level skills
 
 Unless explicitly asked, **never** run `skillprism add --target user`, edit anything under `~/.claude/skills`, `~/.codex/skills`, `~/.grok/skills`, `~/.gemini/antigravity-cli/skills`, or `~/.config/devin/skills`, or run `git` commands that write there. When the user does ask to install this repository from GitHub into the five harnesses, follow [Install from GitHub](#install-from-github). Don't rediscover the command. `add --target project` is fine. This repo’s `.claude/`, `.codex/`, `.grok/`, `.agents/`, `.devin/`, and `dist/` are gitignored.
+
+## Releasing
+
+The framework version is the root `VERSION` file (currently `0.1.0`); `scripts/package-devin-cloud-plugin.sh` reads it for the plugin version. To cut a release:
+
+1. Update `VERSION` to `X.Y.Z`.
+2. Add a `vX.Y.Z` entry to `CHANGELOG.md`.
+3. Run the checks in [Before calling a change done](#before-calling-a-change-done).
+4. Merge the release branch.
+5. Tag the merge commit `vX.Y.Z`.
+
+The pre-rename commit `6894d2a` is the escape hatch for a repository that intentionally stays on the `prd/` layout.

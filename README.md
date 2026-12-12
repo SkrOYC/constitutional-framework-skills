@@ -80,7 +80,7 @@ From this checkout, run:
 ./scripts/package-devin-cloud-plugin.sh
 ```
 
-The script pins `SKILLPRISM_VERSION=0.6.0`, builds all 14 skills for all six harnesses, and assembles `dist/devin-cloud-plugin/` with `.devin-plugin/plugin.json` and `skills/`. Install or upload that directory as a Devin plugin; the script does not modify live user skills. Plugin version starts at `0.2.0`. Keep the packaged directory for installation. Re-upload the plugin when moving to this version: its `plugin.json` carries `platforms: ["cloud"]`, which prevents it loading in the Devin CLI.
+The script pins `SKILLPRISM_VERSION=0.6.0`, builds all 14 skills for all six harnesses, and assembles `dist/devin-cloud-plugin/` with `.devin-plugin/plugin.json` and `skills/`. Install or upload that directory as a Devin plugin; the script does not modify live user skills. The plugin version is read from the root `VERSION` file. Keep the packaged directory for installation. Re-upload the plugin when moving to this version: its `plugin.json` carries `platforms: ["cloud"]`, which prevents it loading in the Devin CLI.
 
 Devin Cloud children run on their own VMs: pass the repository, pushed branch, plan path and contents, and skill to invoke. Choose the child’s batch-level `devin_mode`, request `notify_on_response=true`, and wait for settle notifications rather than polling. Use session ids for messages. A lane’s `worktree` records a verification checkout on the lead VM; fetch the remote branch before verifying child work. Transport-only child commits carry patches to the lead, which owns final milestone commits.
 
@@ -118,3 +118,13 @@ dist/<harness>/         # build output (gitignored)
 - `constitution-tooling`'s `epic-plan.schema.json` accepts every runtime (`claude`, `codex`, `grok`, `antigravity`, `devin`, `devin-cloud`, `devin-cli`, `pi`, `pig`) so a plan written under one harness validates under the others.
 - Devin CLI `read_config_from` imports (from Claude or Codex) can load duplicate copies of these skills from `~/.claude/skills` and `~/.codex/skills`; disable those imports when the `devin-cli` harness is installed.
 - v0.5.0 is a breaking change for projects that shipped `*.j2` files expecting them to be copied unchanged: those files are now templates.
+
+## Releasing
+
+The framework version lives in the root `VERSION` file, and `CHANGELOG.md` records each release. To cut a release:
+
+1. Update `VERSION` to the new `X.Y.Z`.
+2. Add a `vX.Y.Z` entry to `CHANGELOG.md`.
+3. Verify: `validate`, `build --force`, and the constitution-tooling tests (see `AGENTS.md`).
+4. Merge the release branch.
+5. Tag the merge commit `vX.Y.Z`.
