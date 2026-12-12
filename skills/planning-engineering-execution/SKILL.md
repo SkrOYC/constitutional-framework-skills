@@ -18,11 +18,11 @@ Schemas live in `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" 
 
 ## Inputs
 
-1. **Upstream directories.** All of `prd/`, `architecture/`, and `tech-spec/`; archetype, schemas, contracts, sidecars, and guidelines are binding.
+1. **Upstream directories.** All of `product/`, `architecture/`, and `tech-spec/`; archetype, schemas, contracts, sidecars, and guidelines are binding.
 2. **Codebase reality.** In Brownfield or Evolution mode, inspect the repository and match the conventions in use.
 3. **Conversation history.** Planning decisions, epic boundaries, and sequencing already settled in the session.
 4. **Open decisions.** Read `reports/open-decisions.yaml`. A ticket that depends on an open entry isn't implementation-ready: plan the entry's spike ahead of it, or mark the ticket `open` with the decision to wait for the ruling. An entry the interview already closed with its own spike needs neither: treat it as settled and cite the spike.
-5. **Certainty upstream.** The assumed records in `tech-spec/` sidecars, `architecture/boundaries.yaml`, and `prd/capabilities.yaml` decide sequencing and estimates, below.
+5. **Certainty upstream.** The assumed records in `tech-spec/` sidecars, `architecture/boundaries.yaml`, and `product/capabilities.yaml` decide sequencing and estimates, below.
 6. **Actuals.** The `actuals` blocks of epics under `tasks/completed/`, and the `INFO-CAL` and `INFO-EST` lines from `validate`. `INFO-CAL` is the actual-to-estimate ratio over epics with independently planned estimates; epics marked `estimate_source: migrated` or `backfilled` carry no forecast and don't count. State the project's observed diff lines per point and review rounds per point before estimating.
 7. **Audit findings.** When planning from an audit, read the newest `reports/audit-*.md`; each ticket planned from a finding carries the finding's category and cites its evidence.
 8. **Deferred obligations.** The generated `Outstanding obligations` view in `tasks/critical-path.md` and its source records in active and archived epics; check the newest `tasks/changelog.yaml` and the owners' rulings before carrying work forward.
@@ -136,7 +136,7 @@ The epic file is also execution bookkeeping, where the lead writes statuses, dev
 | Mode | Evidence body |
 | :--- | :--- |
 | `gherkin` | Given / When / Then scenarios for discrete, deterministic behavior |
-| `benchmark` | Metric, threshold citing a PRD meter, and command |
+| `benchmark` | Metric, threshold citing a product meter, and command |
 | `stat_threshold` | Metric, dataset or split, threshold, and command |
 | `invariant` | Invariant statement, checker or proof or fuzz command, corpus notes |
 | `hitl_sil` | Hardware or software-in-the-loop procedure and pass/fail log criteria |
@@ -186,7 +186,7 @@ Put this pass in an identifiable constitution commit, with code and specificatio
 - [ ] `validate` reports no errors and `render` has been run; warnings and the `INFO-EST` line are in your closing report.
 - [ ] Every ticket is one reviewable outcome, uses the supported effort scale, and reasonably satisfies INVEST.
 - [ ] Ticket dependencies stay inside their epic; both ticket and epic dependencies are explicit and acyclic.
-- [ ] Every ticket has a primary mode with mode-valid evidence, and benchmark or statistical modes cite PRD meters.
+- [ ] Every ticket has a primary mode with mode-valid evidence, and benchmark or statistical modes cite product meters.
 - [ ] Every ticket names the flows it implements, and every flow has at least one consumer.
 - [ ] Every ticket-owned spike is a `Spike` ticket with a spike id, and every open decision with spike closure has its spike planned ahead of what it blocks, unless the interview already wrote and closed it.
 - [ ] No ticket invents an upstream contract, schema, or API; every command and path traces to guidelines.

@@ -36,7 +36,7 @@
 ## Recommendation
 
 - **Chosen option:** the option to proceed with, or "no change" / "needs Stage N Evolution"
-- **Why it fits:** reasoning tied to PRD constraints and architecture boundaries, including why it minimizes downstream debt
+- **Why it fits:** reasoning tied to product constraints and architecture boundaries, including why it minimizes downstream debt
 - **Rejected options:** one line each on why not
 
 ## Downstream impact

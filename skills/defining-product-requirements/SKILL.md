@@ -14,7 +14,7 @@ metadata:
 
 Stage 1 of the four-stage documentation pipeline. Read `references/framework-overview.md` before any stage work; it covers the shared rules for modes, precedence, certainty, versioning, and vocabulary.
 
-Stage 1 settles what to build, why it matters, whom it serves, which capabilities are required, and what is out of scope, as technology-agnostic files under `.constitution/prd/` plus the product archetype in `.constitution/constitution.yaml`.
+Stage 1 settles what to build, why it matters, whom it serves, which capabilities are required, and what is out of scope, as technology-agnostic files under `.constitution/product/` plus the product archetype in `.constitution/constitution.yaml`.
 
 The data files are the upstream contract Stages 2 through 4 read. Read each file's schema in `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/assets/schemas/` before writing it, and run `validate` before declaring the pass complete.
 
@@ -48,7 +48,7 @@ The data files are the upstream contract Stages 2 through 4 read. Read each file
 
 ## Output contract
 
-On a repository with no constitution, run `init` first; it writes the Stage 1 files, and later stages add theirs in their own passes or with `init --stage architecture` and the later stage names. On an interview-only tree, run `init --stage prd` instead.
+On a repository with no constitution, run `init` first; it writes the Stage 1 files, and later stages add theirs in their own passes or with `init --stage architecture` and the later stage names. On an interview-only tree, run `init --stage product` instead. A repository that still has the pre-v0.1.0 `.constitution/prd/` layout stops every command with STR-008 until you run `migrate-layout` (preview with `--dry-run`); it only renames and rewrites, so run it before editing Stage 1 files and commit its result on its own.
 
 ```bash
 bun run {% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/scripts/cli.ts init --root . --acronym ABC --archetype "CLI/Tooling"
@@ -60,17 +60,17 @@ Then produce or revise the files below. Re-read each file before writing so user
 
 Stage 1 owns only this block: the primary archetype from the allowed list, secondary archetypes when the product is hybrid (the rationale names the surfaces each covers), confidence, and a short problem-tied rationale. Also set `surfaces`, the globs where a banned synonym is a defect; for a product with a public API or UI they include source paths, not only the contracts directory.
 
-### `prd/jobs.yaml`, schema `jobs.schema.json`
+### `product/jobs.yaml`, schema `jobs.schema.json`
 
 One record per job to be done: an actor, an outcome-oriented statement, a priority, and certainty. Jobs are the unit Stage 2 writes flows for, so a job is a story an actor can finish, not a feature. Three to twelve jobs is typical; if you have thirty, they are capabilities.
 
-### `prd/capabilities.yaml`, schema `capabilities.schema.json`
+### `product/capabilities.yaml`, schema `capabilities.schema.json`
 
 One record per capability: a group, a priority, a technology-agnostic statement, a rationale, the jobs it serves (at least one), certainty, and an optional `legacy_id` that keeps an old identifier for traceability. Prefer EARS patterns (ubiquitous, event-driven, state-driven, unwanted, optional) for normative statements, and split compound capabilities into atomic ones.
 
 This file describes the product, not the backlog: a shipped capability stays listed with its priority unchanged, and delivery status, derivable from `tasks/completed/`, is never recorded here. Only rejected or deferred concepts leave, into `out-of-scope/`.
 
-### `prd/constraints.yaml`, schema `constraints.schema.json`
+### `product/constraints.yaml`, schema `constraints.schema.json`
 
 One record per measurable quality attribute with Planguage fields: scale, meter, goal, optional stretch, fail. Classes: performance, reliability, security, privacy, operability, compatibility, cost, or archetype-specific. Meter focus follows the primary archetype:
 
@@ -87,19 +87,19 @@ One record per measurable quality attribute with Planguage fields: scale, meter,
 
 A greenfield meter is `assumed`, with the assumption that it has not been measured. A constraint class you deliberately don't quantify yet goes in `deferred` with its risk named; don't invent a number to look complete.
 
-### `prd/glossary.yaml`, schema `glossary.schema.json`
+### `product/glossary.yaml`, schema `glossary.schema.json`
 
 Canonical domain terms, each with a definition of at most two sentences and the synonyms writers must not use. Ban only domain synonyms, never generic English or technical words: "command", "process", "window", "blob", and "cache" are not glossary material even when the product has an Action, a Session, or a Client. The validator greps every banned word on the declared surfaces, so a generic ban produces false positives that hide real ones.
 
-### `prd/vision.md`, `prd/actors.md`, `prd/domain-model.md`
+### `product/vision.md`, `product/actors.md`, `product/domain-model.md`
 
 Prose. Vision holds the executive summary, optional positioning, and the operator-preferences appendix, but not the archetype, which lives in `constitution.yaml`. Actors are goal-directed personas, primary first, with archetype-appropriate emphasis: developers and integrators for Library/SDK, the OS or runtime as an actor for Mobile and System/Native when lifecycle or permissions change outcomes, adversarial actors for Web3, tenants and policy engines for IaC/Platform, data producers and reviewers for ML/Data. The domain model is a Mermaid concept or entity-relationship sketch in the problem space, with no containers, processes, or deployables.
 
-### `prd/out-of-scope/<slug>.md`, front matter schema `out-of-scope.schema.json`
+### `product/out-of-scope/<slug>.md`, front matter schema `out-of-scope.schema.json`
 
 One file per rejected or deferred concept. Front matter: decision, date, ruling reference, optional revisit condition. Body: context, reason, consequences that must not reappear downstream without an Evolution pass.
 
-### `prd/changelog.yaml`, schema `changelog.schema.json`
+### `product/changelog.yaml`, schema `changelog.schema.json`
 
 Newest first. Add this pass's entry with the SemVer bump and the changes grouped as added, changed, deprecated, removed, fixed, security.
 
@@ -124,4 +124,4 @@ Put this pass in an identifiable constitution commit with no code in it. It can 
 - [ ] Rejected and deferred concepts are in `out-of-scope/`; delivered capabilities remain listed.
 - [ ] Every settled record has validator-accepted evidence; every assumed record states its assumption.
 - [ ] Technical preferences appear only in the vision appendix.
-- [ ] `prd/changelog.yaml` has this pass's entry.
+- [ ] `product/changelog.yaml` has this pass's entry.
