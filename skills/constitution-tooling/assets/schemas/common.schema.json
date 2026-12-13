@@ -55,6 +55,11 @@
       },
       "required": ["certainty"]
     },
+    "artifactPaths": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^(?!/|[A-Za-z]:|(?:.*/)?\\.\\.(?:/|$))(?=.*\\S)[^\\\\*?{}<>$]+$" }
+    },
     "pathList": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
     "stage": { "type": "string", "enum": ["product", "architecture", "tech-spec", "tasks"] },
     "surfaceKind": {

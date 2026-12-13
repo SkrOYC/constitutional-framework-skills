@@ -190,29 +190,40 @@ function excluded(path: string, globs: string[]): boolean {
 
 /** Diff lines and files for the commits whose subject names any of the ticket ids, on the current branch. */
 function actualsFor(root: string, ticketIds: string[], exclusions: string[]) {
-  const perTicket: { id: string; diff_lines: number; review_rounds: number }[] = [];
+  const perTicket = new Map(ticketIds.map((id) => [id, { id, diff_lines: 0, review_rounds: 0 }]));
+  const shared: { commit: string; tickets: string[]; diff_lines: number; review: boolean }[] = [];
   const allFiles = new Set<string>();
   let diff = 0, milestones = 0, reviews = 0;
-  const seen = new Set<string>();
-  for (const id of ticketIds) {
-    const shas = git(root, ["log", "--format=%H", `--grep=${id}`]).split("\n").filter(Boolean);
-    let tDiff = 0, tReviews = 0;
-    for (const sha of shas) {
-      if (seen.has(sha)) continue;
-      seen.add(sha);
-      const subject = git(root, ["log", "-1", "--format=%s", sha]);
-      const isReview = /review/i.test(subject);
-      if (isReview) { reviews++; tReviews++; } else milestones++;
-      for (const line of git(root, ["show", "--numstat", "--format=", sha]).split("\n")) {
-        const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line);
-        if (!m || excluded(m[3], exclusions)) continue;
-        const n = (m[1] === "-" ? 0 : Number(m[1])) + (m[2] === "-" ? 0 : Number(m[2]));
-        diff += n; tDiff += n; allFiles.add(m[3]);
-      }
+  // Git ORs the fixed-string filters and emits each candidate once. Only
+  // complete ids in the subject qualify, regardless of body references.
+  const filters = ticketIds.map((id) => `--grep=${id}`);
+  const log = git(root, ["log", "--format=%H %s", "--fixed-strings", ...filters]);
+  for (const entry of log.split("\n")) {
+    const space = entry.indexOf(" ");
+    const sha = entry.slice(0, space);
+    const subject = entry.slice(space + 1);
+    const ids = [...new Set(subject.match(/\b[A-Z]{2,6}-[A-Z]{1,2}[0-9]{3}\b/g))].filter((id) => perTicket.has(id));
+    if (!ids.length) continue;
+    const isReview = /review/i.test(subject);
+    if (isReview) reviews++;
+    else milestones++;
+    let lines = 0;
+    for (const line of git(root, ["show", "--numstat", "--format=", sha]).split("\n")) {
+      const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line);
+      if (!m?.[3] || excluded(m[3], exclusions)) continue;
+      lines += (m[1] === "-" ? 0 : Number(m[1])) + (m[2] === "-" ? 0 : Number(m[2]));
+      allFiles.add(m[3]);
     }
-    perTicket.push({ id, diff_lines: tDiff, review_rounds: tReviews });
+    diff += lines;
+    const ticket = ids[0] && perTicket.get(ids[0]);
+    if (ids.length === 1 && ticket) {
+      ticket.diff_lines += lines;
+      if (isReview) ticket.review_rounds++;
+    } else {
+      shared.push({ commit: sha, tickets: ids, diff_lines: lines, review: isReview });
+    }
   }
-  return { diff_lines: diff, files_touched: allFiles.size, milestones, review_rounds: reviews, per_ticket: perTicket };
+  return { diff_lines: diff, files_touched: allFiles.size, milestones, review_rounds: reviews, per_ticket: [...perTicket.values()], ...(shared.length ? { shared_commits: shared } : {}) };
 }
 
 /**
@@ -391,7 +402,7 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
       mkdirSync(join(cdir, "tasks/completed"), { recursive: true });
       renameSync(src, dst);
       result.archived.push(`EPIC-${id}`);
-      tasksEntry.changed.push(`EPIC-${id} ${d.name} archived: ${co.tickets_completed.length} tickets, ${co.points_completed} points, ${co.actuals.diff_lines} diff lines, ${co.actuals.review_rounds} review rounds`);
+      tasksEntry.changed.push(`EPIC-${id} ${d.name} archived: ${co.tickets_completed.length} tickets, ${co.points_completed} points, ${co.actuals.diff_lines} diff lines, ${co.actuals.review_rounds} review round${co.actuals.review_rounds === 1 ? "" : "s"}`);
     } else {
       tasksEntry.changed.push(`EPIC-${id} closeout applied with ${open.length} ticket(s) still open; epic stays active`);
     }

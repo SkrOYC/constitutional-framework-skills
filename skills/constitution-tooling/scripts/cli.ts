@@ -111,7 +111,7 @@ if (import.meta.main) {
       refuseStaleLayout(root);
       const model = loadModel(root);
       const out = renderCriticalPath(model);
-      if (flags.stdout === true) { console.log(out); process.exit(0); }
+      if (flags.stdout === true) { await Bun.write(Bun.stdout, out); process.exit(0); }
       if (!model.present.tasks) {
         console.error("render needs .constitution/tasks/; Stage 4 has not been executed");
         process.exit(2);
