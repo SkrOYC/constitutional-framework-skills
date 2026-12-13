@@ -5,7 +5,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { validate } from "./cli.ts";
-import { classify, LayoutMigrationError, migrateLayout, rewriteText } from "./lib/migrate-layout.ts";
+import { classify, type LayoutItem, LayoutMigrationError, migrateLayout, rewriteText } from "./lib/migrate-layout.ts";
 import { migrate } from "./lib/migrate.ts";
 
 const FIX = resolve(import.meta.dir, "../assets/fixtures");
@@ -295,7 +295,7 @@ describe("external references", () => {
 });
 
 describe("rewriteText classes", () => {
-  const sink = () => ({ machine: [] as never[], operational: [] as never[] });
+  const sink = (): { machine: LayoutItem[]; operational: LayoutItem[] } => ({ machine: [], operational: [] });
   const stems = ["capabilities", "vision"];
   const rw = (text: string, rel: string) => { const out = sink(); const policy = classify(rel).policy; return { text: rewriteText(text, rel, policy, stems, out), out }; };
 
@@ -432,6 +432,66 @@ describe("rewriteText classes", () => {
     expect(rw(src, "architecture/boundaries.yaml").text).toBe(expected);
   });
 
+  test("YAML protects multiline links before machine fields and prose are rewritten", () => {
+    const src = [
+      "description: |",
+      '    [url](https://example.org/test(name)/.constitution/prd/vision.md "See prd/vision.md")',
+      '    [url](https://example.org/docs ".constitution/prd/vision.md")',
+      "    [How to read prd/vision.md](",
+      '      ../prd/vision.md?lookup=(v)#2025-interview-prd.md "See prd/vision.md")',
+      '    [2025-interview-prd.md]: <../reports/2025-interview-prd.md?copy=prd/vision.md> "2025-interview-prd.md"',
+      "record: prd/capabilities.yaml#CAP-001",
+      "",
+    ].join("\r\n");
+    const { text, out } = rw(src, "architecture/boundaries.yaml");
+    expect(text).toBe(src.replace("../prd/vision.md?", "../product/vision.md?")
+      .replace("../reports/2025-interview-prd.md?", "../reports/2025-interview-product.md?")
+      .replace("record: prd/", "record: product/"));
+    expect(out.machine).toEqual([
+      { path: ".constitution/architecture/boundaries.yaml", line: 7, field: "record", before: "prd/capabilities.yaml#CAP-001", after: "product/capabilities.yaml#CAP-001" },
+    ]);
+    expect(out.operational.map(({ line }) => line)).toEqual([5, 6]);
+  });
+
+  test("links in Markdown front matter retain protected text and allow adjacent machine fields", () => {
+    const src = [
+      "---",
+      'metadata: { description: "[record: prd/vision.md](https://example.org/docs \'prd/vision.md\')", record: prd/vision.md }',
+      "---",
+      '[\uE000prd/vision.md](../prd/vision.md "prd/vision.md")',
+    ].join("\n");
+    const { text, out } = rw(src, "architecture/strategy.md");
+    expect(text).toBe(src.replace("record: prd/vision.md }", "record: product/vision.md }")
+      .replace("(../prd/vision.md", "(../product/vision.md"));
+    expect(out.machine.map(({ field }) => field)).toEqual(["record"]);
+  });
+
+  test("Markdown shortcut links retain their labels and YAML arrays retain their machine paths", () => {
+    const src = [
+      "---",
+      "blocks: [prd/vision.md]",
+      "---",
+      "See [prd/vision.md] and a separate [prd/capabilities.yaml].",
+      "",
+      "[prd/vision.md]: ../prd/vision.md",
+    ].join("\n");
+    const { text, out } = rw(src, "architecture/strategy.md");
+    expect(text).toBe(src.replace("blocks: [prd/", "blocks: [product/")
+      .replace("[prd/capabilities.yaml]", "[product/capabilities.yaml]")
+      .replace(": ../prd/", ": ../product/"));
+    expect(out.machine.map(({ field }) => field)).toEqual(["blocks"]);
+  });
+
+  test("links in rulings and historical YAML retain their original destinations and titles", () => {
+    const link = '[details](../prd/vision.md ".constitution/prd/vision.md")';
+    const decision = ["ruling: |", `  ${link}`, "question: |", `  ${link}`].join("\n");
+    expect(rw(decision, "reports/open-decisions.yaml").text).toBe(decision.replace(
+      `question: |\n  ${link}`, `question: |\n  ${link.replace("../prd/", "../product/")}`,
+    ));
+    const completed = ["closeout:", "  description: |", `    ${link}`, "  record: prd/vision.md"].join("\n");
+    expect(rw(completed, "tasks/completed/EPIC-A.yaml").text).toBe(completed.replace("  record: prd/", "  record: product/"));
+  });
+
   test("evidence, spikes, research, interview reports, and changelog prose are never touched", () => {
     const src = "stage: prd\nrecord: prd/capabilities.yaml\nsee .constitution/prd/vision.md and 2026-01-01-interview-prd.md\n";
     for (const rel of ["evidence/X/manifest.yaml", "spikes/SPK-1.md", "research/r.md", "reports/2026-01-01-interview-prd.md", "reports/2026-01-01-interview-techspec.md", "reports/2026-02-01-audit-x.md"]) {
@@ -498,4 +558,27 @@ test("multiline links protect destinations, queries, titles, and external URLs",
   expect(read(root, file)).toBe(expected);
   expect(applied.rewritten_operational_text).toEqual(preview.rewritten_operational_text);
   expect(applied.warnings.filter((warning) => warning.includes(`${file}:`))).toEqual([`Review possible live legacy reference at ${file}:9`]);
+});
+
+test("encoded links warn only when they resolve to a moved path and need review", () => {
+  const root = copyOf("legacy-prd");
+  const file = ".constitution/architecture/strategy.md";
+  const src = [
+    '[encoded](\n  ../%70rd/vision.md?copy=prd/vision.md "prd/vision.md")',
+    '[external](https://example.org/.constitution/%70rd/vision.md)',
+    '[external](//example.org/.constitution/%70rd/vision.md)',
+    '[different directory](../../%70rd/vision.md)',
+    '[encoded filename](../prd/vision%20notes.md)',
+    '[encoded report](../reports/2025-interview-%70rd.md)',
+  ].join("\n");
+  writeFileSync(join(root, file), src);
+  const preview = migrateLayout(root, { dryRun: true });
+  expect(read(root, file)).toBe(src);
+  const applied = migrateLayout(root);
+  expect(read(root, file)).toBe(src.replace("../prd/vision%20notes.md", "../product/vision%20notes.md"));
+  expect(applied.warnings).toEqual(preview.warnings);
+  expect(applied.warnings.filter((warning) => warning.includes(`${file}:`))).toEqual([
+    `Review encoded live legacy destination "../%70rd/vision.md?copy=prd/vision.md" at ${file}:2. The migrated target is .constitution/product/vision.md relative to the repository root.`,
+    `Review encoded live legacy destination "../reports/2025-interview-%70rd.md" at ${file}:7. The migrated target is .constitution/reports/2025-interview-product.md relative to the repository root.`,
+  ]);
 });
