@@ -9,7 +9,8 @@
 //   - historical records (completed epics' prose, evidence, interview contents, changelog prose, spikes, research) are
 //     left byte-for-byte and listed, so the owner can see what still says `prd` and why.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join, posix as paths, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { migrateLinkDestination, protectLinks } from "./migrate-layout-links.ts";
 import { detectStage1Layout } from "./model.ts";
 
 export class LayoutMigrationError extends Error {}
@@ -110,27 +111,35 @@ function fieldOf(lines: string[], i: number, col: number): string | undefined {
 
 const tokenAt = (line: string, from: number): string => /^[^\s,\]}"'`)]*/.exec(line.slice(from))![0].replace(/[.;:]+$/, "");
 
-function migrateDestination(rel: string, target: string): string {
-  const [path] = target.split(/[?#]/, 1);
-  if (!path || /^(?:[a-z][\w+.-]*:|\/\/)/i.test(path)) return target;
-  if (path.startsWith("/")) return path.replace(/^\/\.constitution\/prd(?=\/|$)/, "/.constitution/product") + target.slice(path.length);
-  const source = rel.replace(/^product\//, "prd/");
-  const base = paths.dirname(paths.join(".constitution", source));
-  if (!/^\.constitution\/prd(?:\/|$)/.test(paths.join(base, path))) return target;
-  // Change only the Stage 1 segment, keeping the prefix, query and fragment.
-  const fixed = path.replace(/(^|\/)prd(?=\/|$)/g, (match, slash: string, index: number) =>
-    paths.join(base, path.slice(0, index + match.length)) === ".constitution/prd" ? slash + "product" : match);
-  return fixed + target.slice(path.length);
-}
-
-function migrateInterviewDestination(rel: string, target: string): string {
-  if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(target)) return target;
-  const pathEnd = target.search(/[?#]/);
-  const path = pathEnd < 0 ? target : target.slice(0, pathEnd);
-  const source = rel.replace(/^product\//, "prd/");
-  const resolved = path.startsWith("/") ? path.slice(1) : paths.join(paths.dirname(paths.join(".constitution", source)), path);
-  if (!/^\.constitution\/reports\/[^/]*-interview-prd\.md$/.test(resolved)) return target;
-  return path.replace(/-interview-prd\.md$/, "-interview-product.md") + target.slice(path.length);
+/** Keys with preserved values can own indented lines or an indentless sequence. */
+function skippedYamlLines(lines: string[], isYaml: (line: number) => boolean, keys: string[] = []): Set<number> {
+  const excluded = new Set<number>();
+  if (!keys.length) return excluded;
+  let skipped: { keyColumn: number; sequenceAtKeyColumn: boolean } | undefined;
+  for (const [i, line] of lines.entries()) {
+    if (!isYaml(i)) {
+      skipped = undefined;
+      continue;
+    }
+    const content = line.trimEnd();
+    if (skipped) {
+      const trimmed = content.trimStart();
+      const indent = content.length - trimmed.length;
+      const sequence = skipped.sequenceAtKeyColumn && indent === skipped.keyColumn && /^-(\s|$)/.test(trimmed);
+      if (!trimmed || indent > skipped.keyColumn || sequence) {
+        excluded.add(i);
+        continue;
+      }
+      skipped = undefined;
+    }
+    const key = /^(\s*(?:-\s+)?)([A-Za-z_][\w-]*):(?=\s|$)\s*(.*)$/.exec(content);
+    const [, prefix, name, inline] = key ?? [];
+    if (prefix !== undefined && name && keys.includes(name)) {
+      skipped = { keyColumn: prefix.length, sequenceAtKeyColumn: !inline || inline.startsWith("#") };
+      excluded.add(i);
+    }
+  }
+  return excluded;
 }
 
 type Counters = { machine: LayoutItem[]; operational: LayoutItem[]; warnings?: string[] };
@@ -138,108 +147,44 @@ type Counters = { machine: LayoutItem[]; operational: LayoutItem[]; warnings?: s
 /** Rewrites one file's text under `policy`. Returns the new text; every change is appended to `out`. */
 export function rewriteText(text: string, rel: string, policy: Policy, stems: string[], out: Counters): string {
   if (!policy.enums && !policy.machine && !policy.operational && !policy.filenames && !policy.upstream && !policy.schema) return text;
-  let lines = text.split("\n");
+  const source = text.split("\n");
   const isMd = rel.endsWith(".md");
   // Markdown carries YAML only in its front matter; the body is prose.
   let fmEnd = -1;
-  if (isMd && lines[0]?.trimEnd() === "---") {
-    const end = lines.findIndex((l, i) => i > 0 && l.trimEnd() === "---");
+  if (isMd && source[0]?.trimEnd() === "---") {
+    const end = source.findIndex((l, i) => i > 0 && l.trimEnd() === "---");
     if (end > 0) fmEnd = end;
   }
   const stemAlt = [...new Set(stems)].map(escapeRe).join("|");
   const bare = new RegExp(`(?<![\\w./-])prd\\/(?=(?:${stemAlt})(?![\\w-])|(?![\\w.-]))`, "g");
   const machine = /((?:^\s*-\s+|:\s+|\[\s*|,\s*|["']))((?:\.constitution\/)?prd\/[^\s,\]}"'#]*(?:#[^\s,\]}"']*)?)(?=\s*(?:,|\]|\}|["']|$))/g;
-  const note = (kind: "machine" | "operational", i: number, col: number, before: string, after: string, field?: string) => {
+  const note = (kind: "machine" | "operational", i: number, before: string, after: string, field?: string) => {
     const item: LayoutItem = { path: `.constitution/${rel}`, line: i + 1, before, after };
     if (field) item.field = field;
     out[kind].push(item);
   };
-  // Protect complete destinations and titles from the line-based passes. Tokens
-  // are per-line so multiline links retain their original reporting line numbers.
-  const protectedParts: string[] = [];
-  let marker = "\uE000";
-  while (text.includes(marker)) marker += "\uE000";
-  if (isMd && policy.operational) {
-    const bodyStart = fmEnd > 0 ? fmEnd + 1 : 0;
-    const body = lines.slice(bodyStart).join("\n");
-    const openings = /\]\([ \t\r\n]*|^ {0,3}\[[^\]\n]+\]:[ \t\r\n]*|(?:https?:)?\/\/[^\s<>]+/gim;
-    let cursor = 0;
-    let masked = "";
-    for (const match of body.matchAll(openings)) {
-      if (match.index < cursor) continue;
-      const opening = match[0];
-      let end = match.index + opening.length;
-      let replacement = opening;
-      if (!/^(?:https?:)?\/\//i.test(opening)) {
-        const start = end;
-        let destinationEnd = start;
-        if (body[start] === "<") {
-          const close = body.indexOf(">", start + 1);
-          if (close < 0 || /[\r\n<>]/.test(body.slice(start + 1, close))) continue;
-          destinationEnd = close + 1;
-        } else {
-          let depth = 0;
-          while (destinationEnd < body.length) {
-            const char = body[destinationEnd];
-            if (char === undefined) break;
-            if (char === "\\" && destinationEnd + 1 < body.length) { destinationEnd += 2; continue; }
-            if (/\s/.test(char) || (char === ")" && depth === 0)) break;
-            if (char === "(") depth++;
-            if (char === ")") depth--;
-            destinationEnd++;
-          }
-          if (depth !== 0) continue;
-        }
-        if (destinationEnd === start) continue;
-        const raw = body.slice(start, destinationEnd);
-        const wrapped = raw.startsWith("<");
-        const before = wrapped ? raw.slice(1, -1) : raw;
-        let after = migrateDestination(rel, before);
-        if (policy.filenames) after = migrateInterviewDestination(rel, after);
-        const tail = body.slice(destinationEnd);
-        const inline = opening.startsWith("](");
-        const suffix = inline
-          ? /^[ \t\r\n]*(?:(["'])(?:\\.|(?!\1)[^\\])*\1[ \t\r\n]*|\((?:\\.|[^)\\])*\)[ \t\r\n]*)?\)/.exec(tail)?.[0]
-          : /^[ \t]*(?:\r?\n[ \t]*)?(?:(["'])(?:\\.|(?!\1)[^\\])*\1|\((?:\\.|[^)\\])*\))/.exec(tail)?.[0] ?? "";
-        if (inline && suffix === undefined) continue;
-        end = destinationEnd + (suffix?.length ?? 0);
-        replacement = opening + (wrapped ? `<${after}>` : after) + (suffix ?? "");
-        if (after !== before) {
-          const line = bodyStart + body.slice(0, start).split("\n").length - 1;
-          note("operational", line, 0, before, after);
-        }
-      }
-      masked += body.slice(cursor, match.index);
-      masked += replacement.split("\n").map((part) => {
-        const index = protectedParts.push(part) - 1;
-        return `${marker}${index}\uE001`;
-      }).join("\n");
-      cursor = end;
-    }
-    masked += body.slice(cursor);
-    lines = lines.slice(0, bodyStart).concat(masked.split("\n"));
-  }
-  // The value of a skipped key: every line below it that is blank, indented deeper than the key, or (for an empty inline value) a sequence item at the key column.
-  let skipped: { keyColumn: number; sequenceAtKeyColumn: boolean } | null = null;
+  const isYaml = (i: number) => !isMd || (fmEnd > 0 && i > 0 && i < fmEnd);
+  const skipped = skippedYamlLines(source, isYaml, policy.skipKeys);
+  const { lines, restore } = protectLinks(source, {
+    isYaml,
+    excluded: skipped,
+    rewrite: (before, i) => {
+      if (!policy.operational) return before;
+      const { after, review } = migrateLinkDestination(rel, before, policy.filenames === true);
+      if (before !== after) note("operational", i, before, after);
+      if (review) out.warnings?.push(
+        `Review encoded live legacy destination ${JSON.stringify(before)} at .constitution/${rel}:${i + 1}. The migrated target is ${review} relative to the repository root.`,
+      );
+      return after;
+    },
+  });
   let upstreamIndent = -1;
   for (const [i, original] of lines.entries()) {
+    if (skipped.has(i)) continue;
     let line = original;
-    const yamlLine = !isMd || (fmEnd > 0 && i > 0 && i < fmEnd);
-    const indent = line.length - line.trimStart().length;
-    const content = line.replace(/\r$/, "");
-    if (skipped) {
-      const sequenceItem = skipped.sequenceAtKeyColumn && indent === skipped.keyColumn && /^-(\s|$)/.test(content.trimStart());
-      if (!content.trim() || indent > skipped.keyColumn || sequenceItem) continue;
-      skipped = null;
-    }
-    if (yamlLine && policy.skipKeys) {
-      const k = /^(\s*(?:-\s+)?)([A-Za-z_][\w-]*):(?=\s|$)\s*(.*)$/.exec(content);
-      if (k && policy.skipKeys.includes(k[2])) {
-        const inline = k[3].trim();
-        skipped = { keyColumn: k[1].length, sequenceAtKeyColumn: inline === "" || inline.startsWith("#") };
-        continue;
-      }
-    }
+    const yamlLine = isYaml(i);
+    const sourceLine = source[i] ?? "";
+    const indent = sourceLine.length - sourceLine.trimStart().length;
 
     if (policy.schema && yamlLine) {
       line = line.replace(/^(schema_version:\s*)1(?=\s*(?:#.*)?\r?$)/, (_m, pre: string) => {
@@ -272,21 +217,8 @@ export function rewriteText(text: string, rel: string, policy: Policy, stems: st
       line = line.replace(machine, (m: string, pre: string, token: string, off: number) => {
         if (policy.machine === "record" && fieldOf(lines, i, off + pre.length) !== "record") return m;
         const fixed = token.replace(/^(\.constitution\/)?prd\//, (_x, c?: string) => `${c ?? ""}product/`);
-        note("machine", i, off, token, fixed, fieldOf(lines, i, off + pre.length));
+        note("machine", i, restore(token), restore(fixed), fieldOf(lines, i, off + pre.length));
         return pre + fixed;
-      });
-    }
-    // YAML scalar text can also contain Markdown links. Preserve the existing
-    // single-line handling without treating unrelated relative targets as prose.
-    if (yamlLine && policy.operational) {
-      line = line.replace(/(\]\([ \t]*|^ {0,3}\[[^\]]+\]:[ \t]*)(<[^>]+>|[^\s)]+)([ \t]*(?:["'][^"']*["'][ \t]*)?\)?)/g, (_match, prefix: string, raw: string, suffix: string, off: number) => {
-        const wrapped = raw.startsWith("<");
-        const before = wrapped ? raw.slice(1, -1) : raw;
-        let after = migrateDestination(rel, before);
-        if (policy.filenames) after = migrateInterviewDestination(rel, after);
-        if (before !== after) note("operational", i, off, before, after);
-        const index = protectedParts.push(prefix + (wrapped ? `<${after}>` : after) + suffix) - 1;
-        return `${marker}${index}\uE001`;
       });
     }
     if (policy.filenames) {
@@ -294,7 +226,7 @@ export function rewriteText(text: string, rel: string, policy: Policy, stems: st
         if (m !== "-interview-prd.md") return m;
         const before = (/[^\s,\]}"'`([]*$/.exec(line.slice(0, off))![0]) + "-interview-prd.md";
         const after = before.replace("-interview-prd.md", "-interview-product.md");
-        note(yamlLine ? "machine" : "operational", i, off, before, after, yamlLine ? fieldOf(lines, i, off) : undefined);
+        note(yamlLine ? "machine" : "operational", i, restore(before), restore(after), yamlLine ? fieldOf(lines, i, off) : undefined);
         return "-interview-product.md";
       });
     }
@@ -302,12 +234,12 @@ export function rewriteText(text: string, rel: string, policy: Policy, stems: st
       const prose = (text: string) => {
         const full = text.replace(/\.constitution\/prd(?![\w-])/g, (m: string, off: number) => {
           const token = tokenAt(text, off);
-          note("operational", i, off, token, token.replace(".constitution/prd", ".constitution/product"));
+          note("operational", i, restore(token), restore(token.replace(".constitution/prd", ".constitution/product")));
           return ".constitution/product";
         });
         return full.replace(bare, (m: string, off: number) => {
           const token = tokenAt(full, off);
-          note("operational", i, off, token, token.replace(/^prd\//, "product/"));
+          note("operational", i, restore(token), restore(token.replace(/^prd\//, "product/")));
           return "product/";
         });
       };
@@ -323,10 +255,9 @@ export function rewriteText(text: string, rel: string, policy: Policy, stems: st
     if (policy.operational && /(?:\.constitution\/prd(?:\/|\b)|(?:^|[\s(/])(?:\.\.\/)*prd\/|-interview-prd\.md)/i.test(reviewText)) {
       out.warnings?.push(`Review possible live legacy reference at .constitution/${rel}:${i + 1}`);
     }
-    line = line.replace(new RegExp(`${marker}(\\d+)\uE001`, "g"), (match, index: string) => protectedParts[Number(index)] ?? match);
     lines[i] = line;
   }
-  return lines.join("\n");
+  return lines.map(restore).join("\n");
 }
 
 function gitTracked(root: string): string[] | null {
