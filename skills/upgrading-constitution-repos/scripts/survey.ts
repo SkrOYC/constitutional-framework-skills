@@ -30,8 +30,12 @@ if (!existsSync(C)) {
 }
 
 function run(cmd: string[], cwd = root): { code: number; out: string } {
-  const p = Bun.spawnSync(cmd, { cwd, stdout: "pipe", stderr: "pipe" });
-  return { code: p.exitCode ?? 1, out: p.stdout.toString() };
+  try {
+    const p = Bun.spawnSync(cmd, { cwd, stdout: "pipe", stderr: "pipe" });
+    return { code: p.exitCode ?? 1, out: p.stdout.toString() };
+  } catch {
+    return { code: 1, out: "" };
+  }
 }
 
 function parseJson<T>(text: string, fallback: T): T {
@@ -79,13 +83,23 @@ const hasProduct = isDir(join(C, "product"));
 const hasPrd = isDir(join(C, "prd"));
 const stage1Layout: "product" | "legacy" | "ambiguous" | "none" = hasProduct && hasPrd ? "ambiguous" : hasPrd ? "legacy" : hasProduct ? "product" : "none";
 const layoutCurrent = stage1Layout === "product" || stage1Layout === "none";
-const branch = run(["git", "branch", "--show-current"]).out.trim();
-const dirty = run(["git", "status", "--porcelain"]).out.trim().split("\n").filter(Boolean);
-const currentTree = run(["git", "rev-parse", "--show-toplevel"]).out.trimEnd();
+const branchProbe = run(["git", "branch", "--show-current"]);
+const branch = branchProbe.out.trim();
+const status = run(["git", "--no-optional-locks", "status", "--porcelain", "--untracked-files=all"]);
+const dirty = status.out.split("\n").filter(Boolean);
+const currentTreeProbe = run(["git", "rev-parse", "--show-toplevel"]);
+const currentTree = currentTreeProbe.out.trimEnd();
+const treesProbe = run(["git", "worktree", "list", "--porcelain", "-z"]);
+const unknownGates: string[] = [];
+if (branchProbe.code !== 0) unknownGates.push("current branch (git branch failed)");
+if (status.code !== 0) unknownGates.push("current worktree status (git status failed)");
+if (currentTreeProbe.code !== 0 || !currentTree) unknownGates.push("current worktree path (git rev-parse failed)");
+if (treesProbe.code !== 0) unknownGates.push("worktree discovery (git worktree list failed)");
 const worktreeList: string[] = [];
 const busyWorktrees: string[] = [];
-for (const record of run(["git", "worktree", "list", "--porcelain", "-z"]).out.split("\0\0")) {
+for (const record of treesProbe.out.split("\0\0")) {
   const [first = "", ...fields] = record.split("\0");
+  if (!first.startsWith("worktree ")) continue;
   const path = first.slice("worktree ".length);
   if (!path || path === currentTree || fields.includes("bare")) continue;
   worktreeList.push(path);
@@ -94,11 +108,14 @@ for (const record of run(["git", "worktree", "list", "--porcelain", "-z"]).out.s
     busyWorktrees.push(`${path} (unmerged or unknown HEAD)`);
     continue;
   }
-  const status = run(["git", "-C", path, "status", "--porcelain"]);
-  if (status.code !== 0 || status.out) busyWorktrees.push(`${path} (dirty or unreadable)`);
+  const treeStatus = run(["git", "--no-optional-locks", "-C", path, "status", "--porcelain", "--untracked-files=all", "-z"]);
+  if (treeStatus.code !== 0 || treeStatus.out) busyWorktrees.push(`${path} (dirty or unreadable)`);
 }
 const prs = run(["gh", "pr", "list", "--state", "open", "--json", "number,headRefName,title"]);
-const openPrs: { number: number; headRefName: string; title: string }[] = prs.code === 0 ? JSON.parse(prs.out || "[]") : [];
+const parsedPrs: unknown = parseJson(prs.out, null);
+const ghAvailable = prs.code === 0 && Array.isArray(parsedPrs) && parsedPrs.every((pr) => pr && typeof pr.number === "number" && typeof pr.headRefName === "string" && typeof pr.title === "string");
+const openPrs: { number: number; headRefName: string; title: string }[] = ghAvailable ? parsedPrs : [];
+if (!ghAvailable) unknownGates.push("open pull requests (gh unavailable, failed, or returned invalid data)");
 
 const epicsDir = join(C, "tasks", "epics");
 const activeEpics = existsSync(epicsDir) ? readdirSync(epicsDir).filter((f) => f.endsWith(".yaml")) : [];
@@ -266,7 +283,8 @@ const report = {
     extra_worktrees: worktreeList,
     busy_worktrees: busyWorktrees,
     open_prs: openPrs,
-    gh_available: prs.code === 0,
+    gh_available: ghAvailable,
+    unknown_checks: unknownGates,
     tickets_in_progress: inProgress,
     blocked_tickets: holds,
     plan_files: plans,
@@ -287,13 +305,14 @@ if (asJson) {
 }
 
 const g = report.gates;
-const blocked = !toolingOk || pendingFastLane.length > 0 || stage1Layout === "ambiguous" || !g.on_default_branch || g.dirty_paths > 0 || g.busy_worktrees.length > 0 || g.open_prs.length > 0 || g.tickets_in_progress.length > 0 || report.validate.errors > 0;
+const blocked = unknownGates.length > 0 || !toolingOk || pendingFastLane.length > 0 || stage1Layout === "ambiguous" || !g.on_default_branch || g.dirty_paths > 0 || g.busy_worktrees.length > 0 || g.open_prs.length > 0 || g.tickets_in_progress.length > 0 || report.validate.errors > 0;
 const lines: string[] = [];
 lines.push(`# Constitution upgrade survey: ${root}`, "");
 lines.push("## Gates", "");
 lines.push(`- Tooling has derive and check-plan: ${toolingOk ? "yes" : "NO"}`);
 lines.push(`- On default branch \`${defaultBranch}\`: ${g.on_default_branch ? "yes" : `NO (on \`${g.current_branch}\`)`}`);
-lines.push(`- Uncommitted paths: ${g.dirty_paths}`);
+lines.push(`- Uncommitted paths: ${status.code === 0 ? g.dirty_paths : "unknown (git status failed)"}`);
+for (const check of g.unknown_checks) lines.push(`- Unknown gate: ${check}`);
 for (const tree of g.busy_worktrees) lines.push(`- Worktree blocking the upgrade: ${tree}`);
 lines.push(`- Blocked tickets on hold: ${holds.length}${holds.length ? ` (${holds.join(", ")})` : ""}`);
 lines.push(`- Extra git worktrees (inspect; one with unmerged work means an epic is in flight): ${g.extra_worktrees.length}${g.extra_worktrees.length ? `\n${g.extra_worktrees.map((w) => `  - ${w.replace(/\s+/g, " ")}`).join("\n")}` : ""}`);

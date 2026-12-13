@@ -117,3 +117,52 @@ test("extra worktrees block while dirty or unmerged", () => {
   git(root, "merge", "--ff-only", "lane");
   expect(verdict(root)).toContain("clear to plan");
 });
+
+test("untracked files remain visible when Git configuration hides them", () => {
+  const root = heldRepo();
+  git(root, "config", "status.showUntrackedFiles", "no");
+  writeFileSync(join(root, "untracked"), "work");
+  expect(verdict(root)).toContain("BLOCKED");
+  rmSync(join(root, "untracked"));
+  const tree = root + " linked";
+  dirs.push(tree);
+  expect(git(root, "worktree", "add", "-b", "linked", tree).exitCode).toBe(0);
+  writeFileSync(join(tree, "untracked"), "work");
+  expect(verdict(root)).toContain("BLOCKED");
+  rmSync(join(tree, "untracked"));
+  expect(verdict(root)).toContain("clear to plan");
+});
+
+test("failed gate probes produce an unknown and block planning", () => {
+  const root = heldRepo();
+  const realGit = Bun.which("git");
+  expect(realGit).toBeTruthy();
+  const wrapper = join(root, ".git/git");
+  for (const [pattern, expected] of [
+    ["status", "current worktree status"],
+    ["worktree list", "worktree discovery"],
+  ] as const) {
+    writeFileSync(wrapper, `#!/bin/sh\ncase "$*" in *"${pattern}"*) exit 1;; esac\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+    const output = verdict(root);
+    expect(output).toContain("BLOCKED");
+    expect(output).toContain(expected);
+  }
+  rmSync(wrapper);
+  writeFileSync(join(root, ".git/gh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  expect(verdict(root)).toContain("Unknown gate: open pull requests");
+  expect(verdict(root)).toContain("BLOCKED");
+  writeFileSync(join(root, ".git/gh"), "#!/bin/sh\nprintf invalid\n", { mode: 0o755 });
+  expect(verdict(root)).toContain("Unknown gate: open pull requests");
+});
+
+test("JSON exposes unknown checks when GitHub is unavailable", () => {
+  const root = heldRepo();
+  writeFileSync(join(root, ".git/gh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const result = Bun.spawnSync(["bun", SURVEY, "--root", root, "--json"], {
+    env: { ...process.env, PATH: `${root}/.git:${process.env.PATH}` }, stdout: "pipe", stderr: "pipe",
+  });
+  expect(result.exitCode).toBe(0);
+  const report = JSON.parse(result.stdout.toString());
+  expect(report.gates.gh_available).toBe(false);
+  expect(report.gates.unknown_checks).toContain("open pull requests (gh unavailable, failed, or returned invalid data)");
+});
