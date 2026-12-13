@@ -30,7 +30,8 @@
         "properties": {
           "path": { "type": "string", "minLength": 1 },
           "purpose": { "type": "string", "minLength": 1 },
-          "exists": { "type": "boolean" }
+          "exists": { "type": "boolean" },
+          "generated_by": { "type": "string", "pattern": "\\S", "description": "Command that produces this output. Its presence on disk does not determine layout drift." }
         }
       }
     },
@@ -44,6 +45,7 @@
         "properties": {
           "name": { "$ref": "common.schema.json#/$defs/slug", "description": "Unique recipe name tickets cite" },
           "surface": { "$ref": "common.schema.json#/$defs/surfaceKind" },
+          "implementation_paths": { "$ref": "common.schema.json#/$defs/artifactPaths", "description": "Repository files needed to implement the recipe, including shared dispatchers." },
           "launch": { "type": "string", "minLength": 1, "description": "Command that starts the system under test" },
           "doctor": { "type": "string", "minLength": 1, "description": "Command that exits 0 once the system is ready to drive" },
           "drive": { "type": "string", "minLength": 1, "description": "The command, tool invocation, or manual steps that exercise the surface" },

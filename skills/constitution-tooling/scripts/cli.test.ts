@@ -285,7 +285,16 @@ describe("reconcile", () => {
       g("add", "."); g("commit", "-q", "-m", "FIX-C001 contract tests");
       writeFileSync(`${dir}/src/core/links.ts`, "export const links = (s: string) => s.split('\\n');\n"); g("add", "."); g("commit", "-q", "-m", "fix: address FIX-C001 milestone review");
       writeFileSync(`${dir}/scripts/bench.sh`, "#!/usr/bin/env bash\nexit 0\n"); writeFileSync(`${dir}/package.json`, readFileSync(`${dir}/package.json`, "utf8").replace('"typecheck": "tsc --noEmit"', '"typecheck": "tsc --noEmit",\n    "bench": "./scripts/bench.sh"')); g("add", "."); g("commit", "-q", "-m", "FIX-C002 bench command");
-      recordLiveProbe(dir, g("rev-parse", "HEAD").trim());
+      for (const subject of ["Unrelated decision", "FIX-C0010 unrelated ticket", "XFIX-C002 unrelated prefix"]) {
+        writeFileSync(join(dir, "unrelated.md"), subject + "\n");
+        g("add", ".");
+        g("commit", "-qm", subject, "-m", "Background for FIX-C001 and FIX-C002");
+      }
+      writeFileSync(join(dir, "shared.md"), "One\nTwo\n");
+      g("add", ".");
+      g("commit", "-qm", "FIX-C002 and FIX-C001 share a milestone");
+      const sharedCommit = g("rev-parse", "HEAD").trim();
+      recordLiveProbe(dir, sharedCommit);
       const epicPath = `${dir}/.constitution/tasks/epics/EPIC-C-checking.yaml`;
       let epic = readFileSync(epicPath, "utf8").replace(/status: planned/g, "status: done");
       epic += `decisions:
@@ -329,7 +338,12 @@ closeout:
       expect(existsSync(`${dir}/.constitution/tasks/completed/EPIC-C-checking.yaml`)).toBe(true);
       expect(existsSync(epicPath)).toBe(false);
       const done = readFileSync(`${dir}/.constitution/tasks/completed/EPIC-C-checking.yaml`, "utf8");
-      expect(done).toContain("milestones: 2");
+      expect(done).toContain("milestones: 3");
+      const { loadModel } = await import("./lib/model.ts");
+      const actuals = loadModel(dir).epics.find((epic) => epic.data.id === "C")?.data.closeout.actuals;
+      expect(actuals.shared_commits).toEqual([{ commit: sharedCommit, tickets: ["FIX-C002", "FIX-C001"], diff_lines: 2, review: false }]);
+      expect(actuals.diff_lines).toBe(actuals.per_ticket[0].diff_lines + actuals.per_ticket[1].diff_lines + 2);
+      expect(readFileSync(join(dir, ".constitution/tasks/changelog.yaml"), "utf8")).toMatch(/1 review round\b/);
       expect(done).toContain("review_rounds: 1");
       expect(done).not.toMatch(/^decisions:/m);
       expect(readFileSync(`${dir}/.constitution/product/capabilities.yaml`, "utf8")).toMatch(/id: CAP-003[\s\S]*?certainty: settled/);

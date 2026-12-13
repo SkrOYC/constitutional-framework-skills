@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { exists, loadModel, requireCurrentLayout, type Model } from "./model.ts";
-import { commandResolves, lockfileVersions } from "./repo.ts";
+import { bunKeyHint, commandResolves, lockfileVersions } from "./repo.ts";
 import { prependChangelogEntry, toBlockYaml } from "./yaml.ts";
 
 export type DeriveFinding = { id: "DRV-001" | "DRV-002" | "DRV-003"; file: string; pointer: string; message: string; applied: boolean };
@@ -36,7 +36,7 @@ export function derive(root: string, opts: { write?: boolean; date?: string } = 
     const pointer = `/bill_of_materials/${i}`;
     const locked = lockfileVersions(m, b.name, b.ecosystem);
     if (locked === undefined) return;
-    if (!locked.length) { findings.push({ id: "DRV-003", file: stack!.path, pointer, message: `${b.name} is pinned at ${b.version} but absent from the ${b.ecosystem} lockfile; remove the pin or add the dependency`, applied: false }); return; }
+    if (!locked.length) { findings.push({ id: "DRV-003", file: stack!.path, pointer, message: bunKeyHint(m, b.name, b.ecosystem, String(b.version))?.message ?? `${b.name} is pinned at ${b.version} but absent from the ${b.ecosystem} lockfile; remove the pin or add the dependency`, applied: false }); return; }
     if (locked.includes(String(b.version))) return;
     // With several locked versions and none pinned, which one the pin means is a judgment; report it, never rewrite.
     if (locked.length > 1) { findings.push({ id: "DRV-003", file: stack!.path, pointer, message: `${b.name} is pinned at ${b.version} but the ${b.ecosystem} lockfile locks ${locked.join(", ")}; set the pin to the version the project depends on directly`, applied: false }); return; }
@@ -54,6 +54,7 @@ export function derive(root: string, opts: { write?: boolean; date?: string } = 
   const g = m.guidelines;
   let guidelinesChanged = false;
   (g?.data?.layout ?? []).forEach((l: any, i: number) => {
+    if (typeof l.generated_by === "string" && l.generated_by.trim()) return;
     const pointer = `/layout/${i}`;
     const there = exists(m, l.path);
     if (there && l.exists === false) {

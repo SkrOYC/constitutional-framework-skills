@@ -91,6 +91,7 @@
             "supplementary": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/acceptanceMode" } },
             "evidence": { "type": "string", "minLength": 1, "description": "Mode-specific evidence body" },
             "constraints": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/constraintId" }, "description": "Product constraint meters cited by benchmark or stat_threshold modes" },
+            "prerequisite_paths": { "$ref": "common.schema.json#/$defs/artifactPaths", "description": "Repository artifacts that must be available before acceptance." },
             "recipe": { "$ref": "common.schema.json#/$defs/slug", "description": "Name of the guidelines live_verification recipe a live_probe ticket runs; required exactly when live_probe is the mode or a supplementary mode (TSK-014)" }
           }
         },
@@ -241,6 +242,21 @@
             "review_rounds": { "type": "integer", "minimum": 0 },
             "merged_commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
             "measured_at": { "$ref": "common.schema.json#/$defs/date" },
+            "shared_commits": {
+              "description": "Counted once in epic totals and excluded from individual ticket lines and review rounds.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["commit", "tickets", "diff_lines", "review"],
+                "properties": {
+                  "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+                  "tickets": { "type": "array", "minItems": 2, "uniqueItems": true, "items": { "$ref": "common.schema.json#/$defs/ticketId" } },
+                  "diff_lines": { "type": "integer", "minimum": 0 },
+                  "review": { "type": "boolean" }
+                }
+              }
+            },
             "per_ticket": {
               "type": "array",
               "items": {

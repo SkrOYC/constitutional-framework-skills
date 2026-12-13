@@ -84,3 +84,16 @@ export function lockfileVersions(m: Model, name: string, ecosystem: string): str
   }
   return undefined;
 }
+
+/** Suggest an unambiguous Bun spelling without using it to update a pin. */
+export function bunKeyHint(m: Model, name: string, ecosystem: string, pin: string) {
+  if (ecosystem !== "bun") return;
+  const candidates = new Map<string, string>();
+  for (const [, key, version] of readText(m, "bun.lock").matchAll(/"([^"]+)":\s*\[\s*"\1@([^"]+)"/g)) {
+    if (key && version && key.toLowerCase() === name.toLowerCase()) candidates.set(key, version);
+  }
+  const candidate = candidates.entries().next().value;
+  if (candidates.size !== 1 || !candidate) return;
+  const [key, version] = candidate;
+  return { mismatch: version !== pin, message: `Use the exact bun.lock key "${key}" for "${name}". The lockfile has ${version} and the stack pins ${pin}.` };
+}

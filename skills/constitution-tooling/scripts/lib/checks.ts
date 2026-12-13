@@ -2,10 +2,11 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
+import { checkAcceptance } from "./acceptance.ts";
 import { matchesAny, overlaps } from "./glob.ts";
 import { STAGE_DIRS, exists, isStageId, readText, recordProblem, repositoryPath, sidecarTarget, walkRepo, type Finding, type Model, type Severity } from "./model.ts";
 import { deriveObligations } from "./obligations.ts";
-import { commandResolves, lockfileVersions } from "./repo.ts";
+import { bunKeyHint, commandResolves, lockfileVersions } from "./repo.ts";
 import type { SchemaSet } from "./schema.ts";
 
 interface Ctx {
@@ -313,13 +314,19 @@ const techSpecCheck: Check = (m) => {
     if (m.present.tasks && r.exists === false && r.owner && !activeTickets.has(r.owner)) out.push(f("TS-002", "error", g!.path, `recipe ${r.name} is owned by ${r.owner}, which is not an active ticket. Create the prerequisites or have Stage 3 reassign or remove its declaration before retrying reconciliation.`, p));
     if (m.present.tasks && r.exists === false && !r.owner) out.push(f("TS-002", "error", g!.path, `recipe ${r.name} does not exist yet and has no owning ticket`, p));
   });
-  (g?.data?.layout ?? []).forEach((l: any, i: number) => { const there = exists(m, l.path); if (l.exists !== false && !there) out.push(f("TS-003", "warning", g!.path, `layout path ${l.path} does not exist yet; mark exists: false or create it`, `/layout/${i}`)); });
+  if (g) g.data?.layout?.forEach((l: { path: string; exists?: boolean; generated_by?: string }, i: number) => {
+    if (exists(m, l.path)) return;
+    if (typeof l.generated_by === "string" && l.generated_by.trim()) out.push(f("TS-003", "info", g.path, `Generate ${l.path} with ${l.generated_by}`, `/layout/${i}`));
+    else if (l.exists !== false) out.push(f("TS-003", "warning", g.path, `layout path ${l.path} does not exist yet; mark exists: false or create it`, `/layout/${i}`));
+  });
   (m.stack?.data?.bill_of_materials ?? []).forEach((b: any, i: number) => {
     // A lockfile may hold several versions of one package; a pin equal to any of them is locked.
     const locked = lockfileVersions(m, b.name, b.ecosystem);
     if (locked === undefined) return;
-    if (!locked.length) out.push(f("TS-004", "warning", m.stack!.path, `${b.name} is not in the ${b.ecosystem} lockfile`, `/bill_of_materials/${i}`));
-    else if (!locked.includes(String(b.version))) out.push(f("TS-004", "error", m.stack!.path, `${b.name} pinned ${b.version} but lockfile has ${locked.join(", ")}`, `/bill_of_materials/${i}`));
+    if (!locked.length) {
+      const hint = bunKeyHint(m, b.name, b.ecosystem, String(b.version));
+      out.push(f("TS-004", hint?.mismatch ? "error" : "warning", m.stack!.path, hint?.message ?? `${b.name} is not in the ${b.ecosystem} lockfile`, `/bill_of_materials/${i}`));
+    } else if (!locked.includes(String(b.version))) out.push(f("TS-004", "error", m.stack!.path, `${b.name} pinned ${b.version} but lockfile has ${locked.join(", ")}`, `/bill_of_materials/${i}`));
   });
   // A missing artifact is waiting on its creator: an active ticket still to be worked (planned, in_progress, or
   // blocked; not done and not deferred) that the sidecar names as owner or whose in-scope paths cover the artifact.
@@ -629,7 +636,7 @@ const summaryCheck: Check = (m) => {
   return out;
 };
 
-export const CHECKS: Check[] = [schemaCheck, structureCheck, versionCheck, certaintyCheck, productCheck, domainModelCheck, constraintStatCheck, archCheck, techSpecCheck, tasksCheck, odCheck, glossaryCheck, surfacesCheck, xrefCheck, summaryCheck];
+export const CHECKS: Check[] = [schemaCheck, structureCheck, versionCheck, certaintyCheck, productCheck, domainModelCheck, constraintStatCheck, archCheck, techSpecCheck, tasksCheck, checkAcceptance, odCheck, glossaryCheck, surfacesCheck, xrefCheck, summaryCheck];
 
 export function runChecks(m: Model, ctx: Ctx): Finding[] {
   const findings = [...m.findings];

@@ -446,3 +446,26 @@ describe("rewriteText classes", () => {
     expect(rw("schema_version: 3\n", "constitution.yaml").text).toBe("schema_version: 3\n");
   });
 });
+
+test("live Markdown destinations resolve from their document and retain anchors and titles", () => {
+  const root = copyOf("legacy-prd");
+  const arch = ".constitution/architecture/strategy.md";
+  const model = ".constitution/tech-spec/data-models/notes.md";
+  const history = ".constitution/research/history.md";
+  const links = '[vision](../prd/vision.md#appendix) [local](prd/vision.md) [external](https://example.org/.constitution/prd/vision.md) [other](../../prd/vision.md) [archive](https://example.org/2025-interview-prd.md)';
+  mkdirSync(join(root, ".constitution/research"), { recursive: true });
+  mkdirSync(join(root, ".constitution/tech-spec/data-models"), { recursive: true });
+  writeFileSync(join(root, arch), links);
+  writeFileSync(join(root, model), '[model](../../prd/domain-model.md "Model")\n[ref]: <../../prd/vision.md?view=full#start>\n');
+  writeFileSync(join(root, history), links);
+  const preview = migrateLayout(root, { dryRun: true });
+  expect(read(root, arch)).toBe(links);
+  expect(preview.rewritten_operational_text.filter((x) => x.path === arch || x.path === model).map((x) => x.after)).toEqual([
+    "../product/vision.md#appendix", "../../product/domain-model.md", "../../product/vision.md?view=full#start",
+  ]);
+  expect(migrateLayout(root).rewritten_operational_text).toEqual(preview.rewritten_operational_text);
+  expect(read(root, arch)).toBe(links.replace("../prd/", "../product/"));
+  expect(read(root, model)).toBe('[model](../../product/domain-model.md "Model")\n[ref]: <../../product/vision.md?view=full#start>\n');
+  expect(read(root, history)).toBe(links);
+  expect(existsSync(join(root, ".constitution/product/domain-model.md"))).toBe(true);
+});

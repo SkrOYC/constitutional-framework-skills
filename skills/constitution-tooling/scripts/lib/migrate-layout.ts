@@ -9,7 +9,7 @@
 //   - historical records (completed epics' prose, evidence, interview contents, changelog prose, spikes, research) are
 //     left byte-for-byte and listed, so the owner can see what still says `prd` and why.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, posix as paths, relative, resolve, sep } from "node:path";
 import { detectStage1Layout } from "./model.ts";
 
 export class LayoutMigrationError extends Error {}
@@ -110,6 +110,22 @@ function fieldOf(lines: string[], i: number, col: number): string | undefined {
 
 const tokenAt = (line: string, from: number): string => /^[^\s,\]}"'`)]*/.exec(line.slice(from))![0].replace(/[.;:]+$/, "");
 
+// Match inline links and reference definitions separately from prose. A bare
+// prd/ inside a destination is relative to the document, even for known stems.
+const DESTINATION = /(\]\(\s*|^ {0,3}\[[^\]]+\]:\s*)(<[^>]+>|[^\s)]+)|(?:https?:)?\/\/[^\s)]+/gi;
+
+function migrateDestination(rel: string, target: string): string {
+  const [path] = target.split(/[?#]/, 1);
+  if (!path || /^(?:[a-z][\w+.-]*:|\/)/i.test(path)) return target;
+  const source = rel.replace(/^product\//, "prd/");
+  const base = paths.dirname(paths.join(".constitution", source));
+  if (!/^\.constitution\/prd(?:\/|$)/.test(paths.join(base, path))) return target;
+  // Change only the Stage 1 segment, keeping the prefix, query and fragment.
+  const fixed = path.replace(/(^|\/)prd(?=\/|$)/g, (match, slash: string, index: number) =>
+    paths.join(base, path.slice(0, index + match.length)) === ".constitution/prd" ? slash + "product" : match);
+  return fixed + target.slice(path.length);
+}
+
 type Counters = { machine: LayoutItem[]; operational: LayoutItem[] };
 
 /** Rewrites one file's text under `policy`. Returns the new text; every change is appended to `out`. */
@@ -134,8 +150,8 @@ export function rewriteText(text: string, rel: string, policy: Policy, stems: st
   // The value of a skipped key: every line below it that is blank, indented deeper than the key, or (for an empty inline value) a sequence item at the key column.
   let skipped: { keyColumn: number; sequenceAtKeyColumn: boolean } | null = null;
   let upstreamIndent = -1;
-  for (let i = 0; i < lines.length; i++) {
-    let line = lines[i];
+  for (const [i, original] of lines.entries()) {
+    let line = original;
     const yamlLine = !isMd || (fmEnd > 0 && i > 0 && i < fmEnd);
     const indent = line.length - line.trimStart().length;
     const content = line.replace(/\r$/, "");
@@ -189,7 +205,8 @@ export function rewriteText(text: string, rel: string, policy: Policy, stems: st
       });
     }
     if (policy.filenames) {
-      line = line.replace(/-interview-prd\.md/g, (m: string, off: number) => {
+      line = line.replace(/(?:[a-z][\w+.-]*:)?\/\/[^\s)]+|-interview-prd\.md/gi, (m: string, off: number) => {
+        if (m !== "-interview-prd.md") return m;
         const before = (/[^\s,\]}"'`([]*$/.exec(line.slice(0, off))![0]) + "-interview-prd.md";
         const after = before.replace("-interview-prd.md", "-interview-product.md");
         note(yamlLine ? "machine" : "operational", i, off, before, after, yamlLine ? fieldOf(lines, i, off) : undefined);
@@ -197,15 +214,32 @@ export function rewriteText(text: string, rel: string, policy: Policy, stems: st
       });
     }
     if (policy.operational) {
-      line = line.replace(/\.constitution\/prd(?![\w-])/g, (m: string, off: number) => {
-        note("operational", i, off, tokenAt(line, off), tokenAt(line, off).replace(".constitution/prd", ".constitution/product"));
-        return ".constitution/product";
-      });
-      line = line.replace(bare, (m: string, off: number) => {
-        const token = tokenAt(line, off);
-        note("operational", i, off, token, token.replace(/^prd\//, "product/"));
-        return "product/";
-      });
+      const prose = (text: string) => {
+        const full = text.replace(/\.constitution\/prd(?![\w-])/g, (m: string, off: number) => {
+          const token = tokenAt(text, off);
+          note("operational", i, off, token, token.replace(".constitution/prd", ".constitution/product"));
+          return ".constitution/product";
+        });
+        return full.replace(bare, (m: string, off: number) => {
+          const token = tokenAt(full, off);
+          note("operational", i, off, token, token.replace(/^prd\//, "product/"));
+          return "product/";
+        });
+      };
+      let start = 0;
+      let updated = "";
+      for (const match of line.matchAll(DESTINATION)) {
+        const [raw, prefix, destination] = match;
+        updated += prose(line.slice(start, match.index));
+        start = match.index + raw.length;
+        if (!destination) { updated += raw; continue; }
+        const wrapped = destination.startsWith("<");
+        const before = wrapped ? destination.slice(1, -1) : destination;
+        const after = migrateDestination(rel, before);
+        if (after !== before) note("operational", i, match.index, before, after);
+        updated += prefix + (wrapped ? "<" + after + ">" : after);
+      }
+      line = updated + prose(line.slice(start));
     }
     lines[i] = line;
   }
