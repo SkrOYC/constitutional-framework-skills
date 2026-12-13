@@ -361,7 +361,7 @@ closeout:
   });
 
   test("credits a flipped verification command to its own owner ticket, not the first archived ticket", async () => {
-    const { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await import("node:fs");
+    const { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { reconcile } = await import("./lib/reconcile.ts");
     const dir = mkdtempSync(`${tmpdir()}/constitution-reconcile-owner-`);
@@ -392,7 +392,19 @@ closeout:
   settled: []
 `);
       g("add", "."); g("commit", "-q", "-m", "Closeout EPIC-C");
+      const closedEpic = readFileSync(epicPath, "utf8");
+      const missingPrerequisite = closedEpic.replace("      mode: contract_test", "      prerequisite_paths: [tests/missing.json]\n      mode: contract_test");
+      writeFileSync(epicPath, missingPrerequisite);
+      expect(validate(dir).some((x) => x.id === "TSK-021" && x.message.includes("tests/missing.json"))).toBe(true);
+      g("add", "."); g("commit", "-q", "-m", "Declare a missing prerequisite");
+      expect(() => reconcile(dir, { date: "2026-09-03" })).toThrow(/TSK-021/);
+      expect(existsSync(epicPath)).toBe(true);
+      writeFileSync(epicPath, closedEpic);
+      g("add", "."); g("commit", "-q", "-m", "Remove the missing prerequisite");
       reconcile(dir, { date: "2026-09-03" });
+      const archivedEpic = `${dir}/.constitution/tasks/completed/EPIC-C-checking.yaml`;
+      writeFileSync(archivedEpic, readFileSync(archivedEpic, "utf8").replace("      mode: contract_test", "      prerequisite_paths: [tests/missing.json]\n      mode: contract_test"));
+      expect(validate(dir).some((x) => x.id === "TSK-021" && x.message.includes("tests/missing.json"))).toBe(false);
       const log = readFileSync(`${dir}/.constitution/tech-spec/changelog.yaml`, "utf8");
       expect(log).toContain(`Verification command ${benchCommand.replaceAll('"', '\\"')} now exists (FIX-C002)`);
       expect(log).not.toContain("now exists (FIX-C001)");

@@ -83,6 +83,7 @@ function probeFixture(): string {
   const root = fixture();
   const guidelines = join(root, ".constitution/tech-spec/guidelines.md");
   writeFileSync(guidelines, readFileSync(guidelines, "utf8")
+    .replace("    drive: ./scripts/drive-check.sh tests/notes/broken.md", "    drive: bun run probe --recipe cli-check")
     .replace("    surface: cli", "    surface: cli\n    implementation_paths: [scripts/check-generated.sh, tests/probe.ts]")
     .replace('{ kind: log_line, ref: "missing: " }', "{ kind: file, ref: artifacts/probe.json }"));
   return root;
@@ -122,8 +123,20 @@ test("missing acceptance paths require scope or a scheduled supplier, including 
   expect(problems().map((x) => x.pointer)).toEqual(["/tickets/1/acceptance/prerequisite_paths", "/tickets/1/acceptance/recipe"]);
   writeFileSync(file, supplied.replace("status: planned", "status: deferred"));
   expect(problems()).toHaveLength(2);
+  writeFileSync(file, supplied.replace(/status: planned/g, "status: deferred"));
+  expect(problems()).toEqual([]);
   writeFileSync(file, supplied.replace("tests/input.json", "../outside.json"));
   expect(validate(root).some((x) => x.id === "SCH-001" && x.pointer?.includes("prerequisite_paths"))).toBe(true);
+});
+
+test("invalid scope exclusions still produce schema diagnostics", () => {
+  const root = probeFixture();
+  const file = join(root, checking);
+  const text = readFileSync(file, "utf8");
+  for (const exclusions of ["42", "[42]"]) {
+    writeFileSync(file, text.replace("in: [tests, docs/check-report.schema.json]", `in: [tests, docs/check-report.schema.json], out: ${exclusions}`));
+    expect(validate(root).some((x) => x.id === "SCH-001" && x.pointer?.includes("/scope/out"))).toBe(true);
+  }
 });
 
 test("only unambiguous literal probe commands warn about conflicting names and file paths", () => {
@@ -136,6 +149,9 @@ test("only unambiguous literal probe commands warn about conflicting names and f
     return validate(root).filter((x) => x.id === "TSK-022");
   };
   expect(warnings(command).map((x) => x.severity)).toEqual(["warning", "warning"]);
+  expect(warnings("bun run seed --recipe fixture-data --evidence-path artifacts/other.json")).toEqual([]);
+  expect(warnings("bun run probe --evidence-path artifacts/other.json")).toHaveLength(1);
+  expect(warnings("bun run probe --recipe cli-check --recipe other --evidence-path artifacts/other.json")).toEqual([]);
   expect(warnings("bun run probe --recipe=cli-check --evidence ./artifacts/probe.json")).toEqual([]);
   expect(warnings("Use --recipe wrong-name with --evidence artifacts/other.json as a negative example.")).toEqual([]);
   expect(warnings("bun run probe --recipe $RECIPE --evidence artifacts/$TICKET.json")).toEqual([]);
@@ -146,6 +162,12 @@ test("only unambiguous literal probe commands warn about conflicting names and f
   expect(warnings(command, "done")).toEqual([]);
   expect(warnings(command, "deferred")).toEqual([]);
   const guidelines = join(root, ".constitution/tech-spec/guidelines.md");
+  const declared = readFileSync(guidelines, "utf8");
+  writeFileSync(guidelines, declared.replace("bun run probe --recipe cli-check", "bun --smol run probe --recipe cli-check"));
+  expect(warnings("bun run seed --recipe wrong-name --evidence-path artifacts/other.json")).toEqual([]);
+  writeFileSync(guidelines, declared.replace("bun run probe --recipe cli-check", "bun run --silent probe --recipe cli-check"));
+  expect(warnings("bun run seed --recipe wrong-name --evidence-path artifacts/other.json")).toEqual([]);
+  writeFileSync(guidelines, declared);
   writeFileSync(guidelines, readFileSync(guidelines, "utf8").replace("artifacts/probe.json", "artifacts/<ticket>.json"));
   expect(warnings(command)).toHaveLength(1);
 });
