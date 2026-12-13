@@ -160,6 +160,26 @@ describe("migrate-layout on the markdown-only fixture", () => {
   });
 });
 
+test("a reconciliation URL leaves the adjacent stage field available for migration", () => {
+  const root = copyOf("legacy-prd");
+  const file = ".constitution/reports/2026-09-02-reconciliation.yaml";
+  const item = "https://example.org/.constitution/prd/vision.md?copy=2025-interview-prd.md,stage:prd";
+  const plain = "https://example.org/.constitution/prd/vision.md";
+  const src = read(root, file).replace(/  - \{.*\}/, [
+    `  - {item: "${item}",stage: prd, from: B}`,
+    `  - {item: '${item}',stage: prd, from: B}`,
+    `  - {item: ${plain},stage: prd, from: B}`,
+  ].join("\n"));
+  writeFileSync(join(root, file), src);
+
+  migrateLayout(root);
+
+  const migrated = read(root, file);
+  expect(migrated).toBe(src.replaceAll(",stage: prd", ",stage: product"));
+  expect(Bun.YAML.parse(migrated)).toMatchObject({ routed: [item, item, plain].map((url) => ({ item: url, stage: "product", from: "B" })) });
+  expect(validate(root).filter((f) => f.severity === "error")).toEqual([]);
+});
+
 describe("refusals", () => {
   const productRepo = () => { const d = copyOf("legacy-prd"); migrateLayout(d); return d; };
   const cases: [string, () => string, RegExp][] = [
@@ -482,6 +502,30 @@ describe("rewriteText classes", () => {
     expect(out.machine.map(({ field }) => field)).toEqual(["blocks"]);
   });
 
+  test("YAML block scalar shortcut links retain their labels without masking sibling machine fields", () => {
+    const src = [
+      "- responsibility: &text |2-",
+      "    [prd/vision.md]",
+      "",
+      '    [prd/vision.md]: ../prd/vision.md?copy=prd/vision.md#prd/vision.md "prd/vision.md"',
+      "",
+      "    stage: prd",
+      "  stage: prd",
+      "  blocks: [prd/vision.md]",
+      "",
+    ].join("\n");
+    const { text, out } = rw(src, "architecture/boundaries.yaml");
+    expect(text).toBe(src.replace("../prd/vision.md?", "../product/vision.md?")
+      .replace("\n  stage: prd", "\n  stage: product").replace("blocks: [prd/", "blocks: [product/"));
+    const data = Bun.YAML.parse(text);
+    expect(data).toMatchObject([{ stage: "product", blocks: ["product/vision.md"] }]);
+    if (!Array.isArray(data) || typeof data[0]?.responsibility !== "string") throw new Error("Missing prose scalar");
+    expect(Bun.markdown.html(data[0].responsibility)).toContain(
+      '<a href="../product/vision.md?copy=prd/vision.md#prd/vision.md" title="prd/vision.md">prd/vision.md</a>',
+    );
+    expect(out.machine.map(({ field }) => field)).toEqual(["stage", "blocks"]);
+  });
+
   test("links in rulings and historical YAML retain their original destinations and titles", () => {
     const link = '[details](../prd/vision.md ".constitution/prd/vision.md")';
     const decision = ["ruling: |", `  ${link}`, "question: |", `  ${link}`].join("\n");
@@ -558,6 +602,24 @@ test("multiline links protect destinations, queries, titles, and external URLs",
   expect(read(root, file)).toBe(expected);
   expect(applied.rewritten_operational_text).toEqual(preview.rewritten_operational_text);
   expect(applied.warnings.filter((warning) => warning.includes(`${file}:`))).toEqual([`Review possible live legacy reference at ${file}:9`]);
+});
+
+test("linked images rewrite their own destinations even within external links", () => {
+  const rel = "architecture/strategy.md";
+  const src = [
+    '[![prd/vision.md](../prd/diagram.svg?copy=prd/vision.md#prd/vision.md "prd/vision.md")](../prd/vision.md "prd/vision.md")',
+    '[![diagram](\n  ../prd/diagram.svg)](https://example.org/.constitution/prd/vision.md "prd/vision.md")',
+    '[[prd/vision.md]](../prd/vision.md "![example](../prd/diagram.svg)")',
+  ].join("\n");
+  const out = { machine: [], operational: [] };
+  const migrated = rewriteText(src, rel, classify(rel).policy, ["vision"], out);
+  expect(migrated).toBe(src.replace("(../prd/diagram.svg?", "(../product/diagram.svg?")
+    .replace("\n  ../prd/diagram.svg)", "\n  ../product/diagram.svg)")
+    .replaceAll('](../prd/vision.md "', '](../product/vision.md "'));
+  const html = Bun.markdown.html(migrated);
+  expect(html).toContain('<a href="../product/vision.md" title="prd/vision.md"><img src="../product/diagram.svg?copy=prd/vision.md#prd/vision.md"');
+  expect(html).toContain('<a href="https://example.org/.constitution/prd/vision.md" title="prd/vision.md"><img src="../product/diagram.svg"');
+  expect(html).toContain('title="![example](../prd/diagram.svg)">[prd/vision.md]</a>');
 });
 
 test("encoded links warn only when they resolve to a moved path and need review", () => {

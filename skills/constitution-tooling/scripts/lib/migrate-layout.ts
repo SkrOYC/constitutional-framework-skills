@@ -111,8 +111,40 @@ function fieldOf(lines: string[], i: number, col: number): string | undefined {
 
 const tokenAt = (line: string, from: number): string => /^[^\s,\]}"'`)]*/.exec(line.slice(from))![0].replace(/[.;:]+$/, "");
 
+const BLOCK_SCALAR_HEADER = /^( *(?:- +)*)(?:("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^#:'"|>][^:#]*?):[ \t]+)?(?:[&!]\S+[ \t]+)*[|>]([1-9][+-]?|[+-][1-9]?)?[ \t]*(?:#.*)?\r?$/;
+
+/** Locate block scalar text and its Markdown indentation without changing any YAML whitespace. */
+function blockScalarIndents(lines: string[], isYaml: (line: number) => boolean): Map<number, number> {
+  const indents = new Map<number, number>();
+  let scalar: { column: number; contentIndent?: number } | undefined;
+  for (const [i, line] of lines.entries()) {
+    if (!isYaml(i)) {
+      scalar = undefined;
+      continue;
+    }
+    if (scalar) {
+      const trimmed = line.trimStart();
+      const indent = line.length - trimmed.length;
+      const minimum = scalar.contentIndent ?? scalar.column + 1;
+      if (!trimmed || indent >= minimum) {
+        if (trimmed) scalar.contentIndent ??= indent;
+        indents.set(i, scalar.contentIndent ?? minimum);
+        continue;
+      }
+      scalar = undefined;
+    }
+    const [, prefix, key, indicator] = BLOCK_SCALAR_HEADER.exec(line) ?? [];
+    if (prefix === undefined) continue;
+    const dash = prefix.lastIndexOf("-");
+    const column = key ? prefix.length : dash;
+    const explicit = Number(indicator?.match(/[1-9]/)?.[0] ?? 0);
+    scalar = { column, contentIndent: explicit ? Math.max(0, column) + explicit : undefined };
+  }
+  return indents;
+}
+
 /** Keys with preserved values can own indented lines or an indentless sequence. */
-function skippedYamlLines(lines: string[], isYaml: (line: number) => boolean, keys: string[] = []): Set<number> {
+function skippedYamlLines(lines: string[], isYaml: (line: number) => boolean, prose: ReadonlyMap<number, number>, keys: string[] = []): Set<number> {
   const excluded = new Set<number>();
   if (!keys.length) return excluded;
   let skipped: { keyColumn: number; sequenceAtKeyColumn: boolean } | undefined;
@@ -132,6 +164,7 @@ function skippedYamlLines(lines: string[], isYaml: (line: number) => boolean, ke
       }
       skipped = undefined;
     }
+    if (prose.has(i)) continue;
     const key = /^(\s*(?:-\s+)?)([A-Za-z_][\w-]*):(?=\s|$)\s*(.*)$/.exec(content);
     const [, prefix, name, inline] = key ?? [];
     if (prefix !== undefined && name && keys.includes(name)) {
@@ -164,9 +197,10 @@ export function rewriteText(text: string, rel: string, policy: Policy, stems: st
     out[kind].push(item);
   };
   const isYaml = (i: number) => !isMd || (fmEnd > 0 && i > 0 && i < fmEnd);
-  const skipped = skippedYamlLines(source, isYaml, policy.skipKeys);
+  const scalarIndents = blockScalarIndents(source, isYaml);
+  const skipped = skippedYamlLines(source, isYaml, scalarIndents, policy.skipKeys);
   const { lines, restore } = protectLinks(source, {
-    isYaml,
+    markdownIndent: (i) => isYaml(i) ? scalarIndents.get(i) : 0,
     excluded: skipped,
     rewrite: (before, i) => {
       if (!policy.operational) return before;
@@ -182,7 +216,7 @@ export function rewriteText(text: string, rel: string, policy: Policy, stems: st
   for (const [i, original] of lines.entries()) {
     if (skipped.has(i)) continue;
     let line = original;
-    const yamlLine = isYaml(i);
+    const yamlLine = isYaml(i) && !scalarIndents.has(i);
     const sourceLine = source[i] ?? "";
     const indent = sourceLine.length - sourceLine.trimStart().length;
 

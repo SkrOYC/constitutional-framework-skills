@@ -55,11 +55,14 @@ interface Destination {
 
 interface Link {
   end: number;
+  labelEnd?: number;
   destination?: Destination;
   reference?: string;
 }
 
 const OPENING = /\[|(?:[a-z][\w+.-]*:)?\/\/[^\s<>]+/gi;
+// Protect quoted URL scalars up to their YAML delimiter. Bare URLs are handled by the prose pass.
+const YAML_OPENING = /\[|(?<=")(?:[a-z][\w+.-]*:)?\/\/[^\s<>"]+|(?<=')(?:[a-z][\w+.-]*:)?\/\/[^\s<>']+/gi;
 const GAP = /^[ \t]*(?:\r?\n[ \t]*)?/;
 const END_OF_LINE = /^[ \t]*\r?(?:\n|$)/;
 const BLANK_LINE = /^\r?\n[ \t]*\r?\n/;
@@ -120,22 +123,27 @@ function titleEnd(text: string, start: number, yaml: boolean): number | undefine
   return undefined;
 }
 
-function linkAt(text: string, start: number, yaml: boolean): Link | undefined {
+function linkAt(text: string, start: number, markdownIndent: number | undefined): Link | undefined {
   if (escaped(text, start)) return undefined;
   const label = labelEnd(text, start);
   if (label === undefined) return undefined;
+  const yaml = markdownIndent === undefined;
   const separator = text[label];
   if (separator === "[") {
     const end = labelEnd(text, label);
-    return end === undefined ? undefined : { end };
+    return end === undefined ? undefined : { end, labelEnd: label - 1 };
   }
   const inline = separator === "(";
   const reference = () => text.slice(start + 1, label - 1).trim().replace(/\s+/g, " ").toLowerCase();
   if (!inline) {
-    if (separator !== ":") return yaml ? undefined : { end: label, reference: reference() };
+    if (separator !== ":") return yaml ? undefined : { end: label, labelEnd: label - 1, reference: reference() };
     const lineStart = text.lastIndexOf("\n", start - 1) + 1;
     const indent = text.slice(lineStart, start);
-    if (!(yaml ? /^[ \t]*$/ : /^ {0,3}$/).test(indent)) return undefined;
+    if (markdownIndent === undefined) {
+      if (!/^[ \t]*$/.test(indent)) return undefined;
+    } else if (indent.length < markdownIndent || indent.length > markdownIndent + 3 || /[^ ]/.test(indent)) {
+      return undefined;
+    }
   }
 
   const rawStart = afterGap(text, label + 1);
@@ -154,17 +162,18 @@ function linkAt(text: string, start: number, yaml: boolean): Link | undefined {
   }
   const wrapped = text[rawStart] === "<";
   const destination = { start: rawStart + Number(wrapped), end: rawEnd - Number(wrapped) };
-  return inline || yaml ? { end, destination } : { end, destination, reference: reference() };
+  if (inline) return { end, destination, labelEnd: label - 1 };
+  return yaml ? { end, destination } : { end, destination, reference: reference() };
 }
 
-function findLinks(text: string, yaml: boolean): { start: number; link: Link }[] {
+function findLinks(text: string, markdownIndent: number | undefined): { start: number; link: Link }[] {
   const links: { start: number; link: Link }[] = [];
   const definitions = new Set<string>();
   let coveredUntil = 0;
-  for (const match of text.matchAll(OPENING)) {
+  for (const match of text.matchAll(markdownIndent === undefined ? YAML_OPENING : OPENING)) {
     const start = match.index;
     if (start < coveredUntil) continue;
-    const link = match[0] === "[" ? linkAt(text, start, yaml) : { end: start + match[0].length };
+    const link = match[0] === "[" ? linkAt(text, start, markdownIndent) : { end: start + match[0].length };
     if (!link) continue;
     if (link.destination && link.reference !== undefined) definitions.add(link.reference);
     if (link.destination || link.reference === undefined) coveredUntil = link.end;
@@ -173,8 +182,26 @@ function findLinks(text: string, yaml: boolean): { start: number; link: Link }[]
   return links.filter(({ link }) => link.reference === undefined || definitions.has(link.reference));
 }
 
+/** An image in link text owns a separate destination. Other bracketed text stays part of the label. */
+function linkDestinations(text: string, start: number, link: Link, markdownIndent: number | undefined): Destination[] {
+  const destinations: Destination[] = [];
+  if (link.labelEnd !== undefined) {
+    let cursor = start + 1;
+    for (let image = text.indexOf("![", cursor); image !== -1 && image < link.labelEnd; image = text.indexOf("![", cursor)) {
+      cursor = image + 2;
+      if (escaped(text, image)) continue;
+      const candidate = linkAt(text, image + 1, markdownIndent);
+      if (!candidate?.destination || candidate.end > link.labelEnd) continue;
+      destinations.push(candidate.destination);
+      cursor = candidate.end;
+    }
+  }
+  if (link.destination) destinations.push(link.destination);
+  return destinations;
+}
+
 interface ProtectionOptions {
-  isYaml: (line: number) => boolean;
+  markdownIndent: (line: number) => number | undefined;
   excluded: ReadonlySet<number>;
   rewrite: (destination: string, line: number) => string;
 }
@@ -190,23 +217,23 @@ export function protectLinks(lines: string[], options: ProtectionOptions): { lin
 
   const protectRegion = (firstLine: number, endLine: number): string[] => {
     const text = lines.slice(firstLine, endLine).join("\n");
-    const yaml = options.isYaml(firstLine);
+    const markdownIndent = options.markdownIndent(firstLine);
     let line = firstLine;
     let cursor = 0;
     let masked = "";
-    for (const { start, link } of findLinks(text, yaml)) {
+    for (const { start, link } of findLinks(text, markdownIndent)) {
       if (start < cursor) continue;
       const prefix = text.slice(cursor, start);
-      const raw = text.slice(start, link.end);
       line += prefix.split("\n").length - 1;
-      const destination = link.destination;
-      let replacement = raw;
-      if (destination) {
+      let offset = start;
+      let replacement = "";
+      for (const destination of linkDestinations(text, start, link, markdownIndent)) {
         const before = text.slice(destination.start, destination.end);
-        const opening = text.slice(start, destination.start);
-        const destinationLine = line + opening.split("\n").length - 1;
-        replacement = opening + options.rewrite(before, destinationLine) + text.slice(destination.end, link.end);
+        const destinationLine = line + text.slice(start, destination.start).split("\n").length - 1;
+        replacement += text.slice(offset, destination.start) + options.rewrite(before, destinationLine);
+        offset = destination.end;
       }
+      replacement += text.slice(offset, link.end);
       const pieces = replacement.split("\n");
       masked += prefix + pieces.map((part) => `${marker}${parts.push(part) - 1}\uE001`).join("\n");
       line += pieces.length - 1;
@@ -219,9 +246,9 @@ export function protectLinks(lines: string[], options: ProtectionOptions): { lin
   let start = 0;
   while (start < lines.length) {
     if (options.excluded.has(start)) { start++; continue; }
-    const yaml = options.isYaml(start);
+    const markdownIndent = options.markdownIndent(start);
     let end = start + 1;
-    while (end < lines.length && !options.excluded.has(end) && options.isYaml(end) === yaml) end++;
+    while (end < lines.length && !options.excluded.has(end) && options.markdownIndent(end) === markdownIndent) end++;
     for (const [offset, line] of protectRegion(start, end).entries()) masked[start + offset] = line;
     start = end;
   }
