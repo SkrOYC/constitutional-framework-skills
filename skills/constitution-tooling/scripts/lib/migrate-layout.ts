@@ -110,13 +110,10 @@ function fieldOf(lines: string[], i: number, col: number): string | undefined {
 
 const tokenAt = (line: string, from: number): string => /^[^\s,\]}"'`)]*/.exec(line.slice(from))![0].replace(/[.;:]+$/, "");
 
-// Match inline links and reference definitions separately from prose. A bare
-// prd/ inside a destination is relative to the document, even for known stems.
-const DESTINATION = /(\]\(\s*|^ {0,3}\[[^\]]+\]:\s*)(<[^>]+>|[^\s)]+)|(?:https?:)?\/\/[^\s)]+/gi;
-
 function migrateDestination(rel: string, target: string): string {
   const [path] = target.split(/[?#]/, 1);
-  if (!path || /^(?:[a-z][\w+.-]*:|\/)/i.test(path)) return target;
+  if (!path || /^(?:[a-z][\w+.-]*:|\/\/)/i.test(path)) return target;
+  if (path.startsWith("/")) return path.replace(/^\/\.constitution\/prd(?=\/|$)/, "/.constitution/product") + target.slice(path.length);
   const source = rel.replace(/^product\//, "prd/");
   const base = paths.dirname(paths.join(".constitution", source));
   if (!/^\.constitution\/prd(?:\/|$)/.test(paths.join(base, path))) return target;
@@ -126,12 +123,22 @@ function migrateDestination(rel: string, target: string): string {
   return fixed + target.slice(path.length);
 }
 
-type Counters = { machine: LayoutItem[]; operational: LayoutItem[] };
+function migrateInterviewDestination(rel: string, target: string): string {
+  if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(target)) return target;
+  const pathEnd = target.search(/[?#]/);
+  const path = pathEnd < 0 ? target : target.slice(0, pathEnd);
+  const source = rel.replace(/^product\//, "prd/");
+  const resolved = path.startsWith("/") ? path.slice(1) : paths.join(paths.dirname(paths.join(".constitution", source)), path);
+  if (!/^\.constitution\/reports\/[^/]*-interview-prd\.md$/.test(resolved)) return target;
+  return path.replace(/-interview-prd\.md$/, "-interview-product.md") + target.slice(path.length);
+}
+
+type Counters = { machine: LayoutItem[]; operational: LayoutItem[]; warnings?: string[] };
 
 /** Rewrites one file's text under `policy`. Returns the new text; every change is appended to `out`. */
 export function rewriteText(text: string, rel: string, policy: Policy, stems: string[], out: Counters): string {
   if (!policy.enums && !policy.machine && !policy.operational && !policy.filenames && !policy.upstream && !policy.schema) return text;
-  const lines = text.split("\n");
+  let lines = text.split("\n");
   const isMd = rel.endsWith(".md");
   // Markdown carries YAML only in its front matter; the body is prose.
   let fmEnd = -1;
@@ -147,6 +154,71 @@ export function rewriteText(text: string, rel: string, policy: Policy, stems: st
     if (field) item.field = field;
     out[kind].push(item);
   };
+  // Protect complete destinations and titles from the line-based passes. Tokens
+  // are per-line so multiline links retain their original reporting line numbers.
+  const protectedParts: string[] = [];
+  let marker = "\uE000";
+  while (text.includes(marker)) marker += "\uE000";
+  if (isMd && policy.operational) {
+    const bodyStart = fmEnd > 0 ? fmEnd + 1 : 0;
+    const body = lines.slice(bodyStart).join("\n");
+    const openings = /\]\([ \t\r\n]*|^ {0,3}\[[^\]\n]+\]:[ \t\r\n]*|(?:https?:)?\/\/[^\s<>]+/gim;
+    let cursor = 0;
+    let masked = "";
+    for (const match of body.matchAll(openings)) {
+      if (match.index < cursor) continue;
+      const opening = match[0];
+      let end = match.index + opening.length;
+      let replacement = opening;
+      if (!/^(?:https?:)?\/\//i.test(opening)) {
+        const start = end;
+        let destinationEnd = start;
+        if (body[start] === "<") {
+          const close = body.indexOf(">", start + 1);
+          if (close < 0 || /[\r\n<>]/.test(body.slice(start + 1, close))) continue;
+          destinationEnd = close + 1;
+        } else {
+          let depth = 0;
+          while (destinationEnd < body.length) {
+            const char = body[destinationEnd];
+            if (char === undefined) break;
+            if (char === "\\" && destinationEnd + 1 < body.length) { destinationEnd += 2; continue; }
+            if (/\s/.test(char) || (char === ")" && depth === 0)) break;
+            if (char === "(") depth++;
+            if (char === ")") depth--;
+            destinationEnd++;
+          }
+          if (depth !== 0) continue;
+        }
+        if (destinationEnd === start) continue;
+        const raw = body.slice(start, destinationEnd);
+        const wrapped = raw.startsWith("<");
+        const before = wrapped ? raw.slice(1, -1) : raw;
+        let after = migrateDestination(rel, before);
+        if (policy.filenames) after = migrateInterviewDestination(rel, after);
+        const tail = body.slice(destinationEnd);
+        const inline = opening.startsWith("](");
+        const suffix = inline
+          ? /^[ \t\r\n]*(?:(["'])(?:\\.|(?!\1)[^\\])*\1[ \t\r\n]*|\((?:\\.|[^)\\])*\)[ \t\r\n]*)?\)/.exec(tail)?.[0]
+          : /^[ \t]*(?:\r?\n[ \t]*)?(?:(["'])(?:\\.|(?!\1)[^\\])*\1|\((?:\\.|[^)\\])*\))/.exec(tail)?.[0] ?? "";
+        if (inline && suffix === undefined) continue;
+        end = destinationEnd + (suffix?.length ?? 0);
+        replacement = opening + (wrapped ? `<${after}>` : after) + (suffix ?? "");
+        if (after !== before) {
+          const line = bodyStart + body.slice(0, start).split("\n").length - 1;
+          note("operational", line, 0, before, after);
+        }
+      }
+      masked += body.slice(cursor, match.index);
+      masked += replacement.split("\n").map((part) => {
+        const index = protectedParts.push(part) - 1;
+        return `${marker}${index}\uE001`;
+      }).join("\n");
+      cursor = end;
+    }
+    masked += body.slice(cursor);
+    lines = lines.slice(0, bodyStart).concat(masked.split("\n"));
+  }
   // The value of a skipped key: every line below it that is blank, indented deeper than the key, or (for an empty inline value) a sequence item at the key column.
   let skipped: { keyColumn: number; sequenceAtKeyColumn: boolean } | null = null;
   let upstreamIndent = -1;
@@ -204,8 +276,21 @@ export function rewriteText(text: string, rel: string, policy: Policy, stems: st
         return pre + fixed;
       });
     }
+    // YAML scalar text can also contain Markdown links. Preserve the existing
+    // single-line handling without treating unrelated relative targets as prose.
+    if (yamlLine && policy.operational) {
+      line = line.replace(/(\]\([ \t]*|^ {0,3}\[[^\]]+\]:[ \t]*)(<[^>]+>|[^\s)]+)([ \t]*(?:["'][^"']*["'][ \t]*)?\)?)/g, (_match, prefix: string, raw: string, suffix: string, off: number) => {
+        const wrapped = raw.startsWith("<");
+        const before = wrapped ? raw.slice(1, -1) : raw;
+        let after = migrateDestination(rel, before);
+        if (policy.filenames) after = migrateInterviewDestination(rel, after);
+        if (before !== after) note("operational", i, off, before, after);
+        const index = protectedParts.push(prefix + (wrapped ? `<${after}>` : after) + suffix) - 1;
+        return `${marker}${index}\uE001`;
+      });
+    }
     if (policy.filenames) {
-      line = line.replace(/(?:[a-z][\w+.-]*:)?\/\/[^\s)]+|-interview-prd\.md/gi, (m: string, off: number) => {
+      line = line.replace(/(?:[a-z][\w+.-]*:)?\/\/[^\s]+|-interview-prd\.md/gi, (m: string, off: number) => {
         if (m !== "-interview-prd.md") return m;
         const before = (/[^\s,\]}"'`([]*$/.exec(line.slice(0, off))![0]) + "-interview-prd.md";
         const after = before.replace("-interview-prd.md", "-interview-product.md");
@@ -228,19 +313,17 @@ export function rewriteText(text: string, rel: string, policy: Policy, stems: st
       };
       let start = 0;
       let updated = "";
-      for (const match of line.matchAll(DESTINATION)) {
-        const [raw, prefix, destination] = match;
-        updated += prose(line.slice(start, match.index));
-        start = match.index + raw.length;
-        if (!destination) { updated += raw; continue; }
-        const wrapped = destination.startsWith("<");
-        const before = wrapped ? destination.slice(1, -1) : destination;
-        const after = migrateDestination(rel, before);
-        if (after !== before) note("operational", i, match.index, before, after);
-        updated += prefix + (wrapped ? "<" + after + ">" : after);
+      for (const match of line.matchAll(/(?:[a-z][\w+.-]*:)?\/\/[^\s<>]+/gi)) {
+        updated += prose(line.slice(start, match.index)) + match[0];
+        start = match.index + match[0].length;
       }
       line = updated + prose(line.slice(start));
     }
+    const reviewText = line.replace(/(?:[a-z][\w+.-]*:)?\/\/[^\s<>]+/gi, "");
+    if (policy.operational && /(?:\.constitution\/prd(?:\/|\b)|(?:^|[\s(/])(?:\.\.\/)*prd\/|-interview-prd\.md)/i.test(reviewText)) {
+      out.warnings?.push(`Review possible live legacy reference at .constitution/${rel}:${i + 1}`);
+    }
+    line = line.replace(new RegExp(`${marker}(\\d+)\uE001`, "g"), (match, index: string) => protectedParts[Number(index)] ?? match);
     lines[i] = line;
   }
   return lines.join("\n");
@@ -298,7 +381,7 @@ export function migrateLayout(root: string, opts: { dryRun?: boolean } = {}): La
   if (layout === "none") throw new LayoutMigrationError(".constitution/prd/ does not exist; there is no legacy Stage 1 layout to migrate");
 
   const result: LayoutMigration = { dry_run: opts.dryRun === true, root: absRoot, rewritten_machine_references: [], renamed_files: [], rewritten_operational_text: [], preserved_historical_references: [], external_references: [], warnings: [] };
-  const counters: Counters = { machine: result.rewritten_machine_references, operational: result.rewritten_operational_text };
+  const counters: Counters = { machine: result.rewritten_machine_references, operational: result.rewritten_operational_text, warnings: result.warnings };
 
   const legacyFiles = walk(cdir).map(posix);
   const stems = [...DEFAULT_STEMS, ...readdirSync(join(cdir, "prd")).map((n) => n.replace(/\.[^.]+$/, ""))];

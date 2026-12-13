@@ -426,6 +426,12 @@ describe("rewriteText classes", () => {
     expect(text).toBe("---\nruling: reports/2026-01-01-interview-product.md\nstage: product\n---\nBody mentions stage: prd and the interview-prd name.\n");
   });
 
+  test("Markdown links in YAML scalars retain relative targets and rename interview reports", () => {
+    const src = 'description: "[vision](../prd/vision.md) [local](prd/vision.md) [report](../reports/2025-interview-prd.md?copy=2025-interview-prd.md)"\n';
+    const expected = src.replace("../prd/vision.md", "../product/vision.md").replace("../reports/2025-interview-prd.md?", "../reports/2025-interview-product.md?");
+    expect(rw(src, "architecture/boundaries.yaml").text).toBe(expected);
+  });
+
   test("evidence, spikes, research, interview reports, and changelog prose are never touched", () => {
     const src = "stage: prd\nrecord: prd/capabilities.yaml\nsee .constitution/prd/vision.md and 2026-01-01-interview-prd.md\n";
     for (const rel of ["evidence/X/manifest.yaml", "spikes/SPK-1.md", "research/r.md", "reports/2026-01-01-interview-prd.md", "reports/2026-01-01-interview-techspec.md", "reports/2026-02-01-audit-x.md"]) {
@@ -468,4 +474,28 @@ test("live Markdown destinations resolve from their document and retain anchors 
   expect(read(root, model)).toBe('[model](../../product/domain-model.md "Model")\n[ref]: <../../product/vision.md?view=full#start>\n');
   expect(read(root, history)).toBe(links);
   expect(existsSync(join(root, ".constitution/product/domain-model.md"))).toBe(true);
+});
+
+test("multiline links protect destinations, queries, titles, and external URLs", () => {
+  const root = copyOf("legacy-prd");
+  const file = ".constitution/architecture/strategy.md";
+  const src = [
+    '[vision](\n../prd/vision.md?file=2025-interview-prd.md#prd/vision.md "See prd/vision.md")',
+    '[ref]:\n  <../prd/vision.md?file=2025-interview-prd.md> "See prd/vision.md"',
+    '[root](/.constitution/prd/vision.md)',
+    '[interview](../reports/2025-interview-prd.md?file=2025-interview-prd.md)',
+    '[external](https://example.org/.constitution/prd/test(name)/.constitution/prd/vision.md)',
+    '[local](prd/vision.md)',
+    '[unresolved](../prd/unknown.md',
+  ].join("\n");
+  const expected = src.replaceAll("../prd/vision.md?", "../product/vision.md?")
+    .replace("/.constitution/prd/vision.md)", "/.constitution/product/vision.md)")
+    .replace("../reports/2025-interview-prd.md?", "../reports/2025-interview-product.md?");
+  writeFileSync(join(root, file), src);
+  const preview = migrateLayout(root, { dryRun: true });
+  expect(read(root, file)).toBe(src);
+  const applied = migrateLayout(root);
+  expect(read(root, file)).toBe(expected);
+  expect(applied.rewritten_operational_text).toEqual(preview.rewritten_operational_text);
+  expect(applied.warnings.filter((warning) => warning.includes(`${file}:`))).toEqual([`Review possible live legacy reference at ${file}:9`]);
 });
