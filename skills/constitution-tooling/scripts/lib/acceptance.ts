@@ -75,9 +75,14 @@ function conflicts(text: string, recipe: Recipe): string[] {
     if (tokens.some((token) => /['"]/.test(token) && !/^(?:--[\w-]+=)?(['"])[^'"]+\1$/.test(token))) continue;
     const args = tokens.slice(driver.length);
     const bunFile = driver.length === 2 && /\.(?:[cm]?[jt]sx?)$/.test(driver[1] ?? "");
-    const forwardsSeparator = (driver[0] === "bun" && (bunFile || (driver[1] === "run" && driver.length === 3)))
-      || (driver[0] === "npm" && (driver[1] === "run" || driver[1] === "run-script") && driver.length === 3);
-    if (forwardsSeparator && args[0] === "--") args.shift();
+    const npmRun = driver[0] === "npm" && (driver[1] === "run" || driver[1] === "run-script") && driver.length === 3;
+    if (npmRun) {
+      const separator = args.indexOf("--");
+      if (separator < 0) continue;
+      args.splice(0, separator + 1);
+    } else if (driver[0] === "bun" && (bunFile || (driver[1] === "run" && driver.length === 3)) && args[0] === "--") {
+      args.shift();
+    }
     const end = args.indexOf("--");
     const options = end < 0 ? args : args.slice(0, end);
     const name = literalOption(options, ["--recipe"]);
