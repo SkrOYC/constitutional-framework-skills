@@ -201,6 +201,13 @@ test("only unambiguous literal probe commands warn about conflicting names and f
   writeFileSync(guidelines, declared.replace("bun run probe --recipe cli-check", "bun run --silent probe --recipe cli-check"));
   expect(warnings("bun run seed --recipe wrong-name --evidence-path artifacts/other.json")).toEqual([]);
   writeFileSync(guidelines, declared);
+  for (const driver of ["bun ./probe.ts", "npm run probe", "npm run-script probe"]) {
+    writeFileSync(guidelines, declared.replace("bun run probe", driver));
+    expect(warnings(`${driver} -- --recipe wrong-name --evidence-path artifacts/other.json`)).toHaveLength(2);
+    expect(warnings(`${driver} -- -- --recipe wrong-name`)).toEqual([]);
+    expect(warnings(`${driver} --recipe cli-check -- --recipe wrong-name`)).toEqual([]);
+  }
+  writeFileSync(guidelines, declared);
   writeFileSync(guidelines, declared.replace("bun run probe --recipe cli-check", "./probe --recipe cli-check"));
   expect(warnings("./probe -- --evidence-path artifacts/other.json")).toEqual([]);
   expect(warnings("./probe --evidence-path artifacts/other.json -- --recipe wrong-name")).toHaveLength(1);

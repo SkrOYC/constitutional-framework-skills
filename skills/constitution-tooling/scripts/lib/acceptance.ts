@@ -43,7 +43,7 @@ function missing(m: Model, paths?: string[]): string[] {
 const LITERAL_PATH = /^[\w./@-]+$/;
 const RECIPE_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const RUNNERS = new Set(["bun", "bunx", "npm", "pnpm", "yarn", "npx", "node", "deno", "python", "python3", "sh", "bash"]);
-const RUNNER_ACTIONS = new Set(["run", "exec", "x"]);
+const RUNNER_ACTIONS = new Set(["run", "run-script", "exec", "x"]);
 
 function literalOption(tokens: string[], options: string[]): string | undefined {
   const values: string[] = [];
@@ -74,7 +74,10 @@ function conflicts(text: string, recipe: Recipe): string[] {
     if (!driver.every((token, index) => tokens[index] === token)) continue;
     if (tokens.some((token) => /['"]/.test(token) && !/^(?:--[\w-]+=)?(['"])[^'"]+\1$/.test(token))) continue;
     const args = tokens.slice(driver.length);
-    if (driver[0] === "bun" && driver[1] === "run" && args[0] === "--") args.shift();
+    const bunFile = driver.length === 2 && /\.(?:[cm]?[jt]sx?)$/.test(driver[1] ?? "");
+    const forwardsSeparator = (driver[0] === "bun" && (bunFile || (driver[1] === "run" && driver.length === 3)))
+      || (driver[0] === "npm" && (driver[1] === "run" || driver[1] === "run-script") && driver.length === 3);
+    if (forwardsSeparator && args[0] === "--") args.shift();
     const end = args.indexOf("--");
     const options = end < 0 ? args : args.slice(0, end);
     const name = literalOption(options, ["--recipe"]);
