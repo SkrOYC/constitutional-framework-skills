@@ -1,6 +1,6 @@
 // survey.ts is read-only; these tests cover its Stage 1 layout section against the constitution-tooling fixtures.
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -60,4 +60,60 @@ describe("survey layout section", () => {
     const s = survey(root);
     expect(s.layout.fast_lane_after_watermark.settles_referencing_prd.length).toBe(1);
   });
+});
+
+function heldRepo(): string {
+  const root = repo("legacy-prd");
+  const file = join(root, ".constitution/tasks/epics/EPIC-C-checking.yaml");
+  writeFileSync(file, readFileSync(file, "utf8").replace("status: planned", "status: blocked"));
+  git(root, "commit", "-qam", "Wait for a prerequisite");
+  writeFileSync(join(root, ".git/gh"), '#!/bin/sh\nprintf "%s\\n" "$TEST_PRS"\n', { mode: 0o755 });
+  return root;
+}
+
+function verdict(root: string, prs = "[]"): string {
+  const result = Bun.spawnSync(["bun", SURVEY, "--root", root], {
+    env: { ...process.env, PATH: `${root}/.git:${process.env.PATH}`, TEST_PRS: prs },
+  });
+  expect(result.exitCode).toBe(0);
+  return result.stdout.toString();
+}
+
+test("a hold survives migration without blocking an idle roadmap", () => {
+  const root = heldRepo();
+  const { gates } = survey(root);
+  expect(gates.blocked_tickets).toEqual(["FIX-C001"]);
+  expect(gates.tickets_in_progress).toEqual([]);
+  expect(verdict(root)).toContain("clear to plan");
+  const cli = resolve(import.meta.dir, "../../constitution-tooling/scripts/cli.ts");
+  expect(Bun.spawnSync(["bun", cli, "migrate-layout", "--root", root]).exitCode).toBe(0);
+  git(root, "add", "-A");
+  git(root, "commit", "-qm", "Move layout");
+  expect(survey(root).gates.blocked_tickets).toEqual(["FIX-C001"]);
+  expect(verdict(root)).toContain("clear to plan");
+});
+
+test("a hold does not mask an open PR or an in-progress sibling", () => {
+  const root = heldRepo();
+  expect(verdict(root, '[{"number":1,"headRefName":"feature","title":"Work"}]')).toContain("BLOCKED");
+  const file = join(root, ".constitution/tasks/epics/EPIC-C-checking.yaml");
+  writeFileSync(file, readFileSync(file, "utf8").replace("status: planned", "status: in_progress"));
+  git(root, "commit", "-qam", "Start sibling");
+  expect(survey(root).gates.tickets_in_progress).toEqual(["FIX-C002 (in_progress)"]);
+  expect(verdict(root)).toContain("BLOCKED");
+});
+
+test("extra worktrees block while dirty or unmerged", () => {
+  const root = heldRepo();
+  const tree = root + " extra";
+  dirs.push(tree);
+  expect(git(root, "worktree", "add", "-b", "lane", tree).exitCode).toBe(0);
+  expect(verdict(root)).toContain("clear to plan");
+  writeFileSync(join(tree, "change.md"), "New work\n");
+  expect(verdict(root)).toContain("BLOCKED");
+  git(tree, "add", "change.md");
+  git(tree, "commit", "-qm", "Unmerged work");
+  expect(verdict(root)).toContain("BLOCKED");
+  git(root, "merge", "--ff-only", "lane");
+  expect(verdict(root)).toContain("clear to plan");
 });

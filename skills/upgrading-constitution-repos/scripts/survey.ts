@@ -81,13 +81,29 @@ const stage1Layout: "product" | "legacy" | "ambiguous" | "none" = hasProduct && 
 const layoutCurrent = stage1Layout === "product" || stage1Layout === "none";
 const branch = run(["git", "branch", "--show-current"]).out.trim();
 const dirty = run(["git", "status", "--porcelain"]).out.trim().split("\n").filter(Boolean);
-const worktreeList = run(["git", "worktree", "list"]).out.trim().split("\n").filter(Boolean).slice(1);
+const currentTree = run(["git", "rev-parse", "--show-toplevel"]).out.trimEnd();
+const worktreeList: string[] = [];
+const busyWorktrees: string[] = [];
+for (const record of run(["git", "worktree", "list", "--porcelain", "-z"]).out.split("\0\0")) {
+  const [first = "", ...fields] = record.split("\0");
+  const path = first.slice("worktree ".length);
+  if (!path || path === currentTree || fields.includes("bare")) continue;
+  worktreeList.push(path);
+  const head = fields.find((field) => field.startsWith("HEAD "))?.slice(5);
+  if (!head || run(["git", "merge-base", "--is-ancestor", head, "HEAD"]).code !== 0) {
+    busyWorktrees.push(`${path} (unmerged or unknown HEAD)`);
+    continue;
+  }
+  const status = run(["git", "-C", path, "status", "--porcelain"]);
+  if (status.code !== 0 || status.out) busyWorktrees.push(`${path} (dirty or unreadable)`);
+}
 const prs = run(["gh", "pr", "list", "--state", "open", "--json", "number,headRefName,title"]);
 const openPrs: { number: number; headRefName: string; title: string }[] = prs.code === 0 ? JSON.parse(prs.out || "[]") : [];
 
 const epicsDir = join(C, "tasks", "epics");
 const activeEpics = existsSync(epicsDir) ? readdirSync(epicsDir).filter((f) => f.endsWith(".yaml")) : [];
 const inProgress: string[] = [];
+const holds: string[] = [];
 const epicData: Record<string, any> = {};
 for (const f of activeEpics) {
   let e: any;
@@ -97,7 +113,10 @@ for (const f of activeEpics) {
     continue;
   }
   epicData[f] = e;
-  for (const t of e.tickets ?? []) if (t.status && !["planned", "done", "deferred"].includes(t.status)) inProgress.push(`${t.id} (${t.status})`);
+  for (const t of e.tickets ?? []) {
+    if (t.status === "blocked") holds.push(t.id);
+    else if (t.status && !["planned", "done", "deferred"].includes(t.status)) inProgress.push(`${t.id} (${t.status})`);
+  }
 }
 const plansDirs = [".claude", ".codex", ".grok", ".agents", ".devin"].map((h) => join(root, h, "plans"));
 const plans = plansDirs.flatMap((dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".md")) : []));
@@ -235,6 +254,7 @@ const report = {
     fast_lane_after_watermark: { watermark, watermark_valid: watermarkValid, settles_referencing_prd: pendingFastLane },
     active_epics: activeEpics,
     tickets_in_progress: inProgress,
+    blocked_tickets: holds,
     open_prs: openPrs.length,
     extra_worktrees: worktreeList.length,
   },
@@ -244,9 +264,11 @@ const report = {
     current_branch: branch,
     dirty_paths: dirty.length,
     extra_worktrees: worktreeList,
+    busy_worktrees: busyWorktrees,
     open_prs: openPrs,
     gh_available: prs.code === 0,
     tickets_in_progress: inProgress,
+    blocked_tickets: holds,
     plan_files: plans,
   },
   validate: { errors: findings.filter((f) => f.severity === "error").length, counts },
@@ -265,14 +287,15 @@ if (asJson) {
 }
 
 const g = report.gates;
-// Hard gates block the upgrade; extra worktrees only need a look, since a merged or abandoned one is harmless.
-const blocked = !toolingOk || pendingFastLane.length > 0 || stage1Layout === "ambiguous" || !g.on_default_branch || g.dirty_paths > 0 || g.open_prs.length > 0 || g.tickets_in_progress.length > 0 || report.validate.errors > 0;
+const blocked = !toolingOk || pendingFastLane.length > 0 || stage1Layout === "ambiguous" || !g.on_default_branch || g.dirty_paths > 0 || g.busy_worktrees.length > 0 || g.open_prs.length > 0 || g.tickets_in_progress.length > 0 || report.validate.errors > 0;
 const lines: string[] = [];
 lines.push(`# Constitution upgrade survey: ${root}`, "");
 lines.push("## Gates", "");
 lines.push(`- Tooling has derive and check-plan: ${toolingOk ? "yes" : "NO"}`);
 lines.push(`- On default branch \`${defaultBranch}\`: ${g.on_default_branch ? "yes" : `NO (on \`${g.current_branch}\`)`}`);
 lines.push(`- Uncommitted paths: ${g.dirty_paths}`);
+for (const tree of g.busy_worktrees) lines.push(`- Worktree blocking the upgrade: ${tree}`);
+lines.push(`- Blocked tickets on hold: ${holds.length}${holds.length ? ` (${holds.join(", ")})` : ""}`);
 lines.push(`- Extra git worktrees (inspect; one with unmerged work means an epic is in flight): ${g.extra_worktrees.length}${g.extra_worktrees.length ? `\n${g.extra_worktrees.map((w) => `  - ${w.replace(/\s+/g, " ")}`).join("\n")}` : ""}`);
 lines.push(`- Open pull requests: ${g.gh_available ? g.open_prs.length : "unknown (gh failed)"}${g.open_prs.length ? ` (${g.open_prs.map((p) => `#${p.number} ${p.headRefName}`).join(", ")})` : ""}`);
 lines.push(`- Tickets in progress: ${g.tickets_in_progress.length}${g.tickets_in_progress.length ? ` (${g.tickets_in_progress.slice(0, 10).join(", ")})` : ""}`);
