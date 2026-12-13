@@ -73,10 +73,14 @@ function conflicts(text: string, recipe: Recipe): string[] {
     const tokens = command.split(/\s+/);
     if (!driver.every((token, index) => tokens[index] === token)) continue;
     if (tokens.some((token) => /['"]/.test(token) && !/^(?:--[\w-]+=)?(['"])[^'"]+\1$/.test(token))) continue;
-    const name = literalOption(tokens, ["--recipe"]);
-    if (tokens.some((token) => token === "--recipe" || token.startsWith("--recipe=")) && (!name || !RECIPE_NAME.test(name))) continue;
+    const args = tokens.slice(driver.length);
+    if (driver[0] === "bun" && driver[1] === "run" && args[0] === "--") args.shift();
+    const end = args.indexOf("--");
+    const options = end < 0 ? args : args.slice(0, end);
+    const name = literalOption(options, ["--recipe"]);
+    if (options.some((token) => token === "--recipe" || token.startsWith("--recipe=")) && (!name || !RECIPE_NAME.test(name))) continue;
     if (name && RECIPE_NAME.test(name) && name !== recipe.name) warnings.add(`uses --recipe ${name} but acceptance.recipe is ${recipe.name}`);
-    const path = literalOption(tokens, ["--evidence", "--evidence-path"]);
+    const path = literalOption(options, ["--evidence", "--evidence-path"]);
     const ref = recipe.evidence?.ref;
     if (path && recipe.evidence?.kind === "file" && typeof ref === "string" && LITERAL_PATH.test(path) && LITERAL_PATH.test(ref) && posix.normalize(path) !== posix.normalize(ref)) {
       warnings.add(`writes evidence to ${path} but recipe ${recipe.name} declares ${ref}`);
@@ -154,7 +158,13 @@ export function checkAcceptance(m: Model, { closingEpicIds }: { closingEpicIds?:
       if (ticket.status === "done") findings.push({ id: "TSK-021", severity: "error", file, pointer: pointer + "/prerequisite_paths", message: `${ticket.id} is done but needs missing prerequisite ${path}` });
       else if (!canSupply(provider, path)) findings.push({ id: "TSK-021", severity: "error", file, pointer: pointer + "/prerequisite_paths", message: `${ticket.id} needs ${path}, which is absent and outside its scope and dependencies` });
     }
-    if (!unfinished(ticket) || !recipe) continue;
+    if (!recipe) continue;
+    if (ticket.status === "done" && !recipe.exists) {
+      for (const path of missing(m, recipe.implementation_paths)) {
+        findings.push({ id: "TSK-021", severity: "error", file, pointer: pointer + "/recipe", message: `${ticket.id} is done but needs missing implementation ${path} for ${recipe.name}` });
+      }
+    }
+    if (!unfinished(ticket)) continue;
     if (!recipe.exists && recipe.owner !== ticket.id) {
       for (const path of missing(m, recipe.implementation_paths)) {
         if (!canSupply(provider, path)) findings.push({ id: "TSK-021", severity: "error", file, pointer: pointer + "/recipe", message: `${ticket.id} needs ${path} for ${recipe.name}. Check the dependency on ${recipe.owner}.` });
