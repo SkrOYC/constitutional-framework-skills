@@ -40,9 +40,10 @@ function missing(m: Model, paths?: string[]): string[] {
 
 // Only compare simple, single-command examples. Ignore prose, shell expressions,
 // repeated options, placeholders and non-file evidence such as log patterns.
-const COMMAND = /^(?:bun|bunx|npm|pnpm|yarn|npx|node|deno|python3?|sh|bash|\.\/[\w./-]+)\s/;
 const LITERAL_PATH = /^[\w./@-]+$/;
 const RECIPE_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const RUNNERS = new Set(["bun", "bunx", "npm", "pnpm", "yarn", "npx", "node", "deno", "python", "python3", "sh", "bash"]);
+const RUNNER_ACTIONS = new Set(["run", "exec", "x"]);
 
 function literalOption(tokens: string[], options: string[]): string | undefined {
   const values: string[] = [];
@@ -60,16 +61,21 @@ function literalOption(tokens: string[], options: string[]): string | undefined 
 function conflicts(text: string, recipe: Recipe): string[] {
   if (recipe.drive_kind !== "command") return [];
   const warnings = new Set<string>();
-  const driver = typeof recipe.drive === "string" ? recipe.drive.trim().split(/\s+/)[0] : undefined;
+  if (typeof recipe.drive !== "string" || /[;&|`<>$\\{}#'"]/.test(recipe.drive)) return [];
+  const driveTokens = recipe.drive.trim().split(/\s+/);
+  const optionIndex = driveTokens.findIndex((token) => token.startsWith("-"));
+  const driver = optionIndex < 0 ? driveTokens : driveTokens.slice(0, optionIndex);
+  if (!driver[0]) return [];
+  if (RUNNERS.has(driver[0]) && (driver.length < 2 || (RUNNER_ACTIONS.has(driver[1] ?? "") && driver.length < 3))) return [];
   for (const line of text.split(/\r?\n/)) {
     const command = line.trim().replace(/^`([^`]+)`$/, "$1").replace(/^\$\s+/, "");
-    if (!COMMAND.test(command) && !(driver && command.startsWith(driver + " "))) continue;
     if (/[;&|`<>$\\{}#]/.test(command)) continue;
     const tokens = command.split(/\s+/);
+    if (!driver.every((token, index) => tokens[index] === token)) continue;
     if (tokens.some((token) => /['"]/.test(token) && !/^(?:--[\w-]+=)?(['"])[^'"]+\1$/.test(token))) continue;
     const name = literalOption(tokens, ["--recipe"]);
-    if (!name || !RECIPE_NAME.test(name)) continue;
-    if (name !== recipe.name) warnings.add(`uses --recipe ${name} but acceptance.recipe is ${recipe.name}`);
+    if (tokens.some((token) => token === "--recipe" || token.startsWith("--recipe=")) && (!name || !RECIPE_NAME.test(name))) continue;
+    if (name && RECIPE_NAME.test(name) && name !== recipe.name) warnings.add(`uses --recipe ${name} but acceptance.recipe is ${recipe.name}`);
     const path = literalOption(tokens, ["--evidence", "--evidence-path"]);
     const ref = recipe.evidence?.ref;
     if (path && recipe.evidence?.kind === "file" && typeof ref === "string" && LITERAL_PATH.test(path) && LITERAL_PATH.test(ref) && posix.normalize(path) !== posix.normalize(ref)) {
@@ -79,7 +85,7 @@ function conflicts(text: string, recipe: Recipe): string[] {
   return [...warnings];
 }
 
-export function checkAcceptance(m: Model): Finding[] {
+export function checkAcceptance(m: Model, { closingEpicIds }: { closingEpicIds?: ReadonlySet<string> }): Finding[] {
   const findings: Finding[] = [];
   const providers = new Map<string, Provider>();
   const epicDeps = new Map<string, string[]>();
@@ -110,7 +116,9 @@ export function checkAcceptance(m: Model): Finding[] {
     for (const { ticket, epic } of providers.values()) {
       if (epic === owner.epic ? !tickets.has(ticket.id) : !epics.has(epic)) continue;
       if (!unfinished(ticket)) continue;
-      if (matchesAny(normalized, ticket.scope?.in ?? []) && !matchesAny(normalized, ticket.scope?.out ?? [])) return true;
+      const included = Array.isArray(ticket.scope?.in) ? ticket.scope.in.filter((value) => typeof value === "string") : [];
+      const excluded = Array.isArray(ticket.scope?.out) ? ticket.scope.out.filter((value) => typeof value === "string") : [];
+      if (matchesAny(normalized, included) && !matchesAny(normalized, excluded)) return true;
     }
     return false;
   }
@@ -129,16 +137,24 @@ export function checkAcceptance(m: Model): Finding[] {
       }
     }
   }
-  for (const provider of providers.values()) {
+  const closingTickets: Provider[] = [];
+  for (const epic of m.epics) {
+    if (epic.active || !closingEpicIds?.has(epic.data?.id)) continue;
+    for (const [index, ticket] of (epic.data?.tickets ?? []).entries()) {
+      closingTickets.push({ ticket, epic: epic.data.id, file: epic.path, index });
+    }
+  }
+  for (const provider of [...providers.values(), ...closingTickets]) {
     const { ticket, file, index } = provider;
-    if (!unfinished(ticket) || !ticket.acceptance) continue;
+    if (ticket.status === "deferred" || !ticket.acceptance) continue;
     const pointer = `/tickets/${index}/acceptance`;
     const acceptance = ticket.acceptance;
     const recipe = acceptance.recipe ? recipes.get(acceptance.recipe) : undefined;
     for (const path of missing(m, acceptance.prerequisite_paths)) {
-      if (!canSupply(provider, path)) findings.push({ id: "TSK-021", severity: "error", file, pointer: pointer + "/prerequisite_paths", message: `${ticket.id} needs ${path}, which is absent and outside its scope and dependencies` });
+      if (ticket.status === "done") findings.push({ id: "TSK-021", severity: "error", file, pointer: pointer + "/prerequisite_paths", message: `${ticket.id} is done but needs missing prerequisite ${path}` });
+      else if (!canSupply(provider, path)) findings.push({ id: "TSK-021", severity: "error", file, pointer: pointer + "/prerequisite_paths", message: `${ticket.id} needs ${path}, which is absent and outside its scope and dependencies` });
     }
-    if (!recipe) continue;
+    if (!unfinished(ticket) || !recipe) continue;
     if (!recipe.exists && recipe.owner !== ticket.id) {
       for (const path of missing(m, recipe.implementation_paths)) {
         if (!canSupply(provider, path)) findings.push({ id: "TSK-021", severity: "error", file, pointer: pointer + "/recipe", message: `${ticket.id} needs ${path} for ${recipe.name}. Check the dependency on ${recipe.owner}.` });
