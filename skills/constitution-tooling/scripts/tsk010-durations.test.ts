@@ -39,7 +39,7 @@ function errors(line: string | null, o: Options = {}): string[] {
     const upstream = o.upstream === undefined ? "Private drafts are deleted 30 days after creation." : o.upstream;
     if (upstream !== null) {
       const cp = join(dir, ".constitution/product/constraints.yaml");
-      writeFileSync(cp, replaceOnce(readFileSync(cp, "utf8"), "deferred:", `  - id: NFC-02\n    class: privacy\n    statement: ${JSON.stringify(upstream)}\n    scale: ${o.thresholds?.scale ?? "Days until deletion"}\n    meter: Inspect stored drafts\n    goal: ${o.thresholds?.goal ?? 30}\n    fail: ${o.thresholds?.fail ?? 45}\n    certainty: assumed\n    assumption: ${o.assumption ?? "Retention is a product rule."}\ndeferred:`));
+      writeFileSync(cp, replaceOnce(readFileSync(cp, "utf8"), "deferred:", `  - id: NFC-02\n    class: privacy\n    statement: ${JSON.stringify(upstream)}\n    scale: ${JSON.stringify(o.thresholds?.scale ?? "Days until deletion")}\n    meter: Inspect stored drafts\n    goal: ${typeof o.thresholds?.goal === "string" ? JSON.stringify(o.thresholds.goal) : o.thresholds?.goal ?? 30}\n    fail: ${o.thresholds?.fail ?? 45}\n    certainty: assumed\n    assumption: ${o.assumption ?? "Retention is a product rule."}\ndeferred:`));
     }
     const ep = join(dir, EPIC);
     let y = readFileSync(ep, "utf8");
@@ -313,10 +313,41 @@ describe("TSK-010 declared product durations", () => {
     });
   }
   for (const text of ["the payment due date is 30 days after issue", "the invoice due date is 30 days after issue"]) {
-    test(`"due date" stays reported even inside a declared product literal: ${text}`, () => {
-      expect(errors(`Then the Page shows "${text}"`, { decl: decl([text, "NFC-02"]), upstream: `The product rule is: ${text}.` })).toContain("TSK-010");
+    test(`a declared product deadline literal passes when its source statement contains "due date": ${text}`, () => {
+      expect(errors(`Then the Page shows "${text}"`, { decl: decl([text, "NFC-02"]), upstream: `The product rule is: ${text}.` })).toEqual([]);
+    });
+    test(`a declared product deadline literal is rejected when its source statement lacks "due date": ${text}`, () => {
+      expect(errors(`Then the Page shows "${text}"`, { decl: decl([text, "NFC-02"]), upstream: "Invoices are payable 30 days after issue." })).toContain("TSK-010");
     });
   }
+
+  test("a no-number phrase outside the declared literal, or in an undeclared quote, stays reported", () => {
+    expect(errors(`Then "${RET}" and the due date is shown`, { decl: RET_DECL, upstream: "Private drafts are deleted 30 days after creation; the due date is shown." })).toContain("TSK-010");
+    expect(errors('Then "Payment due date"', { upstream: "The payment due date is shown." })).toContain("TSK-010");
+  });
+
+  // Fourth review B1: thresholds must not invent durations.
+  test("a scale that only mentions a window does not back a literal through its goal", () => {
+    expect(errors('Then "Rollout complete in 99 days"', { decl: decl(["Rollout complete in 99 days", "NFC-02"]), upstream: "Availability.", thresholds: { scale: "Percent uptime per 30 days", goal: 99, fail: 95 } })).toContain("TSK-010");
+  });
+
+  test("a scale listing several units or containing digits does not back a literal through its goal", () => {
+    expect(errors('Then "Ship the feature within 30 months"', { decl: decl(["Ship the feature within 30 months", "NFC-02"]), upstream: "Latency budget.", thresholds: { scale: "Milliseconds per request over 30 days, weeks or months", goal: 30, fail: 60 } })).toContain("TSK-010");
+    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are purged.", thresholds: { scale: "Days until deletion for 1 draft", goal: 30, fail: 45 } })).toContain("TSK-010");
+  });
+
+  test("the fail threshold does not back a literal", () => {
+    expect(errors('Then "Delete private drafts after 45 days"', { decl: decl(["Delete private drafts after 45 days", "NFC-02"]), upstream: "Private drafts are purged." })).toContain("TSK-010");
+  });
+
+  test("a string goal that states a duration backs a literal", () => {
+    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are purged.", thresholds: { scale: "Retention", goal: "30 days", fail: 45 } })).toEqual([]);
+    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are purged.", thresholds: { scale: "Retention", goal: "60 days", fail: 45 } })).toContain("TSK-010");
+  });
+
+  test("a duration at the start of a line inside a stop condition is reported", () => {
+    expect(errors(null, { edit: (e) => replaceOnce(e, "    flows: [render-note]", "    stop_conditions:\n      - |\n        stop when\n        3 days pass\n    flows: [render-note]") })).toContain("TSK-010");
+  });
 
   test("a constraint backs a literal through its threshold shape: scale names the unit, goal gives the number", () => {
     expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are purged." })).toEqual([]);

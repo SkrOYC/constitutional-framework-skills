@@ -42,8 +42,12 @@ export class SchemaSet {
   private check(schema: Schema, file: string, value: unknown, pointer: string, errors: SchemaError[], depth: number): void {
     if (depth > 64) throw new Error("schema recursion too deep");
     if (Array.isArray(schema.anyOf)) {
-      const ok = schema.anyOf.some((sub: Schema) => { const e: SchemaError[] = []; this.check(sub, file, value, pointer, e, depth + 1); return e.length === 0; });
-      if (!ok) errors.push({ pointer, message: `does not match any of ${schema.anyOf.length} allowed forms` });
+      const reasons: string[] = [];
+      const ok = schema.anyOf.some((sub: Schema) => { const e: SchemaError[] = []; this.check(sub, file, value, pointer, e, depth + 1); if (e.length) reasons.push(e.map((x) => x.message).join("; ")); return e.length === 0; });
+      if (!ok) errors.push({ pointer, message: `does not match any of ${schema.anyOf.length} allowed forms (${reasons.join(" | ")})` });
+      // Sibling keywords beside anyOf apply too, as beside $ref.
+      const { anyOf, ...rest } = schema;
+      if (Object.keys(rest).some((k) => k !== "description")) this.check(rest, file, value, pointer, errors, depth + 1);
       return;
     }
     if (schema.$ref) {

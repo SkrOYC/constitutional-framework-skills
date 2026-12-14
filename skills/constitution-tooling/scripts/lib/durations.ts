@@ -65,22 +65,36 @@ const str = (x: unknown) => (x === undefined || x === null ? "" : typeof x === "
 export interface UpstreamRecord {
   /** The record's `statement`, the only free-text field searched for a duration. */
   statement: string;
-  /** Durations stated by a constraint's threshold shape: a numeric goal, stretch, or fail on a scale that names a time unit. */
+  /** Durations stated by a constraint's goal: numeric with the unit from a qualifying scale, or a string goal that states a duration. */
   thresholds: Duration[];
 }
 
-const SCALE_UNIT_RE = new RegExp(String.raw`\b(?:(${QUALIFIER})\s+)?(days?|hours?|hrs?|weeks?|months?|sprints?)\b`, "gi");
+/**
+ * The unit a constraint's `scale` measures, only when the scale starts with exactly one time unit (optionally
+ * qualified), as in "Days until deletion", and contains no digits and no other time-unit word. Otherwise null.
+ */
+function scaleUnit(scale: string): { family: string; qualifier: string } | null {
+  if (/\d/.test(scale)) return null;
+  const start = new RegExp(String.raw`^\s*(?:(${QUALIFIER})\s+)?(days?|hours?|hrs?|weeks?|wks?|months?|mos?|sprints?)\b`, "i").exec(scale);
+  if (!start) return null;
+  const rest = scale.slice(start[0].length);
+  if (new RegExp(String.raw`\b(?:${QUALIFIER}|days?|hours?|hrs?|weeks?|wks?|months?|mos?|sprints?)\b`, "i").test(rest)) return null;
+  const word = start[2].toLowerCase();
+  const family = UNIT_FAMILY[word] ?? UNIT_FAMILY[word.replace(/s$/, "")];
+  return family ? { family, qualifier: (start[1] ?? "").toLowerCase() } : null;
+}
 
+/**
+ * Durations stated by a constraint's goal: a numeric goal takes the unit from a qualifying scale; a string goal is read
+ * for the durations it states itself. `stretch` and `fail` are not read: stretch is optional and fail is a failure
+ * boundary, not the product's duration.
+ */
 function thresholdDurations(c: any): Duration[] {
-  const out: Duration[] = [];
-  const scale = typeof c?.scale === "string" ? c.scale : "";
-  const units = [...scale.matchAll(SCALE_UNIT_RE)].map((m) => ({ family: UNIT_FAMILY[m[2].toLowerCase()] ?? UNIT_FAMILY[m[2].toLowerCase().replace(/s$/, "")], qualifier: (m[1] ?? "").toLowerCase() }));
-  for (const field of ["goal", "stretch", "fail"]) {
-    const v = c?.[field];
-    if (typeof v === "number") for (const u of units) if (u.family) out.push({ number: v, family: u.family, qualifier: u.qualifier });
-    else if (typeof v === "string") out.push(...durationsIn(v));
-  }
-  return out;
+  const goal = c?.goal;
+  if (typeof goal === "string") return durationsIn(goal);
+  if (typeof goal !== "number") return [];
+  const unit = scaleUnit(typeof c?.scale === "string" ? c.scale : "");
+  return unit ? [{ number: goal, family: unit.family, qualifier: unit.qualifier }] : [];
 }
 
 /** Upstream product records (constraints, capabilities, jobs), keyed by id. */
@@ -108,7 +122,7 @@ type Ticket = { title?: unknown; description?: unknown; acceptance?: { evidence?
 
 interface DeclarationCheck {
   /** Literals of valid declarations, with the duration keys each one may excuse. */
-  valid: { literal: string; keys: Set<string> }[];
+  valid: { literal: string; keys: Set<string>; statement: string }[];
   problems: string[];
 }
 
@@ -130,7 +144,7 @@ function checkDeclarations(t: Ticket, ctx: DurationContext): DeclarationCheck {
     const missing = units.filter((u) => !states(up, u));
     if (missing.length) { problems.push(`${label} literal "${d.literal}" states ${missing.map((u) => `"${u.number} ${u.qualifier ? `${u.qualifier} ` : ""}${u.family}${u.number === 1 ? "" : "s"}"`).join(", ")}, which ${d.source} does not state in its statement${d.source.startsWith("NFC-") ? " or thresholds" : ""}`); return; }
     if (!spans.some((s) => s.inner === d.literal || phraseRanges(s.inner, d.literal).length > 0)) { problems.push(`${label} literal "${d.literal}" does not appear quoted in acceptance.evidence`); return; }
-    valid.push({ literal: d.literal, keys: new Set(units.map(durationKey)) });
+    valid.push({ literal: d.literal, keys: new Set(units.map(durationKey)), statement: up.statement });
   });
   return { valid, problems };
 }
@@ -152,13 +166,22 @@ export function checkTicketDurations(t: Ticket, ctx: DurationContext): { match: 
   while ((m = re.exec(evidence))) {
     const at = m.index, end = at + m[0].length;
     const d = NUM_UNIT_RE.test(m[0]) ? parseDuration(m[0]) : null;
+    const span = spans.find((s) => at >= s.innerStart && end <= s.innerStart + s.inner.length);
+    const within = (v: { literal: string }) => !!span && phraseRanges(span.inner, v.literal).some(([a, b]) => at - span.innerStart >= a && end - span.innerStart <= b);
     let excused = false;
     if (d) {
-      const span = spans.find((s) => at >= s.innerStart && end <= s.innerStart + s.inner.length);
-      excused = !!span && valid.some((v) => v.keys.has(durationKey(d)) && phraseRanges(span.inner, v.literal).some(([a, b]) => at - span.innerStart >= a && end - span.innerStart <= b));
+      excused = valid.some((v) => v.keys.has(durationKey(d)) && within(v));
+    } else {
+      // A no-number phrase ("due date", "by end of", "calendar week") is excused only inside a valid declared
+      // literal whose source statement contains the same phrase.
+      const phrase = m[0].toLowerCase().replace(/\s+/g, " ");
+      excused = valid.some((v) => within(v) && new RegExp(String.raw`\b${phrase}\b`, "i").test(v.statement));
     }
     if (!excused) return { match: m[0], problems };
   }
-  const ts = TIME_RE.exec(str(t.stop_conditions));
-  return { match: ts ? ts[0] : null, problems };
+  // Scan each stop condition as written, so a duration at the start of a line inside an item is not hidden behind
+  // the escaped newline that JSON.stringify produces.
+  const stops = Array.isArray(t.stop_conditions) ? t.stop_conditions : t.stop_conditions === undefined ? [] : [t.stop_conditions];
+  for (const sc of stops) { const ts = TIME_RE.exec(str(sc)); if (ts) return { match: ts[0], problems }; }
+  return { match: null, problems };
 }
