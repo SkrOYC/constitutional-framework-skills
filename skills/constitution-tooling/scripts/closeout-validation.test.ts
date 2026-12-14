@@ -112,6 +112,32 @@ describe("closeout ticket lists match ticket statuses (#14)", () => {
     expect(errors(findings)).toEqual([]);
   });
 
+  const archivedA = (edit: (epic: any) => void, run: (root: string) => void) => {
+    const root = mkdtempSync(join(tmpdir(), "constitution-closeout-points-"));
+    try {
+      cpSync(FIX, root, { recursive: true });
+      const path = join(root, ".constitution/tasks/completed/EPIC-A-tooling.yaml");
+      const epic: any = loadYamlFile(path);
+      edit(epic);
+      writeFileSync(path, toBlockYaml(epic) + "\n");
+      run(root);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  };
+  const pointsFindings = (root: string) => ids(validate(root), "TSK-012").filter((x) => x.pointer === "/closeout/points_completed");
+
+  test("an archived epic whose points mismatch the listed completed tickets stays an error", () => {
+    archivedA((e) => { e.closeout.points_completed = 7; }, (root) => {
+      expect(pointsFindings(root).map((x) => [x.severity, x.message])).toEqual([["error", "closeout says 7 points but completed tickets sum to 2"]]);
+    });
+  });
+
+  test("an archived epic whose points match the listed tickets but not the actual done tickets only warns", () => {
+    archivedA((e) => { e.closeout.tickets_completed = []; e.closeout.points_completed = 0; }, (root) => {
+      expect(pointsFindings(root).map((x) => x.severity)).toEqual(["warning"]);
+      expect(ids(whileClosing(root, ["A"]), "TSK-012").filter((x) => x.pointer === "/closeout/points_completed").map((x) => x.severity)).toEqual(["error"]);
+    });
+  });
+
   test("a previously archived epic with inconsistent historical lists only warns", () => {
     const root = mkdtempSync(join(tmpdir(), "constitution-closeout-hist-"));
     try {

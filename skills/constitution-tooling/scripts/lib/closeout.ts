@@ -73,7 +73,7 @@ export function checkCloseoutMeasuredEvidence(m: Model, closingEpicIds?: Readonl
       const owned = m.evidence.filter((ev) => ev.manifest && (ev.manifest.data?.owner === t.id || (Array.isArray(ev.manifest.data?.covers) && ev.manifest.data.covers.includes(t.id)) || [t.id, `${t.id}-live`].includes(basename(ev.dir))));
       for (const mode of required) {
         const matching = owned.filter((ev) => ev.manifest!.data?.mode === mode);
-        const p = `/tickets/${i}/status`;
+        const p = `/tickets/${i}/acceptance/mode`;
         if (!matching.length) {
           const others = [...new Set(owned.map((ev) => ev.manifest!.data?.mode).filter(Boolean))];
           out.push(f("TSK-023", "error", e.path, `${t.id} is done and accepted by ${mode}, but owns no ${mode} evidence manifest${others.length ? ` (owned manifests record mode ${others.join(", ")})` : ""}; record its measurement or defer the ticket`, p));

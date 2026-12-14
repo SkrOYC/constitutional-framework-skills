@@ -495,7 +495,11 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
       const done = new Set(tickets.filter((t) => t.status === "done").map((t) => t.id));
       (d.closeout.tickets_completed ?? []).forEach((id: string) => { if (!done.has(id)) out.push(f("TSK-012", "error", e.path, `closeout lists ${id} as completed but its status is not done`, "/closeout/tickets_completed")); });
       const sum = tickets.filter((t) => t.status === "done").reduce((a, t) => a + (t.effort ?? 0), 0);
-      if (sum !== d.closeout.points_completed) out.push(f("TSK-012", validateAsActive ? "error" : "warning", e.path, `closeout says ${d.closeout.points_completed} points but completed tickets sum to ${sum}`, "/closeout/points_completed"));
+      // Archived epics keep the error wherever the earlier listed-ticket sum also disagreed; only a mismatch
+      // that comes purely from the actual-done basis is a warning there.
+      const listedSum = tickets.filter((t) => (d.closeout.tickets_completed ?? []).includes(t.id)).reduce((a, t) => a + (t.effort ?? 0), 0);
+      const pointsSeverity: Severity = validateAsActive || listedSum !== d.closeout.points_completed ? "error" : "warning";
+      if (sum !== d.closeout.points_completed) out.push(f("TSK-012", pointsSeverity, e.path, `closeout says ${d.closeout.points_completed} points but completed tickets sum to ${sum}`, "/closeout/points_completed"));
       // Catch what reconcile would route after the merge while the branch can still fix it.
       if (validateAsActive) {
         (d.closeout.settled ?? []).forEach((s: any, i: number) => { const why = s?.record ? recordProblem(m.cdir, s.record) : null; if (why) out.push(f("TSK-016", "error", e.path, `closeout settles ${s.record}, which reconcile cannot resolve: ${why}`, `/closeout/settled/${i}`)); });
