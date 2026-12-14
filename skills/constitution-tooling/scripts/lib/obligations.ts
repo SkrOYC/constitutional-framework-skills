@@ -158,9 +158,13 @@ function abbreviatedRevisionNote(m: Model, proof: ObligationEvidence, cache: Map
         else {
           // ls-tree reads only tree objects, so a blob missing from a partial clone still counts as existing; a missing
           // tree means the answer is not known locally.
-          const path = "./" + proof.ref.replace(/^\.\//, "").replace(/\/+$/, "");
-          const listing = git(m, ["ls-tree", "--name-only", full, "--", path]);
-          const state = !listing.ok ? " is not present locally (the clone lacks that commit's tree; missing history is not fetched)" : listing.out ? " exists" : " does not exist";
+          const relative = proof.ref.trim().replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
+          let state: string;
+          if (relative === "" || relative === ".") state = " names the validated root, not an artifact, so its existence there says nothing";
+          else {
+            const listing = git(m, ["ls-tree", "--name-only", full, "--", "./" + relative]);
+            state = !listing.ok ? " is not present locally (the clone lacks that commit's tree; missing history is not fetched)" : listing.out ? " exists" : " does not exist";
+          }
           note = lead + refNote + "; the prefix uniquely resolves to " + full + ", where " + proof.ref + state + " (artifact existence is not substantive proof)";
         }
       }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { validate } from "./cli.ts";
@@ -432,9 +432,9 @@ describe("TSK-010 follow-ups from the PR #23 reviews", () => {
     expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are purged.", thresholds: { scale: "Retention", goal: "30 days", fail: 45 } })).toEqual([]);
   });
 
-  test("mo and mos match only in lowercase; full unit words stay case-insensitive", () => {
-    expect(errors("Then the call quality is 3 MOS")).toEqual([]);
-    expect(errors("Then the call quality is 3 Mos")).toEqual([]);
+  test("mo and mos match in any letter case, as on master; full unit words stay case-insensitive", () => {
+    expect(errors("Then the call quality is 3 MOS")).toContain("TSK-010");
+    expect(errors("Then the call quality is 3 Mos")).toContain("TSK-010");
     expect(errors("Then build takes 3 mos")).toContain("TSK-010");
     expect(errors("Then build takes 3 mo")).toContain("TSK-010");
     expect(errors("Then build takes 3 MONTHS")).toContain("TSK-010");
@@ -447,4 +447,29 @@ describe("TSK-010 follow-ups from the PR #23 reviews", () => {
     expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Call quality.", thresholds: { scale: "MOS rating", goal: 4, fail: 3 } })).toContain("TSK-010");
     expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Call quality.", thresholds: { scale: "mos until review", goal: 4, fail: 6 } })).toEqual([]);
   });
+});
+
+describe("TSK-010 matches mo and mos in any letter case, as on master (PR #25 review)", () => {
+  const CASES = ["3 Mo", "6 Mos", "2 MOS", "3-MO", "2 mOS"];
+  const title = (text: string) => (e: string) => replaceOnce(e, "title: Render a table of contents from headings", `title: Ship in ${text}`);
+  const stop = (text: string) => (e: string) => replaceOnce(e, "    flows: [render-note]", `    stop_conditions: ["Stop after ${text}"]\n    flows: [render-note]`);
+  for (const text of CASES) {
+    test(`rejected in a title: ${text}`, () => { expect(errors(null, { upstream: null, edit: title(text) })).toContain("TSK-010"); });
+    test(`rejected in stop_conditions: ${text}`, () => { expect(errors(null, { upstream: null, edit: stop(text) })).toContain("TSK-010"); });
+    test(`rejected in acceptance evidence: ${text}`, () => { expect(errors(`Then build takes ${text}`, { upstream: null })).toContain("TSK-010"); });
+    test(`rejected in a spike: ${text}`, () => {
+      const dir = mkdtempSync(join(tmpdir(), "tsk010-spike-"));
+      try {
+        cpSync(FIX, dir, { recursive: true });
+        const spikes = join(dir, ".constitution/spikes");
+        mkdirSync(spikes, { recursive: true });
+        const existing = readdirSync(spikes).filter((name: string) => name.endsWith(".md"));
+        const target = existing.length ? join(spikes, existing[0]) : join(spikes, "SPIKE-99-case.md");
+        const base = existing.length ? readFileSync(target, "utf8") : "# Spike\n";
+        writeFileSync(target, base + `\nBudget: ${text}.\n`);
+        const found = validate(dir).filter((x) => x.id === "TSK-010" && x.severity === "error" && x.file.startsWith(".constitution/spikes/"));
+        expect(found.length).toBeGreaterThan(0);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+  }
 });

@@ -22,12 +22,12 @@ function validate(root: string): { exitCode: number; findings: Finding[] } {
   return { exitCode: result.exitCode, findings: JSON.parse(result.stdout.toString()) as Finding[] };
 }
 
-function recordResolution(root: string, version: string): void {
+function recordResolution(root: string, version: string, ref = "previous.txt"): void {
   const path = join(root, EPIC_A);
   let text = readFileSync(path, "utf8") as string;
   text = text.replace("  follow_ups: []", "  follow_ups: [Check the fixture]");
   text = text.replace(/\n  obligation_resolutions:\n(?:    .*\n|      .*\n)*/, "\n");
-  text += "  obligation_resolutions:\n    - source: \"" + SOURCE + "\"\n      outcome: delivered\n      evidence: { kind: repository, ref: previous.txt, date: \"2026-12-01\", version: \"" + version + "\" }\n";
+  text += "  obligation_resolutions:\n    - source: \"" + SOURCE + "\"\n      outcome: delivered\n      evidence: { kind: repository, ref: \"" + ref + "\", date: \"2026-12-01\", version: \"" + version + "\" }\n";
   writeFileSync(path, text);
 }
 
@@ -239,4 +239,15 @@ test("a partial clone without the commit's tree says the artifact is not present
   expect(warnings[0]?.message).toContain("uniquely resolves to " + first);
   expect(warnings[0]?.message).toContain("previous.txt is not present locally");
   expect(warnings[0]?.message).not.toContain("does not exist");
+}));
+
+test("an evidence ref naming the validated root never reads as an existing artifact", () => withRepository((root, full, short) => {
+  for (const ref of [".", "./", "././"]) {
+    recordResolution(root, short, ref);
+    const warnings = abbreviated(validate(root).findings);
+    expect(warnings.length).toBe(1);
+    expect(warnings[0]?.message).toContain("uniquely resolves to " + full);
+    expect(warnings[0]?.message).toContain("names the validated root, not an artifact");
+    expect(warnings[0]?.message).not.toContain(" exists (");
+  }
 }));

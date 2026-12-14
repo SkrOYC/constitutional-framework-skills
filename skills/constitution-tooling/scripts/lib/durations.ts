@@ -6,9 +6,12 @@
 
 /** Case-insensitive spelling of a word for a regex compiled without the `i` flag. */
 const ci = (word: string) => word.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
-// `mo` and `mos` match only in lowercase, so an acronym such as "3 MOS" is not read as months. Every other word is
-// case-insensitive, as on master.
-const UNIT = String.raw`(?:${["days?", "hours?", "hrs?", "weeks?", "wks?", "months?"].map(ci).join("|")}|mos?|${ci("sprints?")})`;
+// Every unit word, `mo` and `mos` included, matches in any letter case, as on master, so "3 MOS" is reported.
+const UNIT_WORDS = ["days?", "hours?", "hrs?", "weeks?", "wks?", "months?", "mos?", "sprints?"];
+const UNIT = String.raw`(?:${UNIT_WORDS.map(ci).join("|")})`;
+// The leading unit of a constraint's `scale` is stricter: `mo`/`mos` count only in lowercase there, so a scale such as
+// "MOS rating" supplies no month unit. This only removes excuses; it never affects what is reported.
+const SCALE_UNIT = String.raw`(?:${UNIT_WORDS.filter((w) => w !== "mos?").map(ci).join("|")}|mos?)`;
 const QUALIFIER = String.raw`(?:${ci("working")}|${ci("business")}|${ci("calendar")})`;
 // Master matched `<number> <unit>`. Abbreviations (wk, wks, mo, mos), a hyphen with no spaces (2-weeks), and a
 // working/business/calendar qualifier before the unit are added; each only adds matches.
@@ -88,9 +91,9 @@ export interface UpstreamRecord {
  */
 function scaleUnit(scale: string): { family: string; qualifier: string } | null {
   if (/\d/.test(scale)) return null;
-  // The leading unit follows the same case rules as matching (`mo`/`mos` only in lowercase); the check on the rest of
-  // the scale stays case-insensitive, so it only ever rejects more.
-  const start = new RegExp(String.raw`^\s*(?:(${QUALIFIER})\s+)?(${UNIT})\b`).exec(scale);
+  // The leading unit takes `mo`/`mos` only in lowercase (SCALE_UNIT); the check on the rest of the scale stays
+  // case-insensitive, so both only ever reject more.
+  const start = new RegExp(String.raw`^\s*(?:(${QUALIFIER})\s+)?(${SCALE_UNIT})\b`).exec(scale);
   if (!start) return null;
   const rest = scale.slice(start[0].length);
   if (new RegExp(String.raw`\b(?:${QUALIFIER}|days?|hours?|hrs?|weeks?|wks?|months?|mos?|sprints?)\b`, "i").test(rest)) return null;
