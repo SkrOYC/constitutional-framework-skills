@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- `constitution-tooling render` marks a wave epic that has no available entry ticket, so a planned wave no longer presents an epic whose tickets are all blocked, waiting on blocked or deferred prerequisites, or deferred as work that can be dispatched. Waves, open points, and the longest chain are unchanged.
+
 ### Changed
 
 - Devin Cloud uses one VM per epic lead. Only `execute-wave` creates child Devin sessions, one per epic lead; explorers, workers, reviewers, fixers, spec-patch workers, designers, and spikes are normal subagents inside the session that needs them, sharing its VM and checkout, and never commit or push. The transport-commit workaround for child branches is gone. Affected skills: `execute-epic-end-to-end`, `execute-wave`, `pr-review-fix-loop`, `interview`, `specifying-technical-implementation`, `reviewing-milestone-commits`, and `reviewing-pull-requests` move to 0.2.0; `defining-product-requirements`, `designing-solution-architecture`, and `planning-engineering-execution` move to 0.1.1 for the shared framework overview.
