@@ -1253,6 +1253,52 @@ describe("estimate hygiene", () => {
       expect(after.find((x) => x.id === "INFO-CAL")?.message).toBe("calibration: actual/estimate = 0.95 over 1 completed epics; 1 excluded");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
+
+  const zeroActuals = (e: any, extra: Record<string, number> = {}) => Object.assign(e.data.closeout.actuals, { diff_lines: 0, files_touched: 0, milestones: 0, review_rounds: 0 }, extra);
+
+  test("INFO-CAL excludes an epic whose zero actuals record no attributed commits and names it", async () => {
+    const found = await checksWith((m) => zeroActuals(m.epics.find((e: any) => e.data.id === "A")));
+    expect(found.find((x) => x.id === "INFO-CAL")?.message).toBe("calibration: actual/estimate = 0.95 over 1 completed epics; 1 excluded");
+    const missing = found.filter((x) => x.id === "INFO-CAL" && x.message.includes("missing Git attribution"));
+    expect(missing.map((x) => x.severity)).toEqual(["info"]);
+    expect(missing[0]?.message).toContain("EPIC-A");
+    expect(missing[0]?.message).not.toContain("EPIC-B");
+  });
+
+  test("INFO-CAL reports no usable observations when every completed epic lacks Git attribution", async () => {
+    const found = await checksWith((m) => { for (const id of ["A", "B"]) zeroActuals(m.epics.find((e: any) => e.data.id === id)); });
+    expect(found.find((x) => x.id === "INFO-CAL")?.message).toBe("calibration: no completed epic has a planned estimate and measured actuals; 2 excluded");
+    const missing = found.find((x) => x.id === "INFO-CAL" && x.message.includes("missing Git attribution"));
+    expect(missing?.message).toContain("EPIC-A");
+    expect(missing?.message).toContain("EPIC-B");
+    expect(found.filter((x) => x.severity !== "info")).toEqual([]);
+  });
+
+  test("INFO-CAL keeps a measured zero-line outcome that has attributed commits", async () => {
+    const milestone = await checksWith((m) => zeroActuals(m.epics.find((e: any) => e.data.id === "A"), { milestones: 1 }));
+    expect(milestone.find((x) => x.id === "INFO-CAL")?.message).toBe("calibration: actual/estimate = 0.71 over 2 completed epics; 0 excluded");
+    expect(milestone.some((x) => x.message.includes("missing Git attribution"))).toBe(false);
+    const review = await checksWith((m) => zeroActuals(m.epics.find((e: any) => e.data.id === "A"), { review_rounds: 1 }));
+    expect(review.find((x) => x.id === "INFO-CAL")?.message).toBe("calibration: actual/estimate = 0.71 over 2 completed epics; 0 excluded");
+    expect(review.some((x) => x.message.includes("missing Git attribution"))).toBe(false);
+  });
+
+  test("validate leaves the recorded actuals of an unattributed epic unchanged", async () => {
+    const { cpSync } = await import("node:fs");
+    const dir = mkdtempSync(`${tmpdir()}/constitution-unattributed-`);
+    try {
+      cpSync(`${FIX}/valid`, dir, { recursive: true });
+      const epicA = `${dir}/.constitution/tasks/completed/EPIC-A-tooling.yaml`;
+      writeFileSync(epicA, readFileSync(epicA, "utf8").replace("actuals: { diff_lines: 310, files_touched: 6, milestones: 1, review_rounds: 1,", "actuals: { diff_lines: 0, files_touched: 0, milestones: 0, review_rounds: 0,"));
+      const before = readFileSync(epicA, "utf8");
+      expect(before).toContain("diff_lines: 0, files_touched: 0, milestones: 0, review_rounds: 0");
+      const r = Bun.spawnSync(["bun", "run", resolve(import.meta.dir, "cli.ts"), "validate", "--root", dir], { stdout: "pipe", stderr: "pipe" });
+      expect(r.exitCode).toBe(0);
+      expect(r.stdout.toString()).toContain("calibration: actual/estimate = 0.95 over 1 completed epics; 1 excluded");
+      expect(r.stdout.toString()).toContain("missing Git attribution");
+      expect(readFileSync(epicA, "utf8")).toBe(before);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
 });
 
 describe("live verification recipes", () => {
