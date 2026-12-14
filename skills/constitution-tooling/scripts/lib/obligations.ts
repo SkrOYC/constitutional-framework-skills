@@ -111,6 +111,48 @@ function historicalRepositoryProof(m: Model, proof: ObligationEvidence, cache: M
   return available;
 }
 
+const ABBREVIATED_ID = /^[0-9a-f]{4,63}$/;
+
+function git(m: Model, args: string[]): { ok: boolean; out: string } {
+  try {
+    const result = Bun.spawnSync(["git", ...args], { cwd: m.root, stdout: "pipe", stderr: "pipe", env: { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_OPTIONAL_LOCKS: "0" } });
+    return { ok: result.exitCode === 0, out: result.stdout.toString().trim() };
+  } catch {
+    return { ok: false, out: "" };
+  }
+}
+
+/** Describes an abbreviated commit id in repository evidence; never resolves it into proof. */
+function abbreviatedRevisionNote(m: Model, proof: ObligationEvidence, cache: Map<string, string | null>): string | null {
+  const version = proof.version?.trim() ?? "";
+  if (proof.kind !== "repository" || !ABBREVIATED_ID.test(version)) return null;
+  const key = version + "\u0000" + proof.ref;
+  const cached = cache.get(key);
+  if (cached !== undefined) return cached;
+  let note: string | null = null;
+  const format = git(m, ["rev-parse", "--show-object-format"]);
+  const fullLength = format.ok && format.out === "sha256" ? 64 : 40;
+  if (version.length < fullLength) {
+    const lead = "cites abbreviated git revision " + version + " in evidence.version; record the full " + fullLength + "-character immutable commit id before archiving";
+    if (format.ok) {
+      const matches = git(m, ["rev-parse", "--disambiguate=" + version]);
+      const ids = matches.ok ? matches.out.split("\n").filter(Boolean) : [];
+      if (ids.length === 0) note = lead + "; the prefix matches no object in local history, and missing history is not fetched";
+      else if (ids.length > 1) note = lead + "; the prefix is ambiguous in local history (" + ids.length + " objects), so it cannot be resolved";
+      else {
+        const full = ids[0]!;
+        if (git(m, ["cat-file", "-t", full]).out !== "commit") note = lead + "; the prefix resolves to a non-commit object";
+        else {
+          const present = git(m, ["cat-file", "-e", full + ":" + proof.ref]).ok;
+          note = lead + "; the prefix uniquely resolves to " + full + ", where " + proof.ref + (present ? " exists" : " does not exist") + " (artifact existence is not substantive proof)";
+        }
+      }
+    }
+  }
+  cache.set(key, note);
+  return note;
+}
+
 /** Derives ownership and terminal evidence without treating ticket status or archival as delivery. */
 export function deriveObligations(m: Model, context: ObligationContext = {}): ObligationResult {
   const findings: Finding[] = [];
@@ -120,6 +162,7 @@ export function deriveObligations(m: Model, context: ObligationContext = {}): Ob
   const resolutions = new Map<string, Resolution[]>();
   const invalidSources = new Set<string>();
   const historicalArtifacts = new Map<string, boolean>();
+  const abbreviatedRevisions = new Map<string, string | null>();
   const report = (doc: EpicDoc, pointer: string, message: string, severity: "error" | "warning" = "error") => {
     if (!findings.some((item) => item.file === doc.path && item.pointer === pointer && item.message === message)) findings.push({ id: "TSK-020", severity, file: doc.path, pointer, message });
   };
@@ -180,6 +223,10 @@ export function deriveObligations(m: Model, context: ObligationContext = {}): Ob
       if (proof.kind === "repository") missing = !exists(m, proof.ref);
       else if (proof.kind === "spike") missing = !m.spikes.includes(`${proof.ref}.md`);
       else if (proof.kind === "measurement") missing = !m.evidence.some((entry) => entry.dir === proof.ref || entry.dir.endsWith(`/${proof.ref}`));
+      if (!missing) {
+        const abbreviated = abbreviatedRevisionNote(m, proof, abbreviatedRevisions);
+        if (abbreviated) report(doc, pointer, item.source + ": " + item.outcome + " repository evidence " + proof.ref + " " + abbreviated, "warning");
+      }
       const proofState = !missing ? "available" : historicalRepositoryProof(m, proof, historicalArtifacts) ? "historical" : (doc.active || context.closingEpicIds?.has(epicId)) ? "missing" : "unverified_historical";
       const claims = resolutions.get(item.source) ?? [];
       claims.push({ source: item.source, outcome: item.outcome, evidence: proof, reason, doc, pointer, proofState });
