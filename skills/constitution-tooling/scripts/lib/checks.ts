@@ -495,7 +495,9 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
     if (!e.active && !d.closeout) out.push(f("TSK-012", "error", e.path, "completed epic has no closeout"));
     if (d.closeout) {
       const done = new Set(tickets.filter((t) => t.status === "done").map((t) => t.id));
-      (d.closeout.tickets_completed ?? []).forEach((id: string) => { if (!done.has(id)) out.push(f("TSK-012", "error", e.path, `closeout lists ${id} as completed but its status is not done`, "/closeout/tickets_completed")); });
+      // Master's error, at every epic age. An id with no ticket gets one finding that keeps master's text and names the cause.
+      const known = new Set(tickets.map((t) => t.id));
+      (d.closeout.tickets_completed ?? []).forEach((id: string, i: number) => { if (!done.has(id)) out.push(f("TSK-012", "error", e.path, `closeout lists ${id} as completed but its status is not done${known.has(id) ? "" : `: no ticket ${id} exists in this epic`}`, `/closeout/tickets_completed/${i}`)); });
       const points = d.closeout.points_completed;
       const sum = tickets.filter((t) => t.status === "done").reduce((a, t) => a + (t.effort ?? 0), 0);
       const listedSum = tickets.filter((t) => (d.closeout.tickets_completed ?? []).includes(t.id)).reduce((a, t) => a + (t.effort ?? 0), 0);
@@ -540,13 +542,15 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
     // Reconcile writes zero diff lines, files, milestones, and review rounds when no commit subject names a complete
     // ticket id. That is missing attribution, not a measured outcome; a zero-line epic with attributed commits is measured.
     const unattributed = (e: (typeof completed)[number]) => { const a = e.data?.closeout?.actuals; return !!a && a.diff_lines === 0 && a.files_touched === 0 && a.milestones === 0 && a.review_rounds === 0; };
-    const usable = completed.filter((e) => (e.data?.estimate_source ?? "planned") === "planned" && e.data?.estimated_diff_lines > 0 && typeof e.data?.closeout?.actuals?.diff_lines === "number" && !estimateLooksBackfilled(e.data) && !unattributed(e));
+    const candidate = (e: (typeof completed)[number]) => (e.data?.estimate_source ?? "planned") === "planned" && e.data?.estimated_diff_lines > 0 && typeof e.data?.closeout?.actuals?.diff_lines === "number" && !estimateLooksBackfilled(e.data);
+    const usable = completed.filter((e) => candidate(e) && !unattributed(e));
     const est = usable.reduce((a, e) => a + e.data.estimated_diff_lines, 0);
     const act = usable.reduce((a, e) => a + e.data.closeout.actuals.diff_lines, 0);
     const excluded = completed.length - usable.length;
-    const missing = completed.filter(unattributed);
+    // Name only epics that missing attribution alone keeps out; one already excluded for its estimate is not listed.
+    const missing = completed.filter((e) => candidate(e) && unattributed(e));
     const none = missing.length ? "calibration: no completed epic has a planned estimate and measured actuals" : "calibration: no completed epic has a planned estimate and actuals";
-    out.push(f("INFO-CAL", "info", ".constitution/tasks", usable.length ? `calibration: actual/estimate = ${(act / est).toFixed(2)} over ${usable.length} completed epics; ${excluded} excluded` : `${none}; ${excluded} excluded`));
+    out.push(f("INFO-CAL", "info", ".constitution/tasks", usable.length ? `calibration: actual/estimate = ${(act / est).toFixed(2)} over ${usable.length} completed epic${usable.length === 1 ? "" : "s"}; ${excluded} excluded` : `${none}; ${excluded} excluded`));
     if (missing.length) out.push(f("INFO-CAL", "info", ".constitution/tasks", `calibration: missing Git attribution for ${missing.map((e) => `EPIC-${e.data?.id}`).join(", ")}: actuals record no attributed commits, so the recorded diff may be unmeasured; excluded from calibration, recorded actuals left unchanged; check that the epic's commit subjects carry its ticket ids`));
   }
   out.push(...deriveObligations(m, { closingEpicIds }).findings);

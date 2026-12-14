@@ -112,10 +112,36 @@ describe("wave summary ticket availability (#19)", () => {
     });
   });
 
-  test("a deferred-only epic has no available entry ticket", () => {
+  test("a deferred-only epic is awaiting closeout, not held", () => {
     withEpicD([{ id: "FIX-D001", status: "deferred" }], (root) => {
       expectValid(root);
-      expect(waveRow(render(root), "D")).toContain(`${MARK} (no unfinished tickets)`);
+      const output = render(root);
+      expect(waveRow(output, "D")).toContain("EPIC-D Table of contents — awaiting closeout (no unfinished tickets)");
+      expect(waveRow(output, "D")).not.toContain(MARK);
+      expect(section(output, "Waves")).toContain("An epic marked `awaiting closeout`");
+      expect(section(output, "Waves")).not.toContain("An epic marked `no available entry ticket`");
+    });
+  });
+
+  test("an all-done active epic is awaiting closeout, with points and chain preserved", () => {
+    withEpicD(null, (root) => {
+      const before = render(root);
+      writeFileSync(join(root, EPIC_D), readFileSync(join(root, EPIC_D), "utf8").replace("status: planned", "status: done"));
+      const after = render(root);
+      expect(waveRow(after, "D")).toContain("— awaiting closeout (no unfinished tickets)");
+      expect(waveRow(after, "D")).not.toContain(MARK);
+      expect(section(after, "Longest chain").length > 0).toBe(section(before, "Longest chain").length > 0);
+    });
+  });
+
+  test("a blocked ticket whose own dependency is unfinished is listed as blocked, not only as waiting", () => {
+    withEpicD([{ id: "FIX-D001", status: "blocked" }, { id: "FIX-D002", status: "blocked", depends_on: ["FIX-D001"] }, { id: "FIX-D003", status: "planned", depends_on: ["FIX-D002"] }], (root) => {
+      expectValid(root);
+      const row = waveRow(render(root), "D");
+      expect(row).toContain(`${MARK} (blocked: FIX-D001, FIX-D002; waiting on unfinished prerequisites: FIX-D003)`);
+    });
+    withEpicD([{ id: "FIX-D001", status: "deferred" }, { id: "FIX-D002", status: "blocked", depends_on: ["FIX-D001"] }], (root) => {
+      expect(waveRow(render(root), "D")).toContain(`${MARK} (blocked: FIX-D002)`);
     });
   });
 

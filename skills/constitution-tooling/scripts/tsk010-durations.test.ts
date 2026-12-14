@@ -395,3 +395,56 @@ describe("TSK-010 declared product durations", () => {
     expect(errors("Then two weeks")).toEqual([]);
   });
 });
+
+describe("TSK-010 follow-ups from the PR #23 reviews", () => {
+  const RETRY = "5 days then retry stops";
+  const COUNT = { scale: "Count of retries", goal: 1, fail: 2 };
+
+  test("the tail of a range or decimal comma is never excused (repro)", () => {
+    const o = { decl: decl([RETRY, "NFC-02"]), upstream: "Retry stops after 5 days", thresholds: COUNT };
+    expect(errors(`Then "Implementation takes 3-5 days then retry stops"`, o)).toContain("TSK-010");
+    // Control: the same declaration excuses the duration when it is not part of a range.
+    expect(errors(`Then "Implementation takes 5 days then retry stops"`, o)).toEqual([]);
+  });
+
+  for (const prefix of ["3–5", "3—5", "2,5", "3/5", "3 - 5", "3, 5"]) {
+    test(`range or decimal tail is rejected: ${prefix} days`, () => {
+      expect(errors(`Then "Retry runs ${prefix} days then retry stops"`, { decl: decl([RETRY, "NFC-02"]), upstream: "Retry stops after 5 days", thresholds: COUNT })).toContain("TSK-010");
+    });
+  }
+
+  test("a range in the source statement does not state its tail", () => {
+    const lit = "Retry stops after 5 days";
+    expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Retry stops after 3-5 days", thresholds: COUNT })).toContain("TSK-010");
+    expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Retry stops after 2,5 days", thresholds: COUNT })).toContain("TSK-010");
+    expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Retry stops after 5 days", thresholds: COUNT })).toEqual([]);
+  });
+
+  test("sprints cannot be stated by a source, through the scale or the statement", () => {
+    const lit = "Release after 12 sprints of work";
+    expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Release cadence.", thresholds: { scale: "Sprints completed", goal: 12, fail: 20 } })).toContain("TSK-010");
+    expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Release after 12 sprints of work.", thresholds: COUNT })).toContain("TSK-010");
+  });
+
+  test("a string goal backs a literal only when it is nothing but a duration", () => {
+    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are purged.", thresholds: { scale: "Retention", goal: "99.9% per 30 days", fail: 45 } })).toContain("TSK-010");
+    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are purged.", thresholds: { scale: "Retention", goal: "within 30 days", fail: 45 } })).toContain("TSK-010");
+    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are purged.", thresholds: { scale: "Retention", goal: "30 days", fail: 45 } })).toEqual([]);
+  });
+
+  test("mo and mos match only in lowercase; full unit words stay case-insensitive", () => {
+    expect(errors("Then the call quality is 3 MOS")).toEqual([]);
+    expect(errors("Then the call quality is 3 Mos")).toEqual([]);
+    expect(errors("Then build takes 3 mos")).toContain("TSK-010");
+    expect(errors("Then build takes 3 mo")).toContain("TSK-010");
+    expect(errors("Then build takes 3 MONTHS")).toContain("TSK-010");
+    expect(errors("Then build takes 3 Days")).toContain("TSK-010");
+    expect(errors("Then the DUE DATE is shown")).toContain("TSK-010");
+  });
+
+  test("an uppercase MOS scale does not supply a month unit to a numeric goal", () => {
+    const lit = "Rate the call after 4 mos of use";
+    expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Call quality.", thresholds: { scale: "MOS rating", goal: 4, fail: 3 } })).toContain("TSK-010");
+    expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Call quality.", thresholds: { scale: "mos until review", goal: 4, fail: 6 } })).toEqual([]);
+  });
+});

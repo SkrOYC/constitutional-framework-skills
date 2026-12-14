@@ -111,7 +111,7 @@ function historicalRepositoryProof(m: Model, proof: ObligationEvidence, cache: M
   return available;
 }
 
-const ABBREVIATED_ID = /^[0-9a-f]{4,63}$/;
+const ABBREVIATED_ID = /^[0-9a-f]{4,64}$/i;
 
 function git(m: Model, args: string[]): { ok: boolean; out: string } {
   try {
@@ -122,29 +122,46 @@ function git(m: Model, args: string[]): { ok: boolean; out: string } {
   }
 }
 
-/** Describes an abbreviated commit id in repository evidence; never resolves it into proof. */
+/**
+ * Describes an abbreviated (or uppercase) commit id in repository evidence; never resolves it into proof. Paths are
+ * looked up relative to the validated root (`<commit>:./<ref>` from that directory), so a `--root` below the
+ * repository top level is handled. Objects missing from a shallow or partial clone are reported as not present
+ * locally rather than as absent, and are never fetched.
+ */
 function abbreviatedRevisionNote(m: Model, proof: ObligationEvidence, cache: Map<string, string | null>): string | null {
-  const version = proof.version?.trim() ?? "";
-  if (proof.kind !== "repository" || !ABBREVIATED_ID.test(version)) return null;
-  const key = version + "\u0000" + proof.ref;
+  const written = proof.version?.trim() ?? "";
+  if (proof.kind !== "repository" || !ABBREVIATED_ID.test(written)) return null;
+  const version = written.toLowerCase();
+  const uppercase = version !== written;
+  const key = written + "\u0000" + proof.ref;
   const cached = cache.get(key);
   if (cached !== undefined) return cached;
   let note: string | null = null;
   const format = git(m, ["rev-parse", "--show-object-format"]);
   const fullLength = format.ok && format.out === "sha256" ? 64 : 40;
-  if (version.length < fullLength) {
-    const lead = "cites abbreviated git revision " + version + " in evidence.version; record the full " + fullLength + "-character immutable commit id before archiving";
+  if (version.length < fullLength || (uppercase && version.length === fullLength)) {
+    const lead = version.length < fullLength
+      ? "cites abbreviated git revision " + written + " in evidence.version; record the full " + fullLength + "-character immutable commit id" + (uppercase ? " in lowercase" : "") + " before archiving"
+      : "cites git revision " + written + " in uppercase in evidence.version; the historical check accepts only lowercase ids, so record it in lowercase before archiving";
     if (format.ok) {
+      // A local branch or tag with the same hex name is mutable and is not what rev-parse --disambiguate resolves.
+      const refs = git(m, ["for-each-ref", "--format=%(refname)", "refs/heads/" + written, "refs/tags/" + written]);
+      const named = refs.ok ? refs.out.split("\n").filter(Boolean) : [];
+      const refNote = named.length ? "; it is also the name of local " + named.map((name) => (name.startsWith("refs/tags/") ? "tag " : "branch ") + written).join(" and ") + ", which is mutable and not an immutable commit id" : "";
       const matches = git(m, ["rev-parse", "--disambiguate=" + version]);
       const ids = matches.ok ? matches.out.split("\n").filter(Boolean) : [];
-      if (ids.length === 0) note = lead + "; the prefix matches no object in local history, and missing history is not fetched";
-      else if (ids.length > 1) note = lead + "; the prefix is ambiguous in local history (" + ids.length + " objects), so it cannot be resolved";
+      if (ids.length === 0) note = lead + refNote + "; the prefix matches no object present locally (history may be shallow or partial), and missing history is not fetched";
+      else if (ids.length > 1) note = lead + refNote + "; the prefix is ambiguous in local history (" + ids.length + " objects), so it cannot be resolved";
       else {
         const full = ids[0]!;
-        if (git(m, ["cat-file", "-t", full]).out !== "commit") note = lead + "; the prefix resolves to a non-commit object";
+        if (git(m, ["cat-file", "-t", full]).out !== "commit") note = lead + refNote + "; the prefix resolves to a non-commit object";
         else {
-          const present = git(m, ["cat-file", "-e", full + ":" + proof.ref]).ok;
-          note = lead + "; the prefix uniquely resolves to " + full + ", where " + proof.ref + (present ? " exists" : " does not exist") + " (artifact existence is not substantive proof)";
+          // ls-tree reads only tree objects, so a blob missing from a partial clone still counts as existing; a missing
+          // tree means the answer is not known locally.
+          const path = "./" + proof.ref.replace(/^\.\//, "").replace(/\/+$/, "");
+          const listing = git(m, ["ls-tree", "--name-only", full, "--", path]);
+          const state = !listing.ok ? " is not present locally (the clone lacks that commit's tree; missing history is not fetched)" : listing.out ? " exists" : " does not exist";
+          note = lead + refNote + "; the prefix uniquely resolves to " + full + ", where " + proof.ref + state + " (artifact existence is not substantive proof)";
         }
       }
     }
