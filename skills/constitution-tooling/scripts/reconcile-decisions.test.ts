@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { validate } from "./cli.ts";
@@ -39,6 +39,16 @@ function closeout(root: string, id: string, decisions: unknown[], settled: unkno
     const manifest = join(evidence, "manifest.yaml");
     writeFileSync(manifest, toBlockYaml({ ...record(loadYamlFile(manifest)), owner: `FIX-${id}001` }) + "\n");
   }
+  // FIX-<id>002 is a done benchmark ticket, so its closeout needs the benchmark's evidence (TSK-023).
+  const bench = join(root, `.constitution/evidence/FIX-${id}002`);
+  mkdirSync(bench, { recursive: true });
+  const log = "median 42 ms\n";
+  writeFileSync(join(bench, "bench.log"), log);
+  writeFileSync(join(bench, "manifest.yaml"), toBlockYaml({
+    owner: `FIX-${id}002`, mode: "benchmark", result: "pass",
+    produced: { date: DATE, commit: "0000000", command: "bun run bench" },
+    files: [{ path: "bench.log", sha256: new Bun.CryptoHasher("sha256").update(log).digest("hex"), bytes: log.length, role: "measurement" }],
+  }) + "\n");
 }
 
 function withFixture(run: (root: string, decision: Record<string, unknown>) => void): void {

@@ -18,6 +18,11 @@
 
 - `scripts/check-skill-versions.ts` fails when a skill directory changed since the latest `v*` tag without a higher `metadata.version`. `--since REF` picks another baseline, and skills added after the tag are exempt.
 
+### Fixed
+
+- `constitution-tooling validate` compares a closeout's `tickets_completed` and `tickets_deferred` with the epic's actual `done` and `deferred` tickets in both directions, reporting unknown, duplicated, omitted, and contradictory entries, and checks `points_completed` against the actual completed tickets (TSK-012; warnings in previously archived epics). Closes #14.
+- `constitution-tooling validate` requires, at closeout, a matching evidence manifest with an explicit result for each `done` ticket accepted by `benchmark`, `stat_threshold`, `hitl_sil`, `visual_regression`, or `runbook_probe`, including supplementary modes (TSK-023). Previously archived epics are exempt. Closes #15.
+
 ## v0.1.0
 
 First versioned release of the constitutional framework skills. It contains a breaking change to the Stage 1 layout.

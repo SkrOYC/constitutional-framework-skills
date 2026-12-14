@@ -254,6 +254,18 @@ describe("migrate", () => {
 });
 
 describe("reconcile", () => {
+  function recordBenchmark(root: string, commit: string): void {
+    const evidence = join(root, ".constitution/evidence/FIX-C002");
+    mkdirSync(evidence, { recursive: true });
+    const log = "median 42 ms\n";
+    writeFileSync(join(evidence, "bench.log"), log);
+    writeFileSync(join(evidence, "manifest.yaml"), toBlockYaml({
+      owner: "FIX-C002", mode: "benchmark", result: "pass",
+      produced: { date: "2026-09-03", commit, command: "bun run bench" },
+      files: [{ path: "bench.log", sha256: new Bun.CryptoHasher("sha256").update(log).digest("hex"), bytes: log.length, role: "measurement" }],
+      pass_criteria: "The median stays under the NFC-01 goal.",
+    }) + "\n");
+  }
   function recordLiveProbe(root: string, commit: string): void {
     const command = "./scripts/drive-check.sh tests/notes/broken.md";
     const probe = Bun.spawnSync(["./scripts/drive-check.sh", "tests/notes/broken.md"], { cwd: root, stdout: "pipe", stderr: "pipe" });
@@ -295,6 +307,7 @@ describe("reconcile", () => {
       g("commit", "-qm", "FIX-C002 and FIX-C001 share a milestone");
       const sharedCommit = g("rev-parse", "HEAD").trim();
       recordLiveProbe(dir, sharedCommit);
+      recordBenchmark(dir, sharedCommit);
       const epicPath = `${dir}/.constitution/tasks/epics/EPIC-C-checking.yaml`;
       let epic = readFileSync(epicPath, "utf8").replace(/status: planned/g, "status: done");
       epic += `decisions:
@@ -378,6 +391,7 @@ closeout:
       // bench is owned by FIX-C002, the second of the epic's two tickets
       writeFileSync(`${dir}/scripts/bench.sh`, "#!/usr/bin/env bash\nexit 0\n"); writeFileSync(`${dir}/package.json`, readFileSync(`${dir}/package.json`, "utf8").replace('"typecheck": "tsc --noEmit"', '"typecheck": "tsc --noEmit",\n    "bench": "./scripts/bench.sh"')); g("add", "."); g("commit", "-q", "-m", "FIX-C002 bench command");
       recordLiveProbe(dir, g("rev-parse", "HEAD").trim());
+      recordBenchmark(dir, g("rev-parse", "HEAD").trim());
       const epicPath = `${dir}/.constitution/tasks/epics/EPIC-C-checking.yaml`;
       writeFileSync(epicPath, readFileSync(epicPath, "utf8").replace(/status: planned/g, "status: done") + `closeout:
   tickets_completed: [FIX-C001, FIX-C002]
