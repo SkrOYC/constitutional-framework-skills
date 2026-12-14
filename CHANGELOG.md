@@ -19,7 +19,7 @@
 
 ### Fixed
 
-- `constitution-tooling` TSK-010 no longer reports a duration in a ticket's acceptance evidence when its clause clearly describes product behavior, such as "drafts are deleted after 30 days", a retention window, a retry timeout, or a product deadline, including inside quoted product text. Any other time unit stays an error, and TSK-010 now also matches abbreviated units such as `2 wks`, `3 mos`, and `2-weeks` (#17).
+- `constitution-tooling` TSK-010 accepts a product duration in a ticket's acceptance evidence only when it appears inside a quoted fixture declared under the new `acceptance.product_durations`, whose `source` names an upstream constraint, capability, or job that states the same duration. Every other time unit is reported as on master, and TSK-010 now also matches abbreviated units such as `2 wks`, `3 mos`, `2-weeks`, and `3 working days` (#17).
 
 ## v0.1.0
 

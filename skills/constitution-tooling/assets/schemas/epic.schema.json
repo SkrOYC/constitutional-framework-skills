@@ -92,7 +92,21 @@
             "evidence": { "type": "string", "minLength": 1, "description": "Mode-specific evidence body" },
             "constraints": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/constraintId" }, "description": "Product constraint meters cited by benchmark or stat_threshold modes" },
             "prerequisite_paths": { "$ref": "common.schema.json#/$defs/artifactPaths", "description": "Repository artifacts that must be available before acceptance." },
-            "recipe": { "$ref": "common.schema.json#/$defs/slug", "description": "Name of the guidelines live_verification recipe a live_probe ticket runs; required exactly when live_probe is the mode or a supplementary mode (TSK-014)" }
+            "recipe": { "$ref": "common.schema.json#/$defs/slug", "description": "Name of the guidelines live_verification recipe a live_probe ticket runs; required exactly when live_probe is the mode or a supplementary mode (TSK-014)" },
+            "product_durations": {
+              "type": "array",
+              "minItems": 1,
+              "description": "Declared product-duration fixtures: quoted literals in acceptance.evidence that state a duration owned by an upstream product record. Only a time unit inside a quoted span that equals, or contains as a whole phrase, a valid declared literal is excused from TSK-010",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["literal", "source"],
+                "properties": {
+                  "literal": { "type": "string", "minLength": 1, "description": "Exact fixture text, copied verbatim, that appears inside a quoted span of acceptance.evidence and carries the product duration" },
+                  "source": { "type": "string", "pattern": "^(?:NFC-[0-9]{2,3}|CAP-[0-9]{3}|JOB-[0-9]{2,3})$", "description": "Upstream product constraint, capability, or job that states the same duration" }
+                }
+              }
+            }
           }
         },
         "flows": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/slug" }, "uniqueItems": true },
