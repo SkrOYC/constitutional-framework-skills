@@ -4,15 +4,14 @@
 
 ### Fixed
 
+- `constitution-tooling validate` compares a closeout's `tickets_completed` and `tickets_deferred` with the epic's actual `done` and `deferred` tickets in both directions, reporting unknown, duplicated, omitted, and contradictory entries (TSK-012). In active and newly closing epics, `points_completed` is checked against the tickets that are actually `done`. Previously archived epics keep the earlier comparison of `points_completed` with the sum over the listed completed tickets as an error, with the same message; the new list comparisons, and a points mismatch that appears only against the actual `done` tickets, are warnings there. Closes #14.
+- `constitution-tooling validate` requires, at closeout, a matching evidence manifest with an explicit result for each `done` ticket accepted by `benchmark`, `stat_threshold`, `hitl_sil`, `visual_regression`, or `runbook_probe`, including supplementary modes (TSK-023). Previously archived epics are exempt. Closes #15.
 - `constitution-tooling render` marks a wave epic that has no available entry ticket, so a planned wave no longer presents an epic whose tickets are all blocked, waiting on blocked or deferred prerequisites, or deferred as work that can be dispatched. Waves, open points, and the longest chain are unchanged.
+- `constitution-tooling` INFO-CAL no longer counts a completed epic whose actuals record no attributed commits (zero diff lines, files, milestones, and review rounds) as measured zero work. Such epics are excluded from calibration and named on a separate INFO-CAL line as missing Git attribution, and their recorded actuals stay unchanged. A zero-line outcome with attributed commits still counts as measured.
 
 ### Changed
 
 - Devin Cloud uses one VM per epic lead. Only `execute-wave` creates child Devin sessions, one per epic lead; explorers, workers, reviewers, fixers, spec-patch workers, designers, and spikes are normal subagents inside the session that needs them, sharing its VM and checkout, and never commit or push. The transport-commit workaround for child branches is gone. Affected skills: `execute-epic-end-to-end`, `execute-wave`, `pr-review-fix-loop`, `interview`, `specifying-technical-implementation`, `reviewing-milestone-commits`, and `reviewing-pull-requests` move to 0.2.0; `defining-product-requirements`, `designing-solution-architecture`, and `planning-engineering-execution` move to 0.1.1 for the shared framework overview.
-
-### Fixed
-
-- `constitution-tooling` INFO-CAL no longer counts a completed epic whose actuals record no attributed commits (zero diff lines, files, milestones, and review rounds) as measured zero work. Such epics are excluded from calibration and named on a separate INFO-CAL line as missing Git attribution, and their recorded actuals stay unchanged. A zero-line outcome with attributed commits still counts as measured.
 
 ### Added
 

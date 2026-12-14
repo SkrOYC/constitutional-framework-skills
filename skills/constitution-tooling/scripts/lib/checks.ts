@@ -6,6 +6,7 @@ import { checkAcceptance } from "./acceptance.ts";
 import { matchesAny, overlaps } from "./glob.ts";
 import { STAGE_DIRS, exists, isStageId, readText, recordProblem, repositoryPath, sidecarTarget, walkRepo, type Finding, type Model, type Severity } from "./model.ts";
 import { deriveObligations } from "./obligations.ts";
+import { checkCloseoutMeasuredEvidence, checkCloseoutTicketLists } from "./closeout.ts";
 import { bunKeyHint, commandResolves, lockfileVersions } from "./repo.ts";
 import type { SchemaSet } from "./schema.ts";
 
@@ -493,8 +494,18 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
     if (d.closeout) {
       const done = new Set(tickets.filter((t) => t.status === "done").map((t) => t.id));
       (d.closeout.tickets_completed ?? []).forEach((id: string) => { if (!done.has(id)) out.push(f("TSK-012", "error", e.path, `closeout lists ${id} as completed but its status is not done`, "/closeout/tickets_completed")); });
-      const sum = tickets.filter((t) => (d.closeout.tickets_completed ?? []).includes(t.id)).reduce((a, t) => a + (t.effort ?? 0), 0);
-      if (sum !== d.closeout.points_completed) out.push(f("TSK-012", "error", e.path, `closeout says ${d.closeout.points_completed} points but completed tickets sum to ${sum}`, "/closeout/points_completed"));
+      const points = d.closeout.points_completed;
+      const sum = tickets.filter((t) => t.status === "done").reduce((a, t) => a + (t.effort ?? 0), 0);
+      const listedSum = tickets.filter((t) => (d.closeout.tickets_completed ?? []).includes(t.id)).reduce((a, t) => a + (t.effort ?? 0), 0);
+      if (validateAsActive) {
+        // Active and newly closing epics verify points against the tickets that are actually done.
+        if (sum !== points) out.push(f("TSK-012", "error", e.path, `closeout says ${points} points but completed tickets sum to ${sum}`, "/closeout/points_completed"));
+      } else {
+        // Previously archived epics keep the earlier listed-ticket comparison as an error, with its wording.
+        // Only a mismatch that comes purely from the actual-done basis is added, as a warning.
+        if (listedSum !== points) out.push(f("TSK-012", "error", e.path, `closeout says ${points} points but completed tickets sum to ${listedSum}`, "/closeout/points_completed"));
+        else if (sum !== points) out.push(f("TSK-012", "warning", e.path, `closeout says ${points} points but completed tickets sum to ${sum}`, "/closeout/points_completed"));
+      }
       // Catch what reconcile would route after the merge while the branch can still fix it.
       if (validateAsActive) {
         (d.closeout.settled ?? []).forEach((s: any, i: number) => { const why = s?.record ? recordProblem(m.cdir, s.record) : null; if (why) out.push(f("TSK-016", "error", e.path, `closeout settles ${s.record}, which reconcile cannot resolve: ${why}`, `/closeout/settled/${i}`)); });
@@ -537,6 +548,7 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
     if (missing.length) out.push(f("INFO-CAL", "info", ".constitution/tasks", `calibration: missing Git attribution for ${missing.map((e) => `EPIC-${e.data?.id}`).join(", ")}: actuals record no attributed commits, so the recorded diff may be unmeasured; excluded from calibration, recorded actuals left unchanged; check that the epic's commit subjects carry its ticket ids`));
   }
   out.push(...deriveObligations(m, { closingEpicIds }).findings);
+  out.push(...checkCloseoutTicketLists(m, closingEpicIds), ...checkCloseoutMeasuredEvidence(m, closingEpicIds));
   return out;
 };
 

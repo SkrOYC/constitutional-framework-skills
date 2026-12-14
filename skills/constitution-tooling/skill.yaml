@@ -5,4 +5,4 @@ metadata:
   family: 'ai-project-development-framework'
   stage: 'tooling'
   artifact: 'validation findings | generated critical-path.md | migrated or reconciled .constitution/'
-  version: '0.2.0'
+  version: '0.2.1'
