@@ -17,6 +17,10 @@
 
 - `scripts/check-skill-versions.ts` fails when a skill directory changed since the latest `v*` tag without a higher `metadata.version`. `--since REF` picks another baseline, and skills added after the tag are exempt.
 
+### Fixed
+
+- `constitution-tooling` TSK-010 no longer reports product durations in a ticket's acceptance evidence, such as a quoted retention text, a retry timeout, or a product deadline. Delivery estimates and schedule commitments are still errors (#17).
+
 ## v0.1.0
 
 First versioned release of the constitutional framework skills. It contains a breaking change to the Stage 1 layout.
