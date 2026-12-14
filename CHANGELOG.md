@@ -19,7 +19,7 @@
 
 ### Fixed
 
-- `constitution-tooling` TSK-010 no longer reports product durations in a ticket's acceptance evidence, such as a quoted retention text, a retry timeout, or a product deadline. Delivery estimates and schedule commitments are still errors (#17).
+- `constitution-tooling` TSK-010 no longer reports a duration in a ticket's acceptance evidence when its clause clearly describes product behavior, such as "drafts are deleted after 30 days", a retention window, a retry timeout, or a product deadline, including inside quoted product text. Any other time unit stays an error, and TSK-010 now also matches abbreviated units such as `2 wks`, `3 mos`, and `2-weeks` (#17).
 
 ## v0.1.0
 
