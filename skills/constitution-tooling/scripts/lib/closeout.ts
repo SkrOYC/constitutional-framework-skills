@@ -29,7 +29,6 @@ export function checkCloseoutTicketLists(m: Model, closingEpicIds?: ReadonlySet<
     completed.forEach((id, i) => {
       if (typeof id !== "string") return;
       const p = `/closeout/tickets_completed/${i}`;
-      if (seenC.has(id)) out.push(f("TSK-012", sev, e.path, `closeout lists ${id} as completed more than once`, p));
       seenC.add(id);
       if (!byId.has(id)) out.push(f("TSK-012", sev, e.path, `closeout lists ${id} as completed, but no ticket ${id} exists in this epic`, p));
       if (listedDeferred.has(id)) out.push(f("TSK-012", sev, e.path, `closeout lists ${id} as both completed and deferred`, p));

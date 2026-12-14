@@ -138,6 +138,39 @@ describe("closeout ticket lists match ticket statuses (#14)", () => {
     });
   });
 
+  test("an archived epic whose points match the actual done tickets but not the listed ones stays an error", () => {
+    archivedA((e) => { e.closeout.tickets_completed = []; }, (root) => {
+      expect(pointsFindings(root).map((x) => [x.severity, x.message])).toEqual([["error", "closeout says 2 points but completed tickets sum to 0"]]);
+      expect(validate(root).some((x) => x.severity === "error")).toBe(true);
+    });
+  });
+
+  test("an archived epic listing a ticket that is not done keeps the listed-sum points error", () => {
+    // FIX-A001 is done (2 points) but listed as planned, and a second planned ticket worth 3 is listed as completed.
+    archivedA((e) => {
+      e.tickets[0].status = "planned";
+      e.tickets.push({ ...structuredClone(e.tickets[0]), id: "FIX-A002", title: "Second tooling ticket", effort: 3 });
+      e.closeout.tickets_completed = ["FIX-A001", "FIX-A002"];
+      e.closeout.points_completed = 2;
+    }, (root) => {
+      const found = validate(root);
+      expect(pointsFindings(root).map((x) => [x.severity, x.message])).toEqual([["error", "closeout says 2 points but completed tickets sum to 5"]]);
+      expect(ids(found, "TSK-012").filter((x) => x.severity === "error" && x.message.includes("as completed but its status is not done")).length).toBe(2);
+    });
+  });
+
+  test("an archived epic listing a ticket that is not done, with points equal to the listed sum, keeps its master errors", () => {
+    archivedA((e) => {
+      e.tickets.push({ ...structuredClone(e.tickets[0]), id: "FIX-A002", title: "Second tooling ticket", effort: 3, status: "planned" });
+      e.closeout.tickets_completed = ["FIX-A001", "FIX-A002"];
+      e.closeout.points_completed = 5;
+    }, (root) => {
+      const found = validate(root);
+      expect(pointsFindings(root).every((x) => x.severity === "warning")).toBe(true);
+      expect(ids(found, "TSK-012").some((x) => x.severity === "error" && x.message === "closeout lists FIX-A002 as completed but its status is not done")).toBe(true);
+    });
+  });
+
   test("a previously archived epic with inconsistent historical lists only warns", () => {
     const root = mkdtempSync(join(tmpdir(), "constitution-closeout-hist-"));
     try {
