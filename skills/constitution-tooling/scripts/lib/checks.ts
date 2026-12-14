@@ -7,6 +7,7 @@ import { matchesAny, overlaps } from "./glob.ts";
 import { STAGE_DIRS, exists, isStageId, readText, recordProblem, repositoryPath, sidecarTarget, walkRepo, type Finding, type Model, type Severity } from "./model.ts";
 import { deriveObligations } from "./obligations.ts";
 import { checkCloseoutMeasuredEvidence, checkCloseoutTicketLists } from "./closeout.ts";
+import { TIME_RE, checkTicketDurations, upstreamRecords } from "./durations.ts";
 import { bunKeyHint, commandResolves, lockfileVersions } from "./repo.ts";
 import type { SchemaSet } from "./schema.ts";
 
@@ -396,7 +397,6 @@ const techSpecCheck: Check = (m) => {
 };
 
 // ---------- tasks ----------
-const TIME_RE = /\b\d+(?:\.\d+)?\s*(?:day|days|hour|hours|hr|hrs|week|weeks|month|months|sprint|sprints)\b|\b(?:due date|by end of|calendar week)\b/i;
 function reach(graph: Map<string, string[]>, from: string, to: string): boolean {
   const seen = new Set<string>(); const stack = [from];
   while (stack.length) { const n = stack.pop()!; if (n === to) return true; if (seen.has(n)) continue; seen.add(n); for (const d of graph.get(n) ?? []) stack.push(d); }
@@ -421,6 +421,7 @@ export function estimateLooksBackfilled(d: any): boolean {
   return source === "planned" && typeof d?.estimated_diff_lines === "number" && typeof actual === "number" && d.estimated_diff_lines === actual;
 }
 const tasksCheck: Check = (m, { closingEpicIds }) => {
+  const durations = { upstream: upstreamRecords(m) };
   const out: Finding[] = [];
   const acr = m.constitution?.data?.acronym;
   const guidelinesCmds = new Set((m.guidelines?.data?.verification_commands ?? []).map((v: any) => v.command));
@@ -485,8 +486,9 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
           else if (live.every((ev) => ev.manifest!.data?.result === undefined)) out.push(f("TSK-019", "error", e.path, `${t.id} is done, but its live_probe evidence records no result`, `${p}/status`));
         }
       }
-      const text = JSON.stringify([t.title, t.description, t.acceptance?.evidence, t.stop_conditions]);
-      const tm = TIME_RE.exec(text); if (tm) out.push(f("TSK-010", "error", e.path, `${t.id} carries a time unit ("${tm[0]}"); estimates are points, never time`, p));
+      const checked = checkTicketDurations(t, durations);
+      if (checked.match) out.push(f("TSK-010", "error", e.path, `${t.id} carries a time unit ("${checked.match}"); estimates are points, never time`, p));
+      for (const why of checked.problems) out.push(f("TSK-010", "error", e.path, `${t.id} ${why}`, `${p}/acceptance/product_durations`));
       if (e.active && t.status !== "done" && t.status !== "deferred") { totalTickets++; if (t.effort === 8) total8++; }
     });
     const tc = findCycle(tgraph); if (tc) out.push(f("TSK-002", "error", e.path, `ticket dependency cycle: ${tc.join(" -> ")}`));
