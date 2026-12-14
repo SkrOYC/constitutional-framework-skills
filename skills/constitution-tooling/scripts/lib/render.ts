@@ -162,28 +162,32 @@ export function planActive(m: Model): ActivePlan {
  * Ticket availability inside one epic, independent of wave membership.
  * A ticket is an entry ticket when it is unfinished (not done, not deferred) and every in-epic dependency is done.
  * It is startable when it is an entry ticket and is not `blocked`. When no entry ticket is startable, the epic has
- * no available entry ticket: every entry is explicitly blocked, or its unfinished work waits on blocked or deferred
- * prerequisites. A planning signal only; it never changes waves, points, or the longest chain.
+ * no available entry ticket: every entry is explicitly blocked, or its unfinished work waits on unfinished
+ * prerequisites. `blocked` lists every unfinished ticket whose own status is `blocked`, whether or not it is an entry;
+ * `waiting` lists the other unfinished tickets that are not entries. `awaitingCloseout` is true when no ticket is
+ * unfinished (all are done or deferred). A planning signal only; it never changes waves, points, or the longest chain.
  */
-export function ticketAvailability(tickets: TicketView[]): { startable: string[]; heldEntries: string[]; waiting: string[]; noAvailableEntry: boolean } {
+export function ticketAvailability(tickets: TicketView[]): { startable: string[]; heldEntries: string[]; blocked: string[]; waiting: string[]; noAvailableEntry: boolean; awaitingCloseout: boolean } {
   const byId = new Map(tickets.map((ticket) => [ticket.id, ticket]));
   const unfinished = tickets.filter((ticket) => ticket.status !== "done" && ticket.status !== "deferred");
   const entries = unfinished.filter((ticket) => ticket.deps.every((dependency) => byId.get(dependency)?.status === "done"));
   const startable = entries.filter((ticket) => ticket.status !== "blocked").map((ticket) => ticket.id);
   const heldEntries = entries.filter((ticket) => ticket.status === "blocked").map((ticket) => ticket.id);
   const entryIds = new Set(entries.map((ticket) => ticket.id));
-  const waiting = unfinished.filter((ticket) => !entryIds.has(ticket.id)).map((ticket) => ticket.id);
-  return { startable, heldEntries, waiting, noAvailableEntry: startable.length === 0 };
+  const blocked = unfinished.filter((ticket) => ticket.status === "blocked").map((ticket) => ticket.id);
+  const waiting = unfinished.filter((ticket) => !entryIds.has(ticket.id) && ticket.status !== "blocked").map((ticket) => ticket.id);
+  return { startable, heldEntries, blocked, waiting, noAvailableEntry: startable.length === 0, awaitingCloseout: unfinished.length === 0 };
 }
 
 function availabilityNote(epic: EpicView): string {
   const availability = ticketAvailability(epic.tickets);
   if (!availability.noAvailableEntry) return "";
+  if (availability.awaitingCloseout) return " — awaiting closeout (no unfinished tickets)";
   const parts = [
-    availability.heldEntries.length ? `blocked: ${availability.heldEntries.join(", ")}` : "",
+    availability.blocked.length ? `blocked: ${availability.blocked.join(", ")}` : "",
     availability.waiting.length ? `waiting on unfinished prerequisites: ${availability.waiting.join(", ")}` : "",
   ].filter(Boolean);
-  return ` — no available entry ticket (${parts.join("; ") || "no unfinished tickets"})`;
+  return ` — no available entry ticket (${parts.join("; ")})`;
 }
 
 function cell(value: string): string {
@@ -245,7 +249,9 @@ export function renderCriticalPath(m: Model): string {
   if (chain.some((id) => outOfBand.some((view) => view.id === id))) lines.push("The chain includes active out-of-band prerequisites for dependency analysis. Their dependents remain blocked from waves until those prerequisites complete.", "");
   if (incompleteChain) lines.push("Epics with missing, cyclic, or conflicting prerequisites are excluded from the chain calculation; see blocked work.", "");
   lines.push("## Waves", "", "An epic joins a wave when every dependency is completed or sits in an earlier wave and it is scope-disjoint from every other epic in the wave. Active out-of-band prerequisites, missing dependencies, and cycles block it and its dependents. A wave of one is a serial segment.", "");
-  if (waves.some((wave) => wave.some((view) => ticketAvailability(view.tickets).noAvailableEntry))) lines.push("Wave membership follows dependency order and scope, not ticket availability. An epic marked `no available entry ticket` stays in its wave, but it has no entry ticket that can start now: an entry ticket is an unfinished ticket whose in-epic dependencies are done, and here every entry ticket is `blocked`, or no entry ticket exists because the remaining unfinished tickets wait on unfinished prerequisites or no unfinished ticket is left. This is a planning signal, not a gate.", "");
+  const availabilities = waves.flat().map((view) => ticketAvailability(view.tickets));
+  if (availabilities.some((a) => a.noAvailableEntry && !a.awaitingCloseout)) lines.push("Wave membership follows dependency order and scope, not ticket availability. An epic marked `no available entry ticket` stays in its wave, but it has no entry ticket that can start now: an entry ticket is an unfinished ticket whose in-epic dependencies are done, and here every entry ticket is `blocked`, or no entry ticket exists because the remaining unfinished tickets wait on unfinished prerequisites. Tickets listed as blocked have status `blocked`, whatever their dependencies. This is a planning signal, not a gate.", "");
+  if (availabilities.some((a) => a.awaitingCloseout)) lines.push("An epic marked `awaiting closeout` has no unfinished ticket left: every ticket is done or deferred, so it is not held, it waits for its closeout and archival.", "");
   lines.push("| Wave | Epic | Kind | Open points | Owns | May patch | Depends on |", "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |");
   for (const [index, wave] of waves.entries()) for (const view of wave) lines.push(`| ${index + 1} | EPIC-${view.id} ${view.name}${availabilityNote(view)} | ${view.kind} | ${view.points} | ${view.paths.map((path) => `\`${path}\``).join(", ") || "—"} | ${view.patchable.map((path) => `\`${path}\``).join(", ") || "—"} | ${view.deps.map((dependency) => `EPIC-${dependency}`).join(", ") || "—"} |`);
   if (!waves.length) lines.push("| — | — | — | — | — | — | — |");

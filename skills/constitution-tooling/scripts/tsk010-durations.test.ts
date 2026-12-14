@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { validate } from "./cli.ts";
@@ -394,4 +394,82 @@ describe("TSK-010 declared product durations", () => {
   test("a word-number duration such as \"two weeks\" is not matched, as on master", () => {
     expect(errors("Then two weeks")).toEqual([]);
   });
+});
+
+describe("TSK-010 follow-ups from the PR #23 reviews", () => {
+  const RETRY = "5 days then retry stops";
+  const COUNT = { scale: "Count of retries", goal: 1, fail: 2 };
+
+  test("the tail of a range or decimal comma is never excused (repro)", () => {
+    const o = { decl: decl([RETRY, "NFC-02"]), upstream: "Retry stops after 5 days", thresholds: COUNT };
+    expect(errors(`Then "Implementation takes 3-5 days then retry stops"`, o)).toContain("TSK-010");
+    // Control: the same declaration excuses the duration when it is not part of a range.
+    expect(errors(`Then "Implementation takes 5 days then retry stops"`, o)).toEqual([]);
+  });
+
+  for (const prefix of ["3–5", "3—5", "2,5", "3/5", "3 - 5", "3, 5"]) {
+    test(`range or decimal tail is rejected: ${prefix} days`, () => {
+      expect(errors(`Then "Retry runs ${prefix} days then retry stops"`, { decl: decl([RETRY, "NFC-02"]), upstream: "Retry stops after 5 days", thresholds: COUNT })).toContain("TSK-010");
+    });
+  }
+
+  test("a range in the source statement does not state its tail", () => {
+    const lit = "Retry stops after 5 days";
+    expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Retry stops after 3-5 days", thresholds: COUNT })).toContain("TSK-010");
+    expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Retry stops after 2,5 days", thresholds: COUNT })).toContain("TSK-010");
+    expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Retry stops after 5 days", thresholds: COUNT })).toEqual([]);
+  });
+
+  test("sprints cannot be stated by a source, through the scale or the statement", () => {
+    const lit = "Release after 12 sprints of work";
+    expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Release cadence.", thresholds: { scale: "Sprints completed", goal: 12, fail: 20 } })).toContain("TSK-010");
+    expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Release after 12 sprints of work.", thresholds: COUNT })).toContain("TSK-010");
+  });
+
+  test("a string goal backs a literal only when it is nothing but a duration", () => {
+    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are purged.", thresholds: { scale: "Retention", goal: "99.9% per 30 days", fail: 45 } })).toContain("TSK-010");
+    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are purged.", thresholds: { scale: "Retention", goal: "within 30 days", fail: 45 } })).toContain("TSK-010");
+    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are purged.", thresholds: { scale: "Retention", goal: "30 days", fail: 45 } })).toEqual([]);
+  });
+
+  test("mo and mos match in any letter case, as on master; full unit words stay case-insensitive", () => {
+    expect(errors("Then the call quality is 3 MOS")).toContain("TSK-010");
+    expect(errors("Then the call quality is 3 Mos")).toContain("TSK-010");
+    expect(errors("Then build takes 3 mos")).toContain("TSK-010");
+    expect(errors("Then build takes 3 mo")).toContain("TSK-010");
+    expect(errors("Then build takes 3 MONTHS")).toContain("TSK-010");
+    expect(errors("Then build takes 3 Days")).toContain("TSK-010");
+    expect(errors("Then the DUE DATE is shown")).toContain("TSK-010");
+  });
+
+  test("an uppercase MOS scale does not supply a month unit to a numeric goal", () => {
+    const lit = "Rate the call after 4 mos of use";
+    expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Call quality.", thresholds: { scale: "MOS rating", goal: 4, fail: 3 } })).toContain("TSK-010");
+    expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Call quality.", thresholds: { scale: "mos until review", goal: 4, fail: 6 } })).toEqual([]);
+  });
+});
+
+describe("TSK-010 matches mo and mos in any letter case, as on master (PR #25 review)", () => {
+  const CASES = ["3 Mo", "6 Mos", "2 MOS", "3-MO", "2 mOS"];
+  const title = (text: string) => (e: string) => replaceOnce(e, "title: Render a table of contents from headings", `title: Ship in ${text}`);
+  const stop = (text: string) => (e: string) => replaceOnce(e, "    flows: [render-note]", `    stop_conditions: ["Stop after ${text}"]\n    flows: [render-note]`);
+  for (const text of CASES) {
+    test(`rejected in a title: ${text}`, () => { expect(errors(null, { upstream: null, edit: title(text) })).toContain("TSK-010"); });
+    test(`rejected in stop_conditions: ${text}`, () => { expect(errors(null, { upstream: null, edit: stop(text) })).toContain("TSK-010"); });
+    test(`rejected in acceptance evidence: ${text}`, () => { expect(errors(`Then build takes ${text}`, { upstream: null })).toContain("TSK-010"); });
+    test(`rejected in a spike: ${text}`, () => {
+      const dir = mkdtempSync(join(tmpdir(), "tsk010-spike-"));
+      try {
+        cpSync(FIX, dir, { recursive: true });
+        const spikes = join(dir, ".constitution/spikes");
+        mkdirSync(spikes, { recursive: true });
+        const existing = readdirSync(spikes).filter((name: string) => name.endsWith(".md"));
+        const target = existing.length ? join(spikes, existing[0]) : join(spikes, "SPIKE-99-case.md");
+        const base = existing.length ? readFileSync(target, "utf8") : "# Spike\n";
+        writeFileSync(target, base + `\nBudget: ${text}.\n`);
+        const found = validate(dir).filter((x) => x.id === "TSK-010" && x.severity === "error" && x.file.startsWith(".constitution/spikes/"));
+        expect(found.length).toBeGreaterThan(0);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+  }
 });

@@ -1237,7 +1237,7 @@ describe("estimate hygiene", () => {
     const found = await checksWith(() => {});
     expect(found.find((x) => x.id === "INFO-CAL")?.message).toBe("calibration: actual/estimate = 0.91 over 2 completed epics; 0 excluded");
     const migrated = await checksWith((m) => { m.epics.find((e: any) => e.data.id === "A").data.estimate_source = "migrated"; });
-    expect(migrated.find((x) => x.id === "INFO-CAL")?.message).toBe("calibration: actual/estimate = 0.95 over 1 completed epics; 1 excluded");
+    expect(migrated.find((x) => x.id === "INFO-CAL")?.message).toBe("calibration: actual/estimate = 0.95 over 1 completed epic; 1 excluded");
   });
 
   test("TSK-015 warns on a missing active estimate and a planned estimate equal to actuals", async () => {
@@ -1264,7 +1264,7 @@ describe("estimate hygiene", () => {
       expect(text).toContain("  - id: FIX-A001\n    title: Test runner, lint, and typecheck wired");
       const after = validate(dir);
       expect(after.some((x) => x.id === "TSK-015")).toBe(false);
-      expect(after.find((x) => x.id === "INFO-CAL")?.message).toBe("calibration: actual/estimate = 0.95 over 1 completed epics; 1 excluded");
+      expect(after.find((x) => x.id === "INFO-CAL")?.message).toBe("calibration: actual/estimate = 0.95 over 1 completed epic; 1 excluded");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
@@ -1272,7 +1272,7 @@ describe("estimate hygiene", () => {
 
   test("INFO-CAL excludes an epic whose zero actuals record no attributed commits and names it", async () => {
     const found = await checksWith((m) => zeroActuals(m.epics.find((e: any) => e.data.id === "A")));
-    expect(found.find((x) => x.id === "INFO-CAL")?.message).toBe("calibration: actual/estimate = 0.95 over 1 completed epics; 1 excluded");
+    expect(found.find((x) => x.id === "INFO-CAL")?.message).toBe("calibration: actual/estimate = 0.95 over 1 completed epic; 1 excluded");
     const missing = found.filter((x) => x.id === "INFO-CAL" && x.message.includes("missing Git attribution"));
     expect(missing.map((x) => x.severity)).toEqual(["info"]);
     expect(missing[0]?.message).toContain("EPIC-A");
@@ -1286,6 +1286,26 @@ describe("estimate hygiene", () => {
     expect(missing?.message).toContain("EPIC-A");
     expect(missing?.message).toContain("EPIC-B");
     expect(found.filter((x) => x.severity !== "info")).toEqual([]);
+  });
+
+  test("INFO-CAL names as missing attribution only epics that attribution alone excludes", async () => {
+    // EPIC-A is already excluded as migrated; zero actuals there are not reported as missing attribution.
+    const migrated = await checksWith((m) => { const a = m.epics.find((e: any) => e.data.id === "A"); a.data.estimate_source = "migrated"; zeroActuals(a); });
+    expect(migrated.find((x) => x.id === "INFO-CAL")?.message).toBe("calibration: actual/estimate = 0.95 over 1 completed epic; 1 excluded");
+    expect(migrated.some((x) => x.message.includes("missing Git attribution"))).toBe(false);
+    const both = await checksWith((m) => { const a = m.epics.find((e: any) => e.data.id === "A"); a.data.estimate_source = "backfilled"; zeroActuals(a); zeroActuals(m.epics.find((e: any) => e.data.id === "B")); });
+    const missing = both.filter((x) => x.id === "INFO-CAL" && x.message.includes("missing Git attribution"));
+    expect(missing.length).toBe(1);
+    expect(missing[0]?.message).toContain("EPIC-B");
+    expect(missing[0]?.message).not.toContain("EPIC-A");
+    expect(both.find((x) => x.id === "INFO-CAL")?.message).toBe("calibration: no completed epic has a planned estimate and measured actuals; 2 excluded");
+  });
+
+  test("INFO-CAL uses the plural only for more than one epic", async () => {
+    const found = await checksWith(() => {});
+    expect(found.find((x) => x.id === "INFO-CAL")?.message).toBe("calibration: actual/estimate = 0.91 over 2 completed epics; 0 excluded");
+    const one = await checksWith((m) => { m.epics.find((e: any) => e.data.id === "A").data.estimate_source = "migrated"; });
+    expect(one.find((x) => x.id === "INFO-CAL")?.message).toMatch(/over 1 completed epic; /);
   });
 
   test("INFO-CAL keeps a measured zero-line outcome that has attributed commits", async () => {
@@ -1308,7 +1328,7 @@ describe("estimate hygiene", () => {
       expect(before).toContain("diff_lines: 0, files_touched: 0, milestones: 0, review_rounds: 0");
       const r = Bun.spawnSync(["bun", "run", resolve(import.meta.dir, "cli.ts"), "validate", "--root", dir], { stdout: "pipe", stderr: "pipe" });
       expect(r.exitCode).toBe(0);
-      expect(r.stdout.toString()).toContain("calibration: actual/estimate = 0.95 over 1 completed epics; 1 excluded");
+      expect(r.stdout.toString()).toContain("calibration: actual/estimate = 0.95 over 1 completed epic; 1 excluded");
       expect(r.stdout.toString()).toContain("missing Git attribution");
       expect(readFileSync(epicA, "utf8")).toBe(before);
     } finally { rmSync(dir, { recursive: true, force: true }); }

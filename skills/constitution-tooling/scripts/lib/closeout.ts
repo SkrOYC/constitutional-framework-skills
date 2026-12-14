@@ -30,7 +30,7 @@ export function checkCloseoutTicketLists(m: Model, closingEpicIds?: ReadonlySet<
       if (typeof id !== "string") return;
       const p = `/closeout/tickets_completed/${i}`;
       seenC.add(id);
-      if (!byId.has(id)) out.push(f("TSK-012", sev, e.path, `closeout lists ${id} as completed, but no ticket ${id} exists in this epic`, p));
+      // An unknown id is reported once, by the earlier "status is not done" error (an error at every epic age), which names the missing ticket.
       if (listedDeferred.has(id)) out.push(f("TSK-012", sev, e.path, `closeout lists ${id} as both completed and deferred`, p));
     });
     const seenD = new Set<string>();
@@ -42,6 +42,8 @@ export function checkCloseoutTicketLists(m: Model, closingEpicIds?: ReadonlySet<
       seenD.add(id);
       const t = byId.get(id);
       if (!t) out.push(f("TSK-012", sev, e.path, `closeout lists ${id} as deferred, but no ticket ${id} exists in this epic`, p));
+      // A done ticket listed in both lists is already reported once as "both completed and deferred".
+      else if (t.status === "done" && listedCompleted.has(id)) return;
       else if (t.status !== "deferred") out.push(f("TSK-012", sev, e.path, `closeout lists ${id} as deferred but its status is ${t.status}`, p));
     });
     tickets.forEach((t, i) => {

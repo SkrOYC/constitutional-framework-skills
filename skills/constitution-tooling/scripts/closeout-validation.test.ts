@@ -77,13 +77,16 @@ describe("closeout ticket lists match ticket statuses (#14)", () => {
 
   test("a completed entry naming a ticket that does not exist is TSK-012", () => {
     const { findings } = withEpicD((e) => { e.tickets[0].status = "done"; e.closeout = closeout({ tickets_completed: ["FIX-D001", "FIX-D998"] }); });
-    expect(ids(findings, "TSK-012").some((x) => x.message.includes("FIX-D998 as completed, but no ticket FIX-D998 exists"))).toBe(true);
+    // Reported once: master's "status is not done" error, naming the missing ticket, at the entry's index.
+    expect(ids(findings, "TSK-012").filter((x) => x.message.includes("FIX-D998")).map((x) => [x.severity, x.pointer, x.message])).toEqual([
+      ["error", "/closeout/tickets_completed/1", "closeout lists FIX-D998 as completed but its status is not done: no ticket FIX-D998 exists in this epic"],
+    ]);
   });
 
   test("a deferred entry for a ticket whose status is not deferred is TSK-012", () => {
     const { findings } = withEpicD((e) => { e.tickets[0].status = "done"; e.closeout = closeout({ tickets_deferred: [{ id: "FIX-D001", route: "tasks", reason: "Example" }] }); });
-    expect(ids(findings, "TSK-012").map((x) => x.message)).toContain("closeout lists FIX-D001 as deferred but its status is done");
-    expect(ids(findings, "TSK-012").map((x) => x.message)).toContain("closeout lists FIX-D001 as both completed and deferred");
+    // A done ticket in both lists is reported once, as both completed and deferred.
+    expect(ids(findings, "TSK-012").map((x) => [x.pointer, x.message])).toEqual([["/closeout/tickets_completed/0", "closeout lists FIX-D001 as both completed and deferred"]]);
   });
 
   test("a duplicated deferred entry is TSK-012", () => {
@@ -264,5 +267,49 @@ describe("closeout evidence for measured modes (#15)", () => {
       expect(ids(validate(root), "TSK-023")).toEqual([]);
       expect(ids(whileClosing(root, ["A"]), "TSK-023").map((x) => x.severity)).toEqual(["error"]);
     } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+});
+
+describe("closeout follow-ups from the PR #24 review", () => {
+  const archived = (edit: (epic: any) => void, run: (root: string) => void) => {
+    const root = mkdtempSync(join(tmpdir(), "constitution-closeout-followup-"));
+    try {
+      cpSync(FIX, root, { recursive: true });
+      const path = join(root, ".constitution/tasks/completed/EPIC-A-tooling.yaml");
+      const epic: any = loadYamlFile(path);
+      edit(epic);
+      writeFileSync(path, toBlockYaml(epic) + "\n");
+      run(root);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  };
+
+  test("an unknown completed id in an archived epic stays one error, with master's text as its prefix", () => {
+    archived((e) => { e.closeout.tickets_completed.push("FIX-A999"); }, (root) => {
+      const found = ids(validate(root), "TSK-012").filter((x) => x.message.includes("FIX-A999"));
+      expect(found.map((x) => [x.severity, x.pointer])).toEqual([["error", "/closeout/tickets_completed/1"]]);
+      expect(found[0]?.message.startsWith("closeout lists FIX-A999 as completed but its status is not done")).toBe(true);
+      expect(ids(whileClosing(root, ["A"]), "TSK-012").filter((x) => x.message.includes("FIX-A999")).map((x) => x.severity)).toEqual(["error"]);
+    });
+  });
+
+  test("a listed ticket that exists but is not done keeps master's exact message, now with the entry index", () => {
+    archived((e) => {
+      e.tickets.push({ ...structuredClone(e.tickets[0]), id: "FIX-A002", title: "Second tooling ticket", effort: 3, status: "planned" });
+      e.closeout.tickets_completed = ["FIX-A001", "FIX-A002"];
+      e.closeout.points_completed = 5;
+    }, (root) => {
+      const found = ids(validate(root), "TSK-012").filter((x) => x.message.includes("FIX-A002"));
+      expect(found.map((x) => [x.severity, x.pointer, x.message])).toEqual([["error", "/closeout/tickets_completed/1", "closeout lists FIX-A002 as completed but its status is not done"]]);
+    });
+  });
+
+  test("a done ticket in both lists of an archived epic is one warning; a deferred one in both keeps master's error", () => {
+    archived((e) => { e.closeout.tickets_deferred = [{ id: "FIX-A001", route: "tasks", reason: "Example" }]; }, (root) => {
+      expect(ids(validate(root), "TSK-012").map((x) => [x.severity, x.message])).toEqual([["warning", "closeout lists FIX-A001 as both completed and deferred"]]);
+    });
+    archived((e) => { e.tickets[0].status = "deferred"; e.closeout.tickets_deferred = [{ id: "FIX-A001", route: "tasks", reason: "Example" }]; }, (root) => {
+      const found = ids(validate(root), "TSK-012");
+      expect(found.some((x) => x.severity === "error" && x.message === "closeout lists FIX-A001 as completed but its status is not done")).toBe(true);
+    });
   });
 });
