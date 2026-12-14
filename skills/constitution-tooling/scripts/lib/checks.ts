@@ -524,11 +524,17 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
   }
   const completed = m.epics.filter((e) => !e.active);
   if (m.present.tasks && completed.length) {
-    const usable = completed.filter((e) => (e.data?.estimate_source ?? "planned") === "planned" && e.data?.estimated_diff_lines > 0 && typeof e.data?.closeout?.actuals?.diff_lines === "number" && !estimateLooksBackfilled(e.data));
+    // Reconcile writes zero diff lines, files, milestones, and review rounds when no commit subject names a complete
+    // ticket id. That is missing attribution, not a measured outcome; a zero-line epic with attributed commits is measured.
+    const unattributed = (e: (typeof completed)[number]) => { const a = e.data?.closeout?.actuals; return !!a && a.diff_lines === 0 && a.files_touched === 0 && a.milestones === 0 && a.review_rounds === 0; };
+    const usable = completed.filter((e) => (e.data?.estimate_source ?? "planned") === "planned" && e.data?.estimated_diff_lines > 0 && typeof e.data?.closeout?.actuals?.diff_lines === "number" && !estimateLooksBackfilled(e.data) && !unattributed(e));
     const est = usable.reduce((a, e) => a + e.data.estimated_diff_lines, 0);
     const act = usable.reduce((a, e) => a + e.data.closeout.actuals.diff_lines, 0);
     const excluded = completed.length - usable.length;
-    out.push(f("INFO-CAL", "info", ".constitution/tasks", usable.length ? `calibration: actual/estimate = ${(act / est).toFixed(2)} over ${usable.length} completed epics; ${excluded} excluded` : `calibration: no completed epic has a planned estimate and actuals; ${excluded} excluded`));
+    const missing = completed.filter(unattributed);
+    const none = missing.length ? "calibration: no completed epic has a planned estimate and measured actuals" : "calibration: no completed epic has a planned estimate and actuals";
+    out.push(f("INFO-CAL", "info", ".constitution/tasks", usable.length ? `calibration: actual/estimate = ${(act / est).toFixed(2)} over ${usable.length} completed epics; ${excluded} excluded` : `${none}; ${excluded} excluded`));
+    if (missing.length) out.push(f("INFO-CAL", "info", ".constitution/tasks", `calibration: missing Git attribution for ${missing.map((e) => `EPIC-${e.data?.id}`).join(", ")}: actuals record no attributed commits, so the recorded diff may be unmeasured; excluded from calibration, recorded actuals left unchanged; check that the epic's commit subjects carry its ticket ids`));
   }
   out.push(...deriveObligations(m, { closingEpicIds }).findings);
   return out;

@@ -6,6 +6,10 @@
 
 - Devin Cloud uses one VM per epic lead. Only `execute-wave` creates child Devin sessions, one per epic lead; explorers, workers, reviewers, fixers, spec-patch workers, designers, and spikes are normal subagents inside the session that needs them, sharing its VM and checkout, and never commit or push. The transport-commit workaround for child branches is gone. Affected skills: `execute-epic-end-to-end`, `execute-wave`, `pr-review-fix-loop`, `interview`, `specifying-technical-implementation`, `reviewing-milestone-commits`, and `reviewing-pull-requests` move to 0.2.0; `defining-product-requirements`, `designing-solution-architecture`, and `planning-engineering-execution` move to 0.1.1 for the shared framework overview.
 
+### Fixed
+
+- `constitution-tooling` INFO-CAL no longer counts a completed epic whose actuals record no attributed commits (zero diff lines, files, milestones, and review rounds) as measured zero work. Such epics are excluded from calibration and named on a separate INFO-CAL line as missing Git attribution, and their recorded actuals stay unchanged. A zero-line outcome with attributed commits still counts as measured.
+
 ### Added
 
 - `scripts/check-skill-versions.ts` fails when a skill directory changed since the latest `v*` tag without a higher `metadata.version`. `--since REF` picks another baseline, and skills added after the tag are exempt.
