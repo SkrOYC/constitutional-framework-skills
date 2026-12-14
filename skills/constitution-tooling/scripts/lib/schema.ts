@@ -1,6 +1,6 @@
 // Minimal JSON Schema validator for the keyword subset the constitution schemas use.
 // Supported: type, properties, required, additionalProperties, items, enum, const, pattern,
-// minimum, maximum, minItems, uniqueItems, minLength, $ref (local and cross-file), $defs.
+// minimum, maximum, minItems, uniqueItems, minLength, $ref (local and cross-file), $defs, anyOf.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -41,6 +41,11 @@ export class SchemaSet {
 
   private check(schema: Schema, file: string, value: unknown, pointer: string, errors: SchemaError[], depth: number): void {
     if (depth > 64) throw new Error("schema recursion too deep");
+    if (Array.isArray(schema.anyOf)) {
+      const ok = schema.anyOf.some((sub: Schema) => { const e: SchemaError[] = []; this.check(sub, file, value, pointer, e, depth + 1); return e.length === 0; });
+      if (!ok) errors.push({ pointer, message: `does not match any of ${schema.anyOf.length} allowed forms` });
+      return;
+    }
     if (schema.$ref) {
       const { schema: target, file: targetFile } = this.resolve(schema.$ref, file);
       // Sibling keywords beside $ref apply too (2020-12 semantics).

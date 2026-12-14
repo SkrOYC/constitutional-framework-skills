@@ -15,7 +15,12 @@ interface Options {
   decl?: [string, string][];
   /** Upstream constraint NFC-02 statement added to product/constraints.yaml; null adds none. */
   upstream?: string | null;
-  /** Extra upstream capability statement. */
+  /** Constraint threshold fields of NFC-02. */
+  thresholds?: { scale: string; goal: number | string; fail: number | string };
+  /** NFC-02 assumption text. */
+  assumption?: string;
+  /** Raw replacement of the evidence block. */
+  evidenceRaw?: string;
   folded?: boolean;
   edit?: (epic: string) => string;
 }
@@ -34,11 +39,13 @@ function errors(line: string | null, o: Options = {}): string[] {
     const upstream = o.upstream === undefined ? "Private drafts are deleted 30 days after creation." : o.upstream;
     if (upstream !== null) {
       const cp = join(dir, ".constitution/product/constraints.yaml");
-      writeFileSync(cp, replaceOnce(readFileSync(cp, "utf8"), "deferred:", `  - id: NFC-02\n    class: privacy\n    statement: ${JSON.stringify(upstream)}\n    scale: Days until deletion\n    meter: Inspect stored drafts\n    goal: 30\n    fail: 45\n    certainty: assumed\n    assumption: Retention is a product rule.\ndeferred:`));
+      writeFileSync(cp, replaceOnce(readFileSync(cp, "utf8"), "deferred:", `  - id: NFC-02\n    class: privacy\n    statement: ${JSON.stringify(upstream)}\n    scale: ${o.thresholds?.scale ?? "Days until deletion"}\n    meter: Inspect stored drafts\n    goal: ${o.thresholds?.goal ?? 30}\n    fail: ${o.thresholds?.fail ?? 45}\n    certainty: assumed\n    assumption: ${o.assumption ?? "Retention is a product rule."}\ndeferred:`));
     }
     const ep = join(dir, EPIC);
     let y = readFileSync(ep, "utf8");
-    if (line !== null) {
+    if (o.evidenceRaw) {
+      y = replaceOnce(y, "      evidence: |\n        Given a Note with three heading levels\n        When the Operator runs fix render\n        " + THEN, o.evidenceRaw);
+    } else if (line !== null) {
       if (o.folded) {
         y = replaceOnce(y, "      evidence: |\n        Given a Note with three heading levels\n        When the Operator runs fix render\n        Then the Page starts with a nested list mirroring the headings",
           "      evidence: >\n        Given a Note with three heading levels\n        When the Operator runs fix render\n        " + line.replace(/\n/g, "\n        "));
@@ -203,8 +210,6 @@ const LEGIT: string[] = [
   "the session expires after 12 hours",
   "the token is valid for 24 hours",
   "the trial ends after 14 days",
-  "the payment due date is 30 days after issue",
-  "the invoice due date is 30 days after issue",
   "the retention window is 30 days",
   "the retry timeout is 2 hours",
   "the grace period lasts 7 days",
@@ -281,8 +286,9 @@ describe("TSK-010 declared product durations", () => {
   });
 
   test("a declaration whose upstream record states a different duration is an error", () => {
-    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are deleted 60 days after creation." })).toContain("TSK-010");
-    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are deleted promptly." })).toContain("TSK-010");
+    const other = { scale: "Days until deletion", goal: 60, fail: 90 };
+    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are deleted 60 days after creation.", thresholds: other })).toContain("TSK-010");
+    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are deleted promptly.", thresholds: other })).toContain("TSK-010");
   });
 
   test("a declaration that is only the duration, or is not quoted in the evidence, is an error", () => {
@@ -298,6 +304,60 @@ describe("TSK-010 declared product durations", () => {
   test("a capability can be the upstream record only when it states the same duration", () => {
     // CAP-002 in the bundled fixture states no duration, so it cannot back the fixture.
     expect(errors(REPRO, { decl: decl([RET, "CAP-002"]) })).toContain("TSK-010");
+  });
+
+  // Third review: schedule markers inside a declared literal are never excused.
+  for (const lit of ["Ship by end of sprint, delete after 30 days", "Due date passes 30 days after creation", "Calendar week view, delete after 30 days"]) {
+    test(`schedule marker inside a declared literal is rejected: ${lit}`, () => {
+      expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]) })).toContain("TSK-010");
+    });
+  }
+  for (const text of ["the payment due date is 30 days after issue", "the invoice due date is 30 days after issue"]) {
+    test(`"due date" stays reported even inside a declared product literal: ${text}`, () => {
+      expect(errors(`Then the Page shows "${text}"`, { decl: decl([text, "NFC-02"]), upstream: `The product rule is: ${text}.` })).toContain("TSK-010");
+    });
+  }
+
+  test("a constraint backs a literal through its threshold shape: scale names the unit, goal gives the number", () => {
+    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are purged." })).toEqual([]);
+    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are purged.", thresholds: { scale: "Hours until deletion", goal: 30, fail: 45 } })).toContain("TSK-010");
+  });
+
+  test("durations are not read from assumption or invented across fields", () => {
+    const none = { scale: "Count of drafts", goal: 30, fail: 45 };
+    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are purged.", thresholds: none, assumption: "Retention is 30 days by policy." })).toContain("TSK-010");
+    expect(errors(REPRO, { decl: RET_DECL, upstream: "Private drafts are purged after 30", thresholds: { scale: "days until deletion", goal: 7, fail: 9 } })).toContain("TSK-010");
+  });
+
+  test("a qualifier must match: business days do not match calendar days", () => {
+    const none = { scale: "Count of drafts", goal: 1, fail: 2 };
+    expect(errors('Then "Delete drafts after 30 business days"', { decl: decl(["Delete drafts after 30 business days", "NFC-02"]), upstream: "Drafts are deleted after 30 calendar days.", thresholds: none })).toContain("TSK-010");
+    expect(errors('Then "Delete drafts after 30 business days"', { decl: decl(["Delete drafts after 30 business days", "NFC-02"]), upstream: "Drafts are deleted after 30 business days.", thresholds: none })).toEqual([]);
+    expect(errors('Then "Delete drafts after 30 days"', { decl: decl(["Delete drafts after 30 days", "NFC-02"]), upstream: "Drafts are deleted after 30 business days.", thresholds: none })).toContain("TSK-010");
+  });
+
+  test("several durations in one literal: each must be stated by the source", () => {
+    const lit = "Delete drafts after 30 days and remind 2 weeks before";
+    expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Drafts are deleted after 30 days; a reminder is sent 2 weeks before." })).toEqual([]);
+    expect(errors(`Then "${lit}"`, { decl: decl([lit, "NFC-02"]), upstream: "Drafts are deleted after 30 days.", thresholds: { scale: "Count", goal: 1, fail: 2 } })).toContain("TSK-010");
+  });
+
+  test("a duration at the start of a line in a | block is reported (master missed it)", () => {
+    expect(errors(null, { evidenceRaw: "      evidence: |\n        Given a Note\n        5 days later Then x" })).toContain("TSK-010");
+  });
+
+  test("curly quotes delimit a declared fixture", () => {
+    expect(errors(`Then the Page shows “${RET}”`, { decl: RET_DECL })).toEqual([]);
+    expect(errors(`Then the Page shows “${RET}” and build takes 3 days`, { decl: RET_DECL })).toContain("TSK-010");
+  });
+
+  test("known gap: a deliberately declared estimate-shaped literal citing a record with the same duration passes", () => {
+    expect(errors('Then "implementation takes 30 days"', { decl: decl(["implementation takes 30 days", "NFC-02"]) })).toEqual([]);
+  });
+
+  test("a hyphenated unit needs no spaces: 3-hours is matched, step 3 - hours is not", () => {
+    expect(errors("Then step 3 - hours page renders")).toEqual([]);
+    expect(errors("Then build takes 3-hours")).toContain("TSK-010");
   });
 
   test("a word-number duration such as \"two weeks\" is not matched, as on master", () => {

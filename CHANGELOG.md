@@ -8,6 +8,8 @@
 - `constitution-tooling validate` requires, at closeout, a matching evidence manifest with an explicit result for each `done` ticket accepted by `benchmark`, `stat_threshold`, `hitl_sil`, `visual_regression`, or `runbook_probe`, including supplementary modes (TSK-023). Previously archived epics are exempt. Closes #15.
 - `constitution-tooling render` marks a wave epic that has no available entry ticket, so a planned wave no longer presents an epic whose tickets are all blocked, waiting on blocked or deferred prerequisites, or deferred as work that can be dispatched. Waves, open points, and the longest chain are unchanged.
 - `constitution-tooling` INFO-CAL no longer counts a completed epic whose actuals record no attributed commits (zero diff lines, files, milestones, and review rounds) as measured zero work. Such epics are excluded from calibration and named on a separate INFO-CAL line as missing Git attribution, and their recorded actuals stay unchanged. A zero-line outcome with attributed commits still counts as measured.
+- `constitution-tooling` TSK-010 accepts a product duration in a ticket's acceptance evidence only when it is a number+unit duration inside a quoted fixture declared under the new `acceptance.product_durations`, whose `source` names an upstream constraint, capability, or job that states the same duration in its `statement` or, for a constraint, in its thresholds (`goal`, `stretch`, `fail` with the unit from `scale`). "due date", "by end of", and "calendar week" are always reported. Every other time unit is reported as on master (#17).
+- `constitution-tooling` TSK-010 matching is stricter than before: it now also matches abbreviated units such as `2 wks` and `3 mos`, hyphenated units such as `2-weeks`, and units qualified by working, business, or calendar; it reports a duration at the start of a line in a `|` block scalar, which master missed because `JSON.stringify` turned the newline into the word character `n`; and spike files are matched with the same broader pattern. Existing constitutions may see new TSK-010 errors (#17).
 
 ### Changed
 
@@ -16,10 +18,6 @@
 ### Added
 
 - `scripts/check-skill-versions.ts` fails when a skill directory changed since the latest `v*` tag without a higher `metadata.version`. `--since REF` picks another baseline, and skills added after the tag are exempt.
-
-### Fixed
-
-- `constitution-tooling` TSK-010 accepts a product duration in a ticket's acceptance evidence only when it appears inside a quoted fixture declared under the new `acceptance.product_durations`, whose `source` names an upstream constraint, capability, or job that states the same duration. Every other time unit is reported as on master, and TSK-010 now also matches abbreviated units such as `2 wks`, `3 mos`, `2-weeks`, and `3 working days` (#17).
 
 ## v0.1.0
 

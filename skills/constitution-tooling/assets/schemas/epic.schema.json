@@ -103,7 +103,7 @@
                 "required": ["literal", "source"],
                 "properties": {
                   "literal": { "type": "string", "minLength": 1, "description": "Exact fixture text, copied verbatim, that appears inside a quoted span of acceptance.evidence and carries the product duration" },
-                  "source": { "type": "string", "pattern": "^(?:NFC-[0-9]{2,3}|CAP-[0-9]{3}|JOB-[0-9]{2,3})$", "description": "Upstream product constraint, capability, or job that states the same duration" }
+                  "source": { "anyOf": [{ "$ref": "common.schema.json#/$defs/constraintId" }, { "$ref": "common.schema.json#/$defs/capabilityId" }, { "$ref": "common.schema.json#/$defs/jobId" }], "description": "Upstream product constraint, capability, or job that states the same duration" }
                 }
               }
             }
