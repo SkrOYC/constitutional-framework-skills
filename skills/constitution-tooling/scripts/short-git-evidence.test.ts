@@ -12,7 +12,7 @@ const SOURCE = "EPIC-A#follow-up:42d715b6b4a0";
 interface Finding { id: string; severity: string; file: string; pointer?: string; message: string }
 
 function git(root: string, ...args: string[]): string {
-  const result = Bun.spawnSync(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  const result = Bun.spawnSync(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
   if (result.exitCode !== 0) throw new Error("Fixture git " + args.join(" ") + ": " + result.stderr.toString());
   return result.stdout.toString().trim();
 }

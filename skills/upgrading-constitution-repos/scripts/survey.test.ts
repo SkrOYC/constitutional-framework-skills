@@ -1,6 +1,6 @@
 // survey.ts is read-only; these tests cover its Stage 1 layout section against the constitution-tooling fixtures.
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -23,7 +23,7 @@ function repo(fixture: string): string {
   return d;
 }
 
-const survey = (root: string): any => JSON.parse(Bun.spawnSync(["bun", SURVEY, "--root", root, "--json"], { stdout: "pipe", stderr: "pipe" }).stdout.toString());
+const survey = (root: string, env: Record<string, string> = {}): any => JSON.parse(Bun.spawnSync(["bun", SURVEY, "--root", root, "--json"], { stdout: "pipe", stderr: "pipe", env: { ...process.env, ...env } }).stdout.toString());
 
 describe("survey layout section", () => {
   test("structured legacy repo: legacy layout, schema 1, reference classes from the dry run", () => {
@@ -93,6 +93,21 @@ describe("survey layout section", () => {
     expect(output).not.toContain("not run (skipped:");
   });
 
+  test("a structured legacy repo surveys as clear to plan when TMPDIR resolves through a symlink", () => {
+    const root = heldRepo();
+    const base = mkdtempSync(join(SCRATCH, "survey-tmpdir-"));
+    dirs.push(base);
+    const real = join(base, "realtmp");
+    const link = join(base, "linktmp");
+    mkdirSync(real);
+    symlinkSync(real, link);
+    const s = survey(root, { TMPDIR: link });
+    expect(s.layout.migrate_layout_dry_run_failed).toBe(false);
+    expect(s.validate.content_checks).toBe("ran on the post-move tree");
+    expect(readdirSync(real)).toEqual([]);
+    expect(verdict(root, "[]", { TMPDIR: link })).toContain("clear to plan");
+  });
+
   test("a fast-lane commit settling prd/ is reported as pending", () => {
     const root = repo("legacy-prd");
     git(root, "commit", "--allow-empty", "-qm", "Settle a capability\n\nConstitution-Lane: fast\nSettles: prd/capabilities.yaml#CAP-001\nEvidence: AGENTS.md");
@@ -110,9 +125,9 @@ function heldRepo(): string {
   return root;
 }
 
-function verdict(root: string, prs = "[]"): string {
+function verdict(root: string, prs = "[]", env: Record<string, string> = {}): string {
   const result = Bun.spawnSync(["bun", SURVEY, "--root", root], {
-    env: { ...process.env, PATH: `${root}/.git:${process.env.PATH}`, TEST_PRS: prs },
+    env: { ...process.env, PATH: `${root}/.git:${process.env.PATH}`, TEST_PRS: prs, ...env },
   });
   expect(result.exitCode).toBe(0);
   return result.stdout.toString();

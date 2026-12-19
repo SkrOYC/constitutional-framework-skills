@@ -472,16 +472,15 @@ export function migrateLayout(root: string, opts: { dryRun?: boolean } = {}): La
     const source = realpathSync(cdir);
     const link = firstSymlink(source);
     if (link) throw new LayoutMigrationError(`.constitution contains a symlink (${link}); migrate-layout --dry-run refuses to copy or write through symlinks; resolve or remove it and rerun`);
-    const scratch = mkdtempSync(join(tmpdir(), "constitution-migrate-layout-"));
+    const scratch = realpathSync(mkdtempSync(join(tmpdir(), "constitution-migrate-layout-")));
     try {
-      const scratchRoot = realpathSync(scratch);
       const migrated = join(scratch, ".constitution");
       cpSync(source, migrated, { recursive: true, dereference: false });
       const st = lstatSync(migrated);
-      if (st.isSymbolicLink() || !st.isDirectory() || !within(scratchRoot, realpathSync(migrated))) {
+      if (st.isSymbolicLink() || !st.isDirectory() || !within(scratch, realpathSync(migrated))) {
         throw new LayoutMigrationError("dry run refused: the scratch .constitution is not a real directory inside the scratch copy");
       }
-      applyMigration(migrated, edits, renames, (path) => assertScratchTarget(scratchRoot, path));
+      applyMigration(migrated, edits, renames, (path) => assertScratchTarget(scratch, path));
       result.post_move_validation = validateMigratedTree(absRoot, migrated);
     } finally {
       rmSync(scratch, { recursive: true, force: true });
