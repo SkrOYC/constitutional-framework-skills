@@ -119,7 +119,6 @@ export function scanPlainScalarDigitComments(text: string, firstLine = 1): Numer
   let blockIndent = -1;
   let openQuote: string | null = null;
   let flow = 0;
-  let rootScalar = false;
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
     if (openQuote) {
@@ -137,7 +136,7 @@ export function scanPlainScalarDigitComments(text: string, firstLine = 1): Numer
       if (rawIndent > blockIndent) continue;
       blockIndent = -1;
     }
-    if (rawIndent === 0 && (trimmed === "---" || trimmed === "...")) { rootScalar = false; continue; }
+    if (rawIndent === 0 && (trimmed === "---" || trimmed === "...")) continue;
     let indent = rawIndent;
     let rest = raw.slice(rawIndent);
     let item = false;
@@ -147,10 +146,6 @@ export function scanPlainScalarDigitComments(text: string, firstLine = 1): Numer
       rest = rest.slice(dash[0].length);
     }
     const hit = KEY_LINE.exec(rest);
-    if (!hit && !item) {
-      if (!rootScalar && rawIndent > 0) continue;
-      rootScalar = true;
-    }
     const value = hit ? rest.slice(hit[0].length).trimStart() : item ? rest.trimStart() : rest;
     if (!value || value.startsWith("#")) continue;
     if (/^[|>]/.test(value)) {
