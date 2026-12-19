@@ -1,7 +1,7 @@
 // The check catalog. Each check has a stable id documented in references/checks.md.
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, join, relative } from "node:path";
 import { checkAcceptance } from "./acceptance.ts";
 import { matchesAny, overlaps } from "./glob.ts";
 import { RECONCILIATION_REPORT_RE, STAGE_DIRS, exists, isReconciliationReport, isStageId, readText, recordProblem, repositoryPath, sidecarTarget, walkRepo, type Finding, type Model, type Severity } from "./model.ts";
@@ -11,6 +11,7 @@ import { TIME_RE, checkTicketDurations, upstreamRecords } from "./durations.ts";
 import { bunKeyHint, commandResolves, lockfileVersions } from "./repo.ts";
 import type { SchemaSet } from "./schema.ts";
 import { loadYamlFile } from "./yaml.ts";
+import { findPlainScalarDigitComments, type NumericCommentHit } from "./yaml.ts";
 
 interface Ctx {
   schemas: SchemaSet;
@@ -20,6 +21,45 @@ interface Ctx {
 type Check = (m: Model, ctx: Ctx) => Finding[];
 
 const f = (id: string, severity: Severity, file: string, message: string, pointer?: string): Finding => ({ id, severity, file, message, pointer });
+
+// ---------- YAML input ----------
+const numericCommentFinding = (file: string, hit: NumericCommentHit): Finding =>
+  f("YAML-002", "error", file, `line ${hit.line}: plain scalar value ${JSON.stringify(hit.value)} is followed by comment ${JSON.stringify(hit.comment)}, which starts with a digit; YAML reads it as a comment, so the value is truncated. Quote the value to keep the whole text`);
+
+/** Plain scalars in YAML data files and markdown front matter already truncated by a same-line digit comment. */
+export function plainScalarDigitCommentFindings(cdir: string): Finding[] {
+  const out: Finding[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const path = join(dir, entry.name);
+      let stat;
+      try { stat = lstatSync(path); } catch { continue; }
+      if (stat.isDirectory()) { walk(path); continue; }
+      if (stat.isSymbolicLink()) {
+        let target;
+        try { target = statSync(path); } catch { continue; }
+        if (!target.isFile()) continue;
+      } else if (!stat.isFile()) continue;
+      const yaml = /\.ya?ml$/i.test(entry.name);
+      const markdown = /\.(?:md|markdown)$/i.test(entry.name);
+      if (!yaml && !markdown) continue;
+      let text: string;
+      try { text = readFileSync(path, "utf8"); } catch { continue; }
+      const file = `.constitution/${relative(cdir, path).split("\\").join("/")}`;
+      if (yaml) {
+        for (const hit of findPlainScalarDigitComments(text)) out.push(numericCommentFinding(file, hit));
+        continue;
+      }
+      if (!text.startsWith("---\n")) continue;
+      const end = text.indexOf("\n---", 4);
+      if (end === -1) continue;
+      for (const hit of findPlainScalarDigitComments(text.slice(4, end), 2)) out.push(numericCommentFinding(file, hit));
+    }
+  };
+  if (existsSync(cdir)) walk(cdir);
+  return out;
+}
+const yamlScalarCheck: Check = (m) => plainScalarDigitCommentFindings(m.cdir);
 
 // ---------- schema ----------
 const schemaCheck: Check = (m, { schemas }) => {
@@ -679,7 +719,7 @@ const summaryCheck: Check = (m) => {
   return out;
 };
 
-export const CHECKS: Check[] = [schemaCheck, structureCheck, versionCheck, certaintyCheck, productCheck, domainModelCheck, constraintStatCheck, archCheck, techSpecCheck, tasksCheck, checkAcceptance, odCheck, glossaryCheck, surfacesCheck, xrefCheck, summaryCheck];
+export const CHECKS: Check[] = [yamlScalarCheck, schemaCheck, structureCheck, versionCheck, certaintyCheck, productCheck, domainModelCheck, constraintStatCheck, archCheck, techSpecCheck, tasksCheck, checkAcceptance, odCheck, glossaryCheck, surfacesCheck, xrefCheck, summaryCheck];
 
 export function runChecks(m: Model, ctx: Ctx): Finding[] {
   const findings = [...m.findings];

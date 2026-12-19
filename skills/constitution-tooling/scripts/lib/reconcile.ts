@@ -3,13 +3,13 @@ import { constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readF
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { runChecks } from "./checks.ts";
+import { plainScalarDigitCommentFindings, runChecks } from "./checks.ts";
 import { globToRegExp, overlaps } from "./glob.ts";
 import { commandResolves } from "./repo.ts";
 import { RECONCILIATION_REPORT_RE, RECORD_LIST_KEYS, certaintyRecord, loadModel, recordPath, recordProblem, repositoryPath, requireCurrentLayout, type Finding, type Model } from "./model.ts";
 import { renderCriticalPath } from "./render.ts";
 import { SchemaSet } from "./schema.ts";
-import { loadFrontMatter, loadYamlFile, prependChangelogEntry, toBlockYaml } from "./yaml.ts";
+import { loadFrontMatter, loadYamlFile, parseYaml, prependChangelogEntry, roundTripProblem, toBlockYaml } from "./yaml.ts";
 
 export type FastLaneOutcome = { commit: string; subject: string; status: "applied" | "routed"; settled: string[]; reason?: string; overlap?: string };
 export type RefusedSettle = { file: string; epic: string; settles: string; reason: string };
@@ -158,9 +158,9 @@ function publishProposal(cdir: string, proposal: string, links: Map<string, Publ
   }
 }
 
-function requireValidReconciliation(findings: Finding[]): void {
+function requireValidReconciliation(findings: Finding[], source = "proposed reconciliation"): void {
   const errors = findings.filter((finding) => finding.severity === "error");
-  if (errors.length) throw new Error(`proposed reconciliation is invalid; original files, index, and commits are unchanged:\n${errors.map((finding) => `${finding.id} ${finding.file}${finding.pointer ? `#${finding.pointer}` : ""}: ${finding.message}`).join("\n")}`);
+  if (errors.length) throw new Error(`${source} is invalid; original files, index, and commits are unchanged:\n${errors.map((finding) => `${finding.id} ${finding.file}${finding.pointer ? `#${finding.pointer}` : ""}: ${finding.message}`).join("\n")}`);
 }
 
 function git(root: string, args: string[]): string {
@@ -174,14 +174,49 @@ function bump(version: string, level: "patch" | "minor" = "patch"): string {
   return level === "minor" ? `v${maj}.${min + 1}.0` : `v${maj}.${min}.${pat + 1}`;
 }
 
-/** Adds a changelog entry without re-emitting older ones; a missing file is created from the seeded log. */
-function prependEntry(cdir: string, path: string, entry: unknown, seeded: { entries: unknown[] }): void {
-  if (!existsSync(path)) { seeded.entries.unshift(entry); writeYaml(cdir, path, seeded); return; }
-  writeConstitutionFile(cdir, path, prependChangelogEntry(readFileSync(path, "utf8"), entry));
-}
+/**
+ * Writes the proposal's YAML files and remembers the data each file should hold. Before the proposal is published or
+ * committed, every written file is read back and compared with that data, so a scalar that YAML would truncate or
+ * reinterpret stops reconciliation instead of being committed.
+ */
+class ConstitutionWriter {
+  private readonly intended = new Map<string, unknown>();
 
-function writeYaml(cdir: string, path: string, data: unknown): void {
-  writeConstitutionFile(cdir, path, toBlockYaml(data) + "\n");
+  constructor(private readonly cdir: string) {}
+
+  writeYaml(path: string, data: unknown): void {
+    writeConstitutionFile(this.cdir, path, toBlockYaml(data) + "\n");
+    this.intended.set(path, data);
+  }
+
+  writeFrontMatter(path: string, data: unknown, body: string): void {
+    writeConstitutionFile(this.cdir, path, `---\n${toBlockYaml(data)}\n---\n${body}`);
+    this.intended.set(path, data);
+  }
+
+  /** Adds a changelog entry without re-emitting older ones; a missing file is created from the seeded log. */
+  prependChangelog(path: string, entry: unknown, seeded: { entries: unknown[] }): void {
+    if (!existsSync(path)) { this.writeYaml(path, { ...seeded, entries: [entry, ...seeded.entries] }); return; }
+    const before = readFileSync(path, "utf8");
+    writeConstitutionFile(this.cdir, path, prependChangelogEntry(before, entry));
+    const previous = parseYaml(before, path) as { entries?: unknown[] } | null;
+    this.intended.set(path, { ...(previous ?? {}), entries: [entry, ...(previous?.entries ?? [])] });
+  }
+
+  /** Follows an archived epic to its file under completed/, so the read-back check finds it. */
+  moved(from: string, to: string): void {
+    if (!this.intended.has(from)) return;
+    const data = this.intended.get(from);
+    this.intended.delete(from);
+    this.intended.set(to, data);
+  }
+
+  verifyRoundTrip(): void {
+    for (const [path, data] of this.intended) {
+      const problem = roundTripProblem(path, data);
+      if (problem) throw new Error(`round-trip mismatch in .constitution/${relative(this.cdir, path)}: ${problem}; reconciliation stopped before applying or committing changes`);
+    }
+  }
 }
 
 function excluded(path: string, globs: string[]): boolean {
@@ -230,7 +265,7 @@ function actualsFor(root: string, ticketIds: string[], exclusions: string[]) {
  * Sets certainty: settled with evidence on the record `path#id` or on a front-matter file `path`. Returns null when
  * it settled, or why it did not; a path outside .constitution/ is refused before anything is read or written.
  */
-function settle(cdir: string, record: string, evidence: any): string | null {
+function settle(cdir: string, record: string, evidence: any, writer: ConstitutionWriter): string | null {
   const why = recordProblem(cdir, record);
   if (why) return why;
   const target = recordPath(cdir, record);
@@ -244,15 +279,15 @@ function settle(cdir: string, record: string, evidence: any): string | null {
     const rec = (data?.[key] ?? []).find((r: any) => r.id === id || r.name === id);
     if (!rec) return `${rel} has no record ${id}`;
     apply(rec);
-    writeYaml(cdir, path, data);
+    writer.writeYaml(path, data);
     return null;
   }
-  if (path.endsWith(".yaml")) { const data: any = loadYamlFile(path); apply(data); writeYaml(cdir, path, data); return null; }
+  if (path.endsWith(".yaml")) { const data: any = loadYamlFile(path); apply(data); writer.writeYaml(path, data); return null; }
   const { data, body } = loadFrontMatter(path);
   const rec = data && certaintyRecord(data, id);
   if (!rec) return `${rel} has no certainty-bearing record${id ? " " + id : ""}`;
   apply(rec);
-  writeConstitutionFile(cdir, path, `---\n${toBlockYaml(data)}\n---\n${body}`);
+  writer.writeFrontMatter(path, data, body);
   return null;
 }
 
@@ -316,6 +351,7 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
   const head = git(root, ["rev-parse", "--short", "HEAD"]).trim();
   const exclusions: string[] = cfg.diff_exclusions ?? [];
   const result: ReconcileResult = { archived: [], applied: [], settled: [], refusedSettles: [], proposed: [], routed: [], versions: {}, staleOwners: [], fastLane: [], commit: null, report: null };
+  const writer = new ConstitutionWriter(cdir);
 
   // --epic accepts C and EPIC-C alike.
   const wantedEpics = opts.epics?.map((id) => id.trim().replace(/^EPIC-/, "")).filter(Boolean);
@@ -345,7 +381,7 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
     result.applied.push(`EPIC-${id}`);
     // 2. settled records
     for (const s of co.settled ?? []) {
-      const why = settle(cdir, s.record, s.evidence);
+      const why = settle(cdir, s.record, s.evidence, writer);
       if (!why) { result.settled.push(s.record); continue; }
       result.routed.push({ stage: "tech-spec", item: `could not settle ${s.record}: ${why}`, from: id });
       result.refusedSettles.push({ file: e.path, epic: `EPIC-${id}`, settles: String(s.record), reason: why });
@@ -392,12 +428,13 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
     // 5. archive when nothing is left open
     const open = tickets.filter((t) => !["done", "deferred"].includes(t.status));
     const src = repositoryPath(m, e.path);
-    writeYaml(cdir, src, d);
+    writer.writeYaml(src, d);
     if (!open.length) {
       const dst = join(cdir, "tasks/completed", basename(e.path));
       writablePath(cdir, dst);
       mkdirSync(join(cdir, "tasks/completed"), { recursive: true });
       renameSync(src, dst);
+      writer.moved(src, dst);
       result.archived.push(`EPIC-${id}`);
       tasksEntry.changed.push(`EPIC-${id} ${d.name} archived: ${co.tickets_completed.length} tickets, ${co.points_completed} points, ${co.actuals.diff_lines} diff lines, ${co.actuals.review_rounds} review round${co.actuals.review_rounds === 1 ? "" : "s"}`);
     } else {
@@ -424,7 +461,7 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
     (tasksEntry.fixed ??= []).push(`${c.subject} (${c.short}, fast lane)`);
     const settledHere: string[] = [];
     for (const record of c.settles) {
-      const why = settle(cdir, record, { kind: "repository", ref: c.evidence, version: c.short, date });
+      const why = settle(cdir, record, { kind: "repository", ref: c.evidence, version: c.short, date }, writer);
       if (!why) { settledHere.push(record); result.settled.push(record); }
       else {
         result.routed.push({ stage: "tech-spec", item: `fast-lane commit ${c.short} could not settle ${record}: ${why}`, from: "fast-lane" });
@@ -454,7 +491,7 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
       const unresolved = commands.filter((c) => !commandResolves(m, c));
       if (!unresolved.length) { r.exists = true; delete r.owner; changed = true; (techEntry.added ??= []).push(`Live-verification recipe ${r.name} now runs`); techTouched = true; }
     }
-    if (changed) writeConstitutionFile(cdir, gpath, `---\n${toBlockYaml(gd)}\n---\n${gbody}`);
+    if (changed) writer.writeFrontMatter(gpath, gd, gbody);
   }
   const walk = (dir: string) => { for (const n of readdirSync(dir, { withFileTypes: true })) { const p = join(dir, n.name); if (n.isDirectory()) { if (n.name !== "completed") walk(p); } else if (/\.(md|yaml)$/.test(n.name)) { const text = readFileSync(p, "utf8"); for (const id of archivedIds) if (new RegExp(`owner[^\\n]{0,40}\\b${id}\\b`, "i").test(text)) result.staleOwners.push(`.constitution/${relative(cdir, p)}: ${id}`); } } };
   walk(cdir);
@@ -469,21 +506,22 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
   if (techTouched) {
     const techLog: any = m.changelogs["tech-spec"]?.data ?? { entries: [{ version: "v0.0.1", date, added: ["Initial"], by: "init" }] };
     techEntry.version = bump(techLog.entries[0].version);
-    prependEntry(cdir, join(cdir, "tech-spec/changelog.yaml"), techEntry, techLog);
+    writer.prependChangelog(join(cdir, "tech-spec/changelog.yaml"), techEntry, techLog);
     result.versions["tech-spec"] = techEntry.version;
     tasksEntry.upstream["tech-spec"] = techEntry.version;
   }
-  prependEntry(cdir, join(cdir, "tasks/changelog.yaml"), tasksEntry, tasksLog);
+  writer.prependChangelog(join(cdir, "tasks/changelog.yaml"), tasksEntry, tasksLog);
   result.versions.tasks = tasksEntry.version;
-  writeYaml(cdir, join(cdir, "reports/open-decisions.yaml"), register);
+  writer.writeYaml(join(cdir, "reports/open-decisions.yaml"), register);
 
   // 8. routing report when anything needs a decision
   if (result.routed.length || result.refusedSettles.length || result.proposed.length || candidateTerms.length || result.staleOwners.length) {
     const reportPath = join(cdir, "reports", nextReconciliationReport(cdir, date));
-    writeYaml(cdir, reportPath, { date, commit: head, epics: candidates.map((e) => e.data.id), routed: result.routed, ...(result.refusedSettles.length ? { refused_settles: result.refusedSettles } : {}), proposed_decisions: result.proposed, candidate_terms: candidateTerms, ...(result.staleOwners.length ? { stale_owners: result.staleOwners } : {}), ...(result.fastLane.length ? { fast_lane: result.fastLane } : {}) });
+    writer.writeYaml(reportPath, { date, commit: head, epics: candidates.map((e) => e.data.id), routed: result.routed, ...(result.refusedSettles.length ? { refused_settles: result.refusedSettles } : {}), proposed_decisions: result.proposed, candidate_terms: candidateTerms, ...(result.staleOwners.length ? { stale_owners: result.staleOwners } : {}), ...(result.fastLane.length ? { fast_lane: result.fastLane } : {}) });
     result.report = `.constitution/reports/${basename(reportPath)}`;
   }
 
+  writer.verifyRoundTrip();
   writeConstitutionFile(cdir, join(cdir, "tasks/critical-path.md"), renderCriticalPath(loadModel(root, { constitutionDir: cdir })));
   return result;
 }
@@ -492,6 +530,7 @@ export function reconcile(inputRoot: string, opts: ReconcileOptions = {}): Recon
   const root = resolve(inputRoot);
   const cdir = join(root, ".constitution");
   requireCurrentLayout(root);
+  requireValidReconciliation(plainScalarDigitCommentFindings(cdir), "constitution input");
   const current = loadModel(root);
   const wanted = current.constitution?.data?.default_branch ?? "main";
   const branch = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]).trim();

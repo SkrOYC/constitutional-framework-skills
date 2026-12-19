@@ -133,6 +133,46 @@ describe("reconcile decision rulings", () => {
     expect(readFileSync(join(root, result.report), "utf8")).toContain("Different approval");
   }));
 
+  test("round-trips ruling text containing ' #' such as a pull-request reference", () => withFixture((root, decision) => {
+    const ruling = { ref: "PR #123", date: DATE, summary: "Approved in (PR #166); follow up in #45.", chosen: "Local only" };
+    closeout(root, "C", [{ ...ruled(decision), ruling }]);
+    apply(root);
+    expect(readDecisions(root).find((entry) => entry.id === decision.id)?.ruling).toEqual(ruling);
+    const raw = readFileSync(join(root, ".constitution/reports/open-decisions.yaml"), "utf8");
+    expect(raw).toContain('ref: "PR #123"');
+    expect(raw).toContain('summary: "Approved in (PR #166); follow up in #45."');
+  }));
+
+  test("refuses a ruling source whose plain text is truncated by a numeric comment and accepts it quoted", () => withFixture((root, decision) => {
+    const ruling = { ref: "Approved in (PR #166)", date: DATE, summary: "Local targets only.", chosen: "Local only" };
+    closeout(root, "C", [{ ...ruled(decision), ruling }]);
+    const epicPath = join(root, ".constitution/tasks/epics/EPIC-C-checking.yaml");
+    const quoted = readFileSync(epicPath, "utf8");
+    const unquoted = quoted.replace('ref: "Approved in (PR #166)"', "ref: Approved in (PR #166)");
+    expect(unquoted).not.toBe(quoted);
+    writeFileSync(epicPath, unquoted);
+    const found = validate(root).filter((finding) => finding.id === "YAML-002");
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: "error", file: ".constitution/tasks/epics/EPIC-C-checking.yaml" });
+    expect(found[0].message).toContain('"Approved in (PR"');
+    expect(found[0].message).toMatch(/line \d+/);
+    initialize(root);
+    const before = snapshot(root);
+    for (const args of [[], ["--no-commit"]]) {
+      const result = cli(root, ...args);
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr.toString()).toContain("YAML-002");
+      expect(snapshot(root)).toEqual(before);
+    }
+    writeFileSync(epicPath, quoted);
+    git(root, "add", ".");
+    git(root, "commit", "-q", "-m", "Quote the ruling reference");
+    const accepted = cli(root);
+    expect(accepted.exitCode).toBe(0);
+    expect(readDecisions(root).find((entry) => entry.id === decision.id)?.ruling).toEqual(ruling);
+    expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+  }));
+
   test("reports a new ruled decision as closed rather than proposed", () => withFixture((root, decision) => {
     const fresh = { ...ruled(decision), id: "OD-98", question: "A newly approved question?" };
     closeout(root, "C", [fresh]);
