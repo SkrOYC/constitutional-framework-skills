@@ -12,11 +12,12 @@ import { LayoutMigrationError, formatLayoutMigration, migrateLayout } from "./li
 import { reconcile } from "./lib/reconcile.ts";
 import { derive, formatDerive } from "./lib/derive.ts";
 import { checkPlan } from "./lib/plan.ts";
+import { nextEpicIds, usedEpicIds } from "./lib/epic-id.ts";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { formatYamlFile } from "./lib/yaml.ts";
 
 const SCHEMA_DIR = resolve(import.meta.dir, "../assets/schemas");
-const USAGE = `usage: cli.ts <validate|init|render|migrate|migrate-layout|reconcile|derive|format|check-plan> [--root DIR] [--json] [options]
+const USAGE = `usage: cli.ts <validate|init|render|migrate|migrate-layout|reconcile|derive|format|check-plan|next-epic-id> [--root DIR] [--json] [options]
 
   --help, -h  print usage without running a command, or a command's usage and flags after that command
 
@@ -29,6 +30,7 @@ const USAGE = `usage: cli.ts <validate|init|render|migrate|migrate-layout|reconc
   derive     compare stack pins and layout flags with the repository; exit 1 on drift, --write to apply
   format     re-emit the four stage changelogs (or --all: every YAML data file) in the canonical block style; --check reports without writing and exits 1 when a file would change
   check-plan <file>  validate an epic plan file's front matter, or every plan in a <!-- plan: EPIC-XX --> bundle, and cross-check it against the constitution
+  next-epic-id  print the next free epic ids in sequence; --count N prints N ids (default 1), --json prints them as an array
 `;
 
 type FlagKind = "boolean" | "value";
@@ -76,6 +78,10 @@ const COMMANDS: Record<string, CommandSpec> = {
   "check-plan": {
     usage: "usage: cli.ts check-plan <plan file> [--root DIR] [--json]",
     flags: {},
+  },
+  "next-epic-id": {
+    usage: "usage: cli.ts next-epic-id [--root DIR] [--json] [--count N]",
+    flags: { count: "value" },
   },
 };
 
@@ -262,6 +268,23 @@ if (import.meta.main) {
       const findings = checkPlan(root, resolve(process.cwd(), positionals[0]), new SchemaSet(SCHEMA_DIR));
       console.log(json ? JSON.stringify(findings, null, 2) : format(findings));
       process.exit(findings.some((x) => x.severity === "error") ? 1 : 0);
+    }
+    case "next-epic-id": {
+      refuseStaleLayout(root);
+      try {
+        let count = 1;
+        if (flags.count !== undefined) {
+          const raw = String(flags.count);
+          if (!/^[1-9][0-9]*$/.test(raw)) { console.error("next-epic-id: --count must be a positive integer"); process.exit(2); }
+          count = Number(raw);
+        }
+        const ids = nextEpicIds(usedEpicIds(loadModel(root).epics), count);
+        console.log(json ? JSON.stringify(ids, null, 2) : ids.join("\n"));
+        process.exit(0);
+      } catch (error: unknown) {
+        console.error(`next-epic-id: ${error instanceof Error ? error.message : String(error)}`);
+        process.exit(2);
+      }
     }
     case "derive": {
       try {

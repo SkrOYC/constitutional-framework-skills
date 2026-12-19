@@ -57,6 +57,10 @@ Verification commands a ticket quotes, live-verification recipes, and in-scope p
 
 Epics are the dependency nodes. Tickets depend only on tickets in the same epic, and the validator rejects anything else, so a cross-epic need is an epic dependency. Waves are not written: `render` derives them as the epic graph's layers, split wherever two epics in a layer overlap in owned paths or patchable files.
 
+### Assign epic ids in sequence
+
+Epic ids follow one strict sequence: `A`–`Z`, then `AA`–`AZ`, `BA`–`BZ`, and so on through `ZZ`; `OD` is reserved. Before writing epic files, run `constitution-tooling`'s `next-epic-id --root <repo> --count N` command to get the ids for the N new epics in sequence order. An id is used when any active epic in `tasks/epics/` or completed epic in `tasks/completed/` uses it, and a gap in the sequence counts as free, so each new epic takes the first unused id. Never choose a mnemonic id and never rename an existing id, because commits, rulings, evidence, and obligation records reference it. `validate` reports TSK-024 when a newly added epic (one whose file is absent from the default branch) is out of sequence, including when several new epics do not take consecutive free ids in order; existing out-of-sequence ids are grandfathered.
+
 ### Cut vertical slices
 
 Every product epic delivers one or more capabilities end to end, through every boundary its flows cross, with meaningful behavior verification; the boundary list makes the slice fit the archetype. Don't create horizontal layer epics such as "all repositories", "all drivers", or "all routes".
@@ -118,7 +122,7 @@ If `tasks/` doesn't exist, run `init --stage tasks` for empty stubs or create th
 
 ### `tasks/epics/EPIC-<ID>-<slug>.yaml`, schema `epic.schema.json`
 
-Header: id, name, kind (`tooling`, `foundation`, `product`, or `out_of_band` with its source), the capabilities it delivers, `depends_on`, `scope` with owned paths and patchable tech-spec files, `estimated_diff_lines`, optional priority. Then tickets:
+Header: id from `next-epic-id` in sequence, never a mnemonic, and existing ids are never renamed; name, kind (`tooling`, `foundation`, `product`, or `out_of_band` with its source), the capabilities it delivers, `depends_on`, `scope` with owned paths and patchable tech-spec files, `estimated_diff_lines`, optional priority. Then tickets:
 
 - **id** as `<ACRONYM>-<EPIC><NNN>`, matching `constitution.yaml`
 - **type**, **effort**, **depends_on** within the epic
@@ -174,7 +178,7 @@ Replacement ownership doesn't prove delivery: an obligation stays outstanding un
 
 ## Out-of-band epics from issues
 
-When `execute-epic-end-to-end` dispatches a planning pass for a GitHub issue, plan one epic with `kind: out_of_band` and `source: github#<n>`: derive tickets from the issue, assign modes and certainty, declare scope, and estimate. It stays outside automatic waves but honors every actual prerequisite, including in-band epics, and while unfinished holds only its in-band dependents and their transitive dependents. Apply the epic lead's approved policy to the path conflicts `render` reports, without another routine approval.
+When `execute-epic-end-to-end` dispatches a planning pass for a GitHub issue, plan one epic with `kind: out_of_band` and `source: github#<n>`, taking its id from `next-epic-id` before writing the file: derive tickets from the issue, assign modes and certainty, declare scope, and estimate. It stays outside automatic waves but honors every actual prerequisite, including in-band epics, and while unfinished holds only its in-band dependents and their transitive dependents. Apply the epic lead's approved policy to the path conflicts `render` reports, without another routine approval.
 
 ## Brownfield maintenance audit
 
@@ -201,6 +205,7 @@ Put this pass in an identifiable constitution commit, with code and specificatio
 - [ ] Acceptance states the behavior and the public interface that proves it, uses meaningful interface coverage or focused proof, quotes a command only when the command itself is the claim, and adds `live_probe` and its `recipe` only for a real gap; no test-per-ticket quota was introduced.
 - [ ] Estimates cite the `INFO-CAL` ratio, or say there isn't one yet.
 - [ ] Concurrent epics are scope-disjoint; the rendered waves and longest chain were checked after any split.
+- [ ] New epic ids come from `next-epic-id` in sequence, and no existing id was renamed.
 - [ ] Assumed tickets are sequenced after the tickets that settle what they depend on, and estimated accordingly.
 - [ ] Deferred obligations have explicit ownership or remain visibly outstanding; delivery and retirement claims have evidence.
 - [ ] Out-of-band prerequisites hold only their dependent work, including transitive dependents.

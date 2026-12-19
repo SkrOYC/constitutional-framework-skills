@@ -5,6 +5,7 @@ import { basename, join, relative } from "node:path";
 import { checkAcceptance } from "./acceptance.ts";
 import { matchesAny, overlaps } from "./glob.ts";
 import { RECONCILIATION_REPORT_RE, STAGE_DIRS, exists, isReconciliationReport, isStageId, readText, recordProblem, repositoryPath, sidecarTarget, walkRepo, type Finding, type Model, type Severity } from "./model.ts";
+import { addedEpics, compareEpicIds, nextEpicIds, usedEpicIds } from "./epic-id.ts";
 import { deriveObligations } from "./obligations.ts";
 import { checkCloseoutMeasuredEvidence, checkCloseoutTicketLists } from "./closeout.ts";
 import { checkSpikeDurations, checkTicketDurations, upstreamRecords } from "./durations.ts";
@@ -618,8 +619,27 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
   }
   out.push(...deriveObligations(m, { closingEpicIds }).findings);
   out.push(...checkCloseoutTicketLists(m, closingEpicIds), ...checkCloseoutMeasuredEvidence(m, closingEpicIds));
+  out.push(...checkAddedEpicIds(m));
   return out;
 };
+
+function checkAddedEpicIds(m: Model): Finding[] {
+  const added = addedEpics(m);
+  if (!added || !added.length) return [];
+  const addedSet = new Set(added);
+  const named = added
+    .map((epic) => ({ epic, id: typeof epic.data?.id === "string" && epic.data.id ? String(epic.data.id) : null }))
+    .filter((entry): entry is { epic: (typeof added)[number]; id: string } => entry.id !== null)
+    .sort((a, b) => compareEpicIds(a.id, b.id));
+  if (!named.length) return [];
+  const expected = nextEpicIds(usedEpicIds(m.epics.filter((e) => !addedSet.has(e))), named.length);
+  const out: Finding[] = [];
+  named.forEach(({ epic, id }, i) => {
+    const want = expected[i];
+    if (want !== undefined && id !== want) out.push(f("TSK-024", "error", epic.path, `new epic id ${id} is out of sequence; the next free id is ${want}`, "/id"));
+  });
+  return out;
+}
 
 // ---------- open decisions ----------
 const odCheck: Check = (m) => {

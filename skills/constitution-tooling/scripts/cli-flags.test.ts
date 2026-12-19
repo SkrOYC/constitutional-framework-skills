@@ -55,7 +55,7 @@ describe("CLI help and unknown flags", () => {
       const r = spawnCli([flag]);
       expect(r.exitCode).toBe(0);
       const out = r.stdout.toString();
-      expect(out).toContain("usage: cli.ts <validate|init|render|migrate|migrate-layout|reconcile|derive|format|check-plan>");
+      expect(out).toContain("usage: cli.ts <validate|init|render|migrate|migrate-layout|reconcile|derive|format|check-plan|next-epic-id>");
       expect(out).toContain("--help, -h");
       expect(out).toContain("  migrate-layout ");
       expect(r.stderr.toString()).toBe("");
@@ -118,7 +118,7 @@ describe("CLI help and unknown flags", () => {
       expect(r.stdout.toString()).toBe("");
       const err = r.stderr.toString();
       expect(err).toContain("unknown command bogus");
-      expect(err).toContain("usage: cli.ts <validate|init|render|migrate|migrate-layout|reconcile|derive|format|check-plan>");
+      expect(err).toContain("usage: cli.ts <validate|init|render|migrate|migrate-layout|reconcile|derive|format|check-plan|next-epic-id>");
     }
   });
 
