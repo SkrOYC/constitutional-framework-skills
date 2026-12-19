@@ -254,6 +254,18 @@ test("validate rejects a new epic whose id the default branch already uses", () 
   expect(findings[0]?.message).toContain("next free id is F");
 });
 
+test("validate does not let a rejected new epic consume a free id from the next one", () => {
+  const root = behindLaneFixture();
+  addEpic(root, "E", CHECKING);
+  addEpic(root, "F", CHECKING);
+  const findings = sequenceFindings(root);
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.severity).toBe("error");
+  expect(findings[0]?.file).toBe(".constitution/tasks/epics/EPIC-E-extra.yaml");
+  expect(findings[0]?.message).toContain("already used on the default branch");
+  expect(findings[0]?.message).toContain("next free id is G");
+});
+
 test("next-epic-id skips ids the default branch gained after the branch point", () => {
   const root = behindLaneFixture();
   const plain = run(root, "--count", "2");
@@ -274,11 +286,36 @@ test("validate skips git-dependent findings when a shallow clone hides the merge
   expect(findings[0]?.message).toContain("epic id F is used by more than one epic");
 });
 
+test("next-epic-id counts the default branch ref tip when a shallow clone hides the merge base", () => {
+  const root = shallowCloneFixture();
+  const plain = run(root, "--count", "2");
+  expect(plain.exitCode).toBe(0);
+  expect(plain.stdout.toString()).toBe("G\nH\n");
+  expect(sequenceFindings(root)).toEqual([]);
+});
+
 test("validate skips git-dependent findings when HEAD shares no history with the default branch", () => {
   const root = gitFixture();
   git(root, "checkout", "-q", "--orphan", "feature");
   addEpic(root, "F");
   commitAll(root, "Unrelated feature");
+  expect(sequenceFindings(root)).toEqual([]);
+});
+
+test("next-epic-id counts the default branch ref tip when HEAD shares no history with it", () => {
+  const root = validGitFixture();
+  git(root, "checkout", "-q", "--orphan", "feature");
+  addEpic(root, "F", CHECKING);
+  commitAll(root, "Unrelated feature");
+  git(root, "checkout", "-q", "master");
+  addEpic(root, "E", CHECKING);
+  commitAll(root, "Default branch adds E");
+  git(root, "checkout", "-q", "feature");
+  const mergeBase = Bun.spawnSync(["git", "merge-base", "master", "HEAD"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  expect(mergeBase.exitCode).not.toBe(0);
+  const plain = run(root, "--count", "2");
+  expect(plain.exitCode).toBe(0);
+  expect(plain.stdout.toString()).toBe("G\nH\n");
   expect(sequenceFindings(root)).toEqual([]);
 });
 
