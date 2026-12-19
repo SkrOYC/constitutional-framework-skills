@@ -150,9 +150,10 @@ export function takenEpicIds(m: Model): Set<string> {
 
 /**
  * TSK-024: epic ids form one strict sequence, and existing ids are never renamed or removed. The baseline epic ids
- * are grandfathered while an epic whose id does not appear in the baseline must take the next free id, counted after
- * the ids the default branch ref tip uses. Duplicate ids across active and completed epics are an error, and are the
- * only TSK-024 findings when the baseline is unavailable.
+ * are grandfathered, and k new epics are accepted when their ids are among the first k free ids after the working
+ * tree's non-new ids, the baseline ids, and the default branch ref tip's ids; every other new epic is offered the next
+ * of those ids not held by an accepted new epic. Duplicate ids across active and completed epics are an error, and are
+ * the only TSK-024 findings when the baseline is unavailable.
  */
 export function checkEpicIds(m: Model): Finding[] {
   if (!m.present.tasks) return [];
@@ -189,26 +190,20 @@ export function checkEpicIds(m: Model): Finding[] {
   named.sort((a, b) => compareEpicIds(a.id, b.id));
   if (!named.length) return out;
   const newEpics = new Set(named.map(({ epic }) => epic));
-  const used = new Set<string>([
+  const taken = new Set<string>([
     ...usedEpicIds(m.epics.filter((epic) => !newEpics.has(epic))),
     ...baselineIds,
     ...gitEpics.tipIds,
   ]);
-  // A new epic keeps its id when the id is free and equals the next free one; a rejected epic consumes no free id, so
-  // the epics after it keep the ids they expect and each rejected epic is told the first id still free after them.
-  const kept = new Set<string>();
-  for (const { id } of named) {
-    if (used.has(id)) continue;
-    const want = nextEpicIds(new Set([...used, ...kept]), 1)[0]!;
-    if (id === want) kept.add(id);
-  }
-  const reserved = new Set<string>([...used, ...kept]);
+  const expected = nextEpicIds(taken, named.length);
+  const accepted = new Set(named.map(({ id }) => id).filter((id) => expected.includes(id)));
+  const suggestions = expected.filter((id) => !accepted.has(id));
+  let next = 0;
   for (const { epic, id } of named) {
-    if (kept.has(id)) continue;
-    const want = nextEpicIds(reserved, 1)[0]!;
-    reserved.add(want);
+    if (accepted.has(id)) continue;
+    const want = suggestions[next++]!;
     if (gitEpics.tipIds.has(id)) out.push(f("TSK-024", "error", epic.path, `new epic id ${id} is already used on the default branch; the next free id is ${want}`, "/id"));
-    else if (used.has(id)) out.push(f("TSK-024", "error", epic.path, `new epic id ${id} is already used; the next free id is ${want}`, "/id"));
+    else if (taken.has(id)) out.push(f("TSK-024", "error", epic.path, `new epic id ${id} is already used; the next free id is ${want}`, "/id"));
     else out.push(f("TSK-024", "error", epic.path, `new epic id ${id} is out of sequence; the next free id is ${want}`, "/id"));
   }
   return out;

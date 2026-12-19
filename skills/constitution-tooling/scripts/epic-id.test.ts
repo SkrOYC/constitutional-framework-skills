@@ -155,6 +155,7 @@ test("epic ids follow the sequence, skipping reserved OD, with gaps free", () =>
     }
   }
   expect(nextEpicIds(used, 2)).toEqual(["OE", "OF"]);
+  expect(nextEpicIds([...alphabet], 2)).toEqual(["AA", "AB"]);
 });
 
 test("validate accepts a new epic that takes the next free id", () => {
@@ -173,7 +174,7 @@ test("validate rejects a new epic out of sequence and names the expected id", ()
   expect(findings[0]?.message).toContain("C");
 });
 
-test("validate accepts multiple new epics that take consecutive free ids in sequence order", () => {
+test("validate accepts multiple new epics that take the next free ids in any order", () => {
   const root = gitFixture();
   addEpic(root, "E");
   addEpic(root, "C");
@@ -254,7 +255,7 @@ test("validate rejects a new epic whose id the default branch already uses", () 
   expect(findings[0]?.message).toContain("next free id is F");
 });
 
-test("validate does not let a rejected new epic consume a free id from the next one", () => {
+test("validate accepts a new epic inside the next free ids and suggests the id the accepted one does not hold", () => {
   const root = behindLaneFixture();
   addEpic(root, "E", CHECKING);
   addEpic(root, "F", CHECKING);
@@ -264,6 +265,55 @@ test("validate does not let a rejected new epic consume a free id from the next 
   expect(findings[0]?.file).toBe(".constitution/tasks/epics/EPIC-E-extra.yaml");
   expect(findings[0]?.message).toContain("already used on the default branch");
   expect(findings[0]?.message).toContain("next free id is G");
+});
+
+test("validate accepts a new epic that skips a free id inside the next free ids", () => {
+  const root = behindLaneFixture();
+  addEpic(root, "E", CHECKING);
+  addEpic(root, "G", CHECKING);
+  const findings = sequenceFindings(root);
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.severity).toBe("error");
+  expect(findings[0]?.file).toBe(".constitution/tasks/epics/EPIC-E-extra.yaml");
+  expect(findings[0]?.message).toContain("already used on the default branch");
+  expect(findings[0]?.message).toContain("next free id is F");
+});
+
+test("validate accepts every new epic inside the next free ids", () => {
+  const root = behindLaneFixture();
+  addEpic(root, "E", CHECKING);
+  addEpic(root, "G", CHECKING);
+  addEpic(root, "H", CHECKING);
+  const findings = sequenceFindings(root);
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.severity).toBe("error");
+  expect(findings[0]?.file).toBe(".constitution/tasks/epics/EPIC-E-extra.yaml");
+  expect(findings[0]?.message).toContain("already used on the default branch");
+  expect(findings[0]?.message).toContain("next free id is F");
+});
+
+test("validate accepts a new epic inside the next free ids after a gap and suggests the missing one", () => {
+  const root = behindLaneFixture();
+  addEpic(root, "F", CHECKING);
+  addEpic(root, "H", CHECKING);
+  const findings = sequenceFindings(root);
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.severity).toBe("error");
+  expect(findings[0]?.file).toBe(".constitution/tasks/epics/EPIC-H-extra.yaml");
+  expect(findings[0]?.message).toContain("out of sequence");
+  expect(findings[0]?.message).toContain("next free id is G");
+});
+
+test("validate accepts the second of the next free ids and suggests the first", () => {
+  const root = behindLaneFixture();
+  addEpic(root, "G", CHECKING);
+  addEpic(root, "H", CHECKING);
+  const findings = sequenceFindings(root);
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.severity).toBe("error");
+  expect(findings[0]?.file).toBe(".constitution/tasks/epics/EPIC-H-extra.yaml");
+  expect(findings[0]?.message).toContain("out of sequence");
+  expect(findings[0]?.message).toContain("next free id is F");
 });
 
 test("next-epic-id skips ids the default branch gained after the branch point", () => {
