@@ -99,8 +99,9 @@ export function parseArgs(argv: string[]): { command: string; root: string; json
     if (a.startsWith("--")) {
       const key = a.slice(2);
       const next = rest[i + 1];
-      if (!BOOLEAN_FLAGS.has(key) && next && !next.startsWith("--") && next !== "-h") { flags[key] = next; i++; } else flags[key] = true;
-    } else positionals.push(a);
+      if (!BOOLEAN_FLAGS.has(key) && next && !next.startsWith("-")) { flags[key] = next; i++; } else flags[key] = true;
+    } else if (a.startsWith("-")) flags[a] = true;
+    else positionals.push(a);
   }
   return { command, root: resolve(String(flags.root ?? process.cwd())), json: flags.json === true, flags, positionals };
 }
@@ -109,6 +110,7 @@ function commandFlagError(command: string, spec: CommandSpec, flags: Record<stri
   const accepted = { ...GLOBAL_FLAGS, ...spec.flags };
   for (const [name, value] of Object.entries(flags)) {
     if (name === "help") continue;
+    if (name.startsWith("-")) return `${command}: unknown flag ${name}`;
     const kind = accepted[name];
     if (!kind) return `${command}: unknown flag --${name}`;
     if (kind === "value" && value === true) {
@@ -148,13 +150,21 @@ export function format(findings: Finding[]): string {
 if (import.meta.main) {
   const { command, root, json, flags, positionals } = parseArgs(process.argv.slice(2));
   const spec = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : undefined;
-  if (flags.help === true) {
-    console.log(spec ? spec.usage : USAGE);
-    process.exit(0);
-  }
   if (!spec) {
+    if (command !== "") {
+      console.error(`unknown command ${command}\n${USAGE}`);
+      process.exit(2);
+    }
+    if (flags.help === true) {
+      console.log(USAGE);
+      process.exit(0);
+    }
     console.error(USAGE);
     process.exit(2);
+  }
+  if (flags.help === true) {
+    console.log(spec.usage);
+    process.exit(0);
   }
   const flagError = commandFlagError(command, spec, flags);
   if (flagError) {
