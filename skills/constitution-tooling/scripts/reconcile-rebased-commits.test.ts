@@ -286,6 +286,146 @@ describe("reconcile rebased commit mapping", () => {
     expect(snapshot(root)).toEqual(before);
   }));
 
+  test("maps a superseded lane commit when the local lane state matches the squash commit", () => withRepository((root) => {
+    git(root, "checkout", "-q", "-b", "lane");
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [];\n");
+    const superseded = commitAll(root, "FIX-C001 add link helpers");
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [1];\n");
+    const revised = commitAll(root, "FIX-C001 revise link helpers");
+    recordBenchmark(root, revised);
+    writeCloseout(root, { code: superseded });
+    commitAll(root, "Closeout EPIC-C");
+    git(root, "checkout", "-q", "main");
+    git(root, "merge", "-q", "--squash", "lane");
+    const squash = commitAll(root, "Squash lane");
+
+    const result = reconcile(root, { date: DATE });
+    expect(result.archived).toEqual(["EPIC-C"]);
+    expect(result.commitMappings).toEqual([{ record: expect.stringContaining("closeout.code_decisions[0].commit"), from: superseded, to: squash, method: "squash" }]);
+    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml")).closeout.code_decisions[0].commit).toBe(squash);
+  }));
+
+  test("refuses a squash mapping when the local lane state does not match the squash commit", () => withRepository((root) => {
+    git(root, "checkout", "-q", "-b", "lane");
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [];\n");
+    const superseded = commitAll(root, "FIX-C001 add link helpers");
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [1];\n");
+    const revised = commitAll(root, "FIX-C001 revise link helpers");
+    recordBenchmark(root, revised);
+    writeCloseout(root, { code: superseded });
+    commitAll(root, "Closeout EPIC-C");
+    git(root, "checkout", "-q", "main");
+    git(root, "merge", "-q", "--squash", "lane");
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [2];\n");
+    commitAll(root, "Squash lane");
+    const before = snapshot(root);
+
+    const result = cli(root);
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr.toString()).toContain(superseded);
+    expect(result.stderr.toString()).toContain("closeout.code_decisions[0].commit");
+    expect(result.stderr.toString()).toContain("no unique counterpart");
+    expect(snapshot(root)).toEqual(before);
+  }));
+
+  test("refuses a squash mapping when the cited commit's lane state is not present locally", () => withRepository((root) => {
+    git(root, "checkout", "-q", "-b", "lane");
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [];\n");
+    const original = commitAll(root, "FIX-C001 add link helpers");
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [1];\n");
+    const revised = commitAll(root, "FIX-C001 revise link helpers");
+    recordBenchmark(root, revised);
+    writeCloseout(root, { code: original });
+    commitAll(root, "Closeout EPIC-C");
+    git(root, "checkout", "-q", "main");
+    git(root, "merge", "-q", "--squash", "lane");
+    commitAll(root, "Squash lane");
+    git(root, "branch", "-D", "lane");
+    const before = snapshot(root);
+
+    const result = cli(root);
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr.toString()).toContain(original);
+    expect(result.stderr.toString()).toContain("closeout.code_decisions[0].commit");
+    expect(result.stderr.toString()).toContain("no unique counterpart");
+    expect(result.stderr.toString()).toContain("fetch its branch");
+    expect(snapshot(root)).toEqual(before);
+  }));
+
+  test("refuses a squash mapping for an empty lane commit", () => withRepository((root) => {
+    git(root, "checkout", "-q", "-b", "lane");
+    git(root, "commit", "-q", "--allow-empty", "-m", "FIX-C001 empty lane commit");
+    const empty = git(root, "rev-parse", "HEAD");
+    writeCloseout(root, { code: empty });
+    commitAll(root, "Closeout EPIC-C");
+    git(root, "checkout", "-q", "main");
+    git(root, "merge", "-q", "--squash", "lane");
+    commitAll(root, "Squash lane");
+    const before = snapshot(root);
+
+    const result = cli(root);
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr.toString()).toContain(empty);
+    expect(result.stderr.toString()).toContain("closeout.code_decisions[0].commit");
+    expect(result.stderr.toString()).toContain("no unique counterpart");
+    expect(snapshot(root)).toEqual(before);
+  }));
+
+  test("refuses a squash mapping for a merge lane commit", () => withRepository((root) => {
+    git(root, "checkout", "-q", "-b", "lane");
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [];\n");
+    commitAll(root, "FIX-C001 add link helpers");
+    git(root, "checkout", "-q", "-b", "side");
+    writeFileSync(join(root, "src/core/notes.ts"), "export const notes = () => [];\n");
+    commitAll(root, "FIX-C001 add notes");
+    git(root, "checkout", "-q", "lane");
+    git(root, "merge", "-q", "--no-ff", "-m", "FIX-C001 merge side", "side");
+    const merge = git(root, "rev-parse", "HEAD");
+    recordBenchmark(root, merge);
+    writeCloseout(root, { code: merge });
+    commitAll(root, "Closeout EPIC-C");
+    git(root, "checkout", "-q", "main");
+    git(root, "merge", "-q", "--squash", "lane");
+    commitAll(root, "Squash lane");
+    const before = snapshot(root);
+
+    const result = cli(root);
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr.toString()).toContain(merge);
+    expect(result.stderr.toString()).toContain("closeout.code_decisions[0].commit");
+    expect(result.stderr.toString()).toContain("no unique counterpart");
+    expect(snapshot(root)).toEqual(before);
+  }));
+
+  test("refuses to map a partially matching rebased lane commit to the epic closeout commit", () => withRepository((root) => {
+    git(root, "checkout", "-q", "-b", "lane");
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [];\n");
+    const original = commitAll(root, "FIX-C001 add link helpers");
+    git(root, "branch", "lane-original", original);
+    git(root, "checkout", "-q", "main");
+    writeFileSync(join(root, "src/core/notes.ts"), "export const notes = () => [];\n");
+    commitAll(root, "Unrelated master change");
+    git(root, "checkout", "-q", "lane");
+    git(root, "rebase", "-q", "main");
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [1];\n");
+    git(root, "commit", "-q", "-a", "--amend", "-m", "FIX-C001 reworked link helpers");
+    const counterpart = git(root, "rev-parse", "HEAD");
+    git(root, "checkout", "-q", "main");
+    git(root, "merge", "-q", "--ff-only", "lane");
+    recordBenchmark(root, counterpart);
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [2];\n");
+    writeCloseout(root, { code: original });
+    commitAll(root, "Closeout EPIC-C");
+    const before = snapshot(root);
+
+    const result = cli(root);
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr.toString()).toContain(original);
+    expect(result.stderr.toString()).toContain("closeout.code_decisions[0].commit");
+    expect(result.stderr.toString()).toContain("no unique counterpart");
+    expect(snapshot(root)).toEqual(before);
+  }));
+
   test("leaves a hex-looking document revision in repository evidence untouched", () => withRepository((root, base) => {
     recordBenchmark(root, base);
     const path = join(root, ".constitution/tasks/epics/EPIC-C-checking.yaml");
@@ -300,6 +440,17 @@ describe("reconcile rebased commit mapping", () => {
     expect(result.archived).toEqual(["EPIC-C"]);
     expect(result.commitMappings).toEqual([]);
     expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml")).closeout.settled[0].evidence.version).toBe("20240101");
+  }));
+
+  test("leaves a four-character hex document revision in repository evidence untouched", () => withRepository((root, base) => {
+    recordBenchmark(root, base);
+    writeCloseout(root, { settled: "2024" });
+    commitAll(root, "Closeout EPIC-C");
+
+    const result = reconcile(root, { date: DATE });
+    expect(result.archived).toEqual(["EPIC-C"]);
+    expect(result.commitMappings).toEqual([]);
+    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml")).closeout.settled[0].evidence.version).toBe("2024");
   }));
 
   test("maps an abbreviated local commit in repository evidence", () => withRepository((root) => {

@@ -100,7 +100,6 @@ export function bunKeyHint(m: Model, name: string, ecosystem: string, pin: strin
 
 const COMMIT_ID = /^[0-9a-f]{7,64}$/i;
 const FULL_COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
-const OBJECT_PREFIX = /^[0-9a-f]{4,64}$/i;
 
 /** True when a value has the shape of a commit id (7 to 64 hexadecimal characters), in any letter case. */
 export function looksLikeCommitId(value: unknown): value is string {
@@ -112,9 +111,9 @@ export function looksLikeFullCommitId(value: unknown): value is string {
   return typeof value === "string" && FULL_COMMIT_ID.test(value);
 }
 
-/** True when a value could be an abbreviated commit object id (4 to 64 hexadecimal characters). */
+/** True when a value could be an abbreviated commit object id (7 to 64 hexadecimal characters). */
 export function looksLikeObjectPrefix(value: unknown): value is string {
-  return typeof value === "string" && OBJECT_PREFIX.test(value);
+  return looksLikeCommitId(value);
 }
 
 interface GitRun {
@@ -242,4 +241,42 @@ export function commitFiles(root: string, sha: string): string[] {
   const result = gitRun(root, ["diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "--no-renames", sha]);
   if (result.status !== 0) throw new Error(`git diff-tree ${sha} failed: ${result.stderr.trim()}`);
   return result.stdout.split("\n").map((line) => line.trim()).filter(Boolean);
+}
+
+/** Parent object ids of a commit, empty for a root commit. */
+export function commitParents(root: string, sha: string): string[] {
+  const result = gitRun(root, ["rev-list", "--parents", "-n", "1", sha]);
+  if (result.status !== 0) throw new Error(`git rev-list --parents -n 1 ${sha} failed: ${result.stderr.trim()}`);
+  return result.stdout.trim().split(/\s+/).slice(1);
+}
+
+/** Local branch, remote-tracking branch, and HEAD commit ids whose history contains `sha`, without repeats. */
+export function refTipsContaining(root: string, sha: string): string[] {
+  const refs = gitRun(root, ["for-each-ref", "--contains", sha, "--format=%(objectname)", "refs/heads", "refs/remotes"]);
+  if (refs.status !== 0) throw new Error(`git for-each-ref --contains ${sha} failed: ${refs.stderr.trim()}`);
+  const tips = refs.stdout.split("\n").map((line) => line.trim()).filter(Boolean);
+  const head = gitRun(root, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+  if (head.status === 0 && head.stdout.trim()) {
+    const headSha = head.stdout.trim();
+    if (gitRun(root, ["merge-base", "--is-ancestor", sha, headSha]).status === 0) tips.push(headSha);
+  }
+  return [...new Set(tips)];
+}
+
+const ANCESTRY_PATH_LIMIT = 1000;
+
+/** Commits on an ancestry path from `ancestor` to `tip` excluding `ancestor`, newest first, bounded. */
+export function ancestryPathCommits(root: string, ancestor: string, tip: string, limit = ANCESTRY_PATH_LIMIT): string[] {
+  const result = gitRun(root, ["rev-list", "--ancestry-path", `--max-count=${limit}`, `${ancestor}..${tip}`]);
+  if (result.status !== 0) throw new Error(`git rev-list --ancestry-path ${ancestor}..${tip} failed: ${result.stderr.trim()}`);
+  return result.stdout.split("\n").map((line) => line.trim()).filter(Boolean);
+}
+
+/** Whether two commits have identical trees on every listed repository-relative path. */
+export function sameTreeOnPaths(root: string, a: string, b: string, paths: string[]): boolean {
+  if (!paths.length) return true;
+  const result = gitRun(root, ["diff", "--quiet", "--no-ext-diff", "--no-textconv", a, b, "--", ...paths]);
+  if (result.status === 0) return true;
+  if (result.status === 1) return false;
+  throw new Error(`git diff --quiet ${a} ${b} failed: ${result.stderr.trim()}`);
 }

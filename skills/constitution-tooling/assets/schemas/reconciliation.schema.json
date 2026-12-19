@@ -10,7 +10,7 @@
     "commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
     "epics": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/epicId" } },
     "commit_mappings": {
-      "description": "Closeout commit references that were not ancestors of the default branch and the default-branch commits reconcile recorded instead, matched by stable patch id, exact subject, or the squash commit that introduced the epic's closeout",
+      "description": "Closeout commit references that were not ancestors of the default branch and the default-branch commits reconcile recorded instead, matched by stable patch id, exact subject, or the squash commit that introduced the epic's closeout when the original is a non-merge commit with changed paths, that commit changed every path the original changed, and a local commit descending from the original matches the closeout commit's tree on its changed paths",
       "type": "array",
       "items": {
         "type": "object",

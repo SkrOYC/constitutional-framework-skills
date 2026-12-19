@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { isDeepStrictEqual } from "node:util";
 import { plainScalarDigitCommentFindings, runChecks } from "./checks.ts";
 import { globToRegExp, overlaps } from "./glob.ts";
-import { commandResolves, commitFiles, commitPatchId, commitSubject, commitsSinceMergeBase, isAncestorOf, looksLikeFullCommitId, looksLikeObjectPrefix, mergeBaseCommit, resolveCommitId, resolveCommitObject, type RangeCommit } from "./repo.ts";
+import { ancestryPathCommits, commandResolves, commitFiles, commitParents, commitPatchId, commitSubject, commitsSinceMergeBase, isAncestorOf, looksLikeFullCommitId, looksLikeObjectPrefix, mergeBaseCommit, refTipsContaining, resolveCommitId, resolveCommitObject, sameTreeOnPaths, type RangeCommit } from "./repo.ts";
 import { RECONCILIATION_REPORT_RE, RECORD_LIST_KEYS, certaintyRecord, loadModel, recordPath, recordProblem, repositoryPath, requireCurrentLayout, type Finding, type Model } from "./model.ts";
 import { renderCriticalPath } from "./render.ts";
 import { SchemaSet } from "./schema.ts";
@@ -171,13 +171,17 @@ function git(root: string, args: string[]): string {
   return r.stdout.toString();
 }
 
+const SQUASH_SEARCH_LIMIT = 1000;
+
 /**
  * Resolves every commit a closeout records onto the default branch. An ancestor is normalized to its full id; a
  * commit rewritten by a rebase merge is mapped to the unique counterpart on the default branch, matched first by
  * stable patch id over the complete post-merge-base range and then by exact subject, and the mapping is reported.
  * A commit collapsed by a squash merge maps to the single non-merge default-branch commit that introduced its epic's
- * closeout when that commit also changed every path the original changed. A commit missing locally or without a
- * unique counterpart refuses reconciliation before anything is written.
+ * closeout only when the original is a non-merge commit with changed paths, that commit changes every path the
+ * original changed, and a local commit descending from the original has the same tree as the closeout commit on the
+ * paths that commit changed. A commit missing locally or without a unique counterpart refuses reconciliation before
+ * anything is written.
  */
 class CommitRecorder {
   private readonly known = new Map<string, { mapped: string; method: "ancestor" | ReconcileCommitMapping["method"] }>();
@@ -219,8 +223,7 @@ class CommitRecorder {
     return files;
   }
 
-  private squashCounterpart(original: string, epicFile?: string): string | null {
-    if (!epicFile) return null;
+  private squashCandidate(original: string, epicFile: string): string | null {
     const base = this.base(original);
     const range = base ? `${base}..${this.branch}` : this.branch;
     const key = `${range}\u0000${epicFile}`;
@@ -234,10 +237,31 @@ class CommitRecorder {
       }
       this.squashCandidates.set(key, candidate);
     }
+    return candidate;
+  }
+
+  private localSquashStateMatches(original: string, candidate: string, paths: string[]): boolean {
+    const checked = new Set<string>();
+    for (const tip of refTipsContaining(this.root, original)) {
+      for (const sha of [tip, ...ancestryPathCommits(this.root, original, tip, SQUASH_SEARCH_LIMIT)]) {
+        if (checked.has(sha)) continue;
+        if (checked.size >= SQUASH_SEARCH_LIMIT) return false;
+        checked.add(sha);
+        if (sameTreeOnPaths(this.root, sha, candidate, paths)) return true;
+      }
+    }
+    return false;
+  }
+
+  private squashCounterpart(original: string, epicFile?: string): string | null {
+    if (!epicFile || commitParents(this.root, original).length > 1) return null;
+    const originalFiles = this.files(original);
+    if (!originalFiles.size) return null;
+    const candidate = this.squashCandidate(original, epicFile);
     if (!candidate) return null;
     const squashFiles = this.files(candidate);
-    for (const path of this.files(original)) if (!squashFiles.has(path)) return null;
-    return candidate;
+    for (const path of originalFiles) if (!squashFiles.has(path)) return null;
+    return this.localSquashStateMatches(original, candidate, [...squashFiles]) ? candidate : null;
   }
 
   record(record: string, written: string, epicFile?: string, resolved?: string): string {
@@ -283,7 +307,7 @@ class CommitRecorder {
     }
     const patchSummary = patchMatches === 0 ? "no stable patch-id match" : patchMatches === 1 ? "1 stable patch-id match" : "multiple stable patch-id matches";
     const subjectSummary = subjectMatches.length === 0 ? "no exact subject match" : subjectMatches.length === 1 ? "1 exact subject match" : "multiple exact subject matches";
-    throw new Error(`cannot record ${record}: commit ${written} is not an ancestor of ${this.branch} and has no unique counterpart on ${this.branch} (${patchSummary}, ${subjectSummary}); nothing was committed`);
+    throw new Error(`cannot record ${record}: commit ${written} is not an ancestor of ${this.branch} and has no unique counterpart on ${this.branch} (${patchSummary}, ${subjectSummary}); if the lane was squash-merged, fetch its branch so the squashed lane state can be verified; nothing was committed`);
   }
 }
 
