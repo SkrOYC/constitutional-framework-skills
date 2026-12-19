@@ -30,6 +30,7 @@
 - Optional `product_durations` in spike YAML front matter: `{ literal, source }` entries declaring a quoted product fixture carrying a duration and the upstream `NFC-`, `CAP-`, or `JOB-` record that states the same duration (see TSK-010).
 - Optional `acceptance.product_durations` in the epic schema: `{ literal, source }` entries that declare a quoted product fixture carrying a duration and the upstream `NFC-`, `CAP-`, or `JOB-` record that states it (see TSK-010).
 - `scripts/check-skill-versions.ts` fails when a skill directory changed since the latest `v*` tag without a higher `metadata.version`. `--since REF` picks another baseline, and skills added after the tag are exempt.
+- `constitution-tooling next-epic-id [--count N]` prints the next free epic ids in the strict sequence `A`–`Z`, then `AA`–`AZ`, `BA`–`BZ`, and so on through `ZZ`, skipping the reserved `OD`; active and completed epics count as used and gaps count as free. `validate` adds TSK-024, an error when a newly added epic (its file is absent from the default branch) does not take the next free id in sequence, so multiple new epics must take consecutive free ids in order; existing out-of-sequence ids are grandfathered, and the check is skipped when git or the default branch is unavailable. Stage 4 and out-of-band planning take epic ids from `next-epic-id`, and existing ids are never renamed. Closes #31.
 
 ## v0.1.0
 
