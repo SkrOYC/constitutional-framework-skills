@@ -16,6 +16,7 @@
 - **Triggering upstream file or section:** for example, `.constitution/tech-spec/data-models/orders.meta.yaml` or `.constitution/tech-spec/adrs/ADR-0003-persistence-engine.md`
 - **Target:** the exact technical boundary, integration protocol, invariant, or performance metric under investigation
 - **Archetype / surface:** the product surface this affects, so the recommendation stays in-family
+- **Quoted product durations:** if this report quotes product text that carries a duration, declare the exact quoted literal and its upstream `source` record in the optional YAML front matter `product_durations` list, as in `product_durations: [{ literal: "released within the 30 months before the Release", source: NFC-05 }]`; every other time unit is rejected in favor of points
 
 ## Codebase baseline
 

@@ -110,7 +110,7 @@ A ticket is `settled` when every contract, schema, and boundary it touches is se
 
 When an unanswered choice could change implementation, use the cheapest decisive evidence; a question existing evidence answers gets no spike. Plan a bounded `Spike` ticket before its dependents when execution is needed or an open decision specifies spike closure. Its `spike` field names `SPK-<ACRONYM>-<EPIC><NNN>`, and `closes_decision` names a register entry it closes. The validator rejects a ticket with an `OD` spike id or an active epic with id `OD`.
 
-A spike may recommend a contract change; the owning stage makes that repair through the authorized route, and neither Stage 4 nor the implementing worker rewrites the contract. The template is `assets/templates/spike.md`, the budget is the ticket's effort in points, and investigation stops when the decision has enough evidence.
+A spike may recommend a contract change; the owning stage makes that repair through the authorized route, and neither Stage 4 nor the implementing worker rewrites the contract. The template is `assets/templates/spike.md`, the budget is the ticket's effort in points, and investigation stops when the decision has enough evidence. A spike that quotes product text carrying a duration declares the quoted literal and its upstream `source` in the optional `product_durations` front matter list, using the same structural exception as a ticket's `acceptance.product_durations` (TSK-010).
 
 ## Output files
 
@@ -204,5 +204,5 @@ Put this pass in an identifiable constitution commit, with code and specificatio
 - [ ] Assumed tickets are sequenced after the tickets that settle what they depend on, and estimated accordingly.
 - [ ] Deferred obligations have explicit ownership or remain visibly outstanding; delivery and retirement claims have evidence.
 - [ ] Out-of-band prerequisites hold only their dependent work, including transitive dependents.
-- [ ] No ticket, epic, or spike carries a date, hour, day, or calendar commitment.
+- [ ] No ticket, epic, or spike carries an undeclared date, hour, day, or calendar commitment.
 - [ ] `tasks/changelog.yaml` has this pass's entry.

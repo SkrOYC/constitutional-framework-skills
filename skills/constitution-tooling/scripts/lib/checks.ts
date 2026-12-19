@@ -7,7 +7,7 @@ import { matchesAny, overlaps } from "./glob.ts";
 import { RECONCILIATION_REPORT_RE, STAGE_DIRS, exists, isReconciliationReport, isStageId, readText, recordProblem, repositoryPath, sidecarTarget, walkRepo, type Finding, type Model, type Severity } from "./model.ts";
 import { deriveObligations } from "./obligations.ts";
 import { checkCloseoutMeasuredEvidence, checkCloseoutTicketLists } from "./closeout.ts";
-import { TIME_RE, checkTicketDurations, upstreamRecords } from "./durations.ts";
+import { checkSpikeDurations, checkTicketDurations, upstreamRecords } from "./durations.ts";
 import { bunKeyHint, commandResolves, lockfileVersions } from "./repo.ts";
 import type { SchemaSet } from "./schema.ts";
 import { loadYamlFile, scanPlainScalarDigitComments, type NumericCommentLine } from "./yaml.ts";
@@ -587,7 +587,12 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
     const bare = (p: string) => p.replace(/^\.constitution\//, "");
     for (const pa of a.scope?.tech_spec_patchable ?? []) for (const pb of b.scope?.tech_spec_patchable ?? []) if (overlaps(bare(pa), bare(pb))) out.push(f("TSK-009", "error", active[i].path, `epics ${a.id} and ${b.id} can run concurrently but both may patch ${pa}`));
   }
-  for (const s of m.spikes) { const tm = TIME_RE.exec(readText(m, `.constitution/spikes/${s}`)); if (tm) out.push(f("TSK-010", "error", `.constitution/spikes/${s}`, `spike carries a time unit ("${tm[0]}"); budgets are points`)); }
+  for (const s of m.spikes) {
+    const path = `.constitution/spikes/${s}`;
+    const checked = checkSpikeDurations(readText(m, path), path, durations);
+    if (checked.match) out.push(f("TSK-010", "error", path, `spike carries a time unit ("${checked.match}"); budgets are points`));
+    for (const why of checked.problems) out.push(f("TSK-010", "error", path, `spike ${why}`, "/product_durations"));
+  }
   if (totalTickets) { const share = Math.round((100 * total8) / totalTickets); out.push(f("INFO-EST", "info", ".constitution/tasks", `${share}% of open tickets are estimated at the ceiling of 8${share > 50 ? "; estimation has stopped discriminating" : ""}`)); }
   // Estimate hygiene: warnings at most, never errors. Calibration counts planned estimates only.
   for (const e of m.epics) {

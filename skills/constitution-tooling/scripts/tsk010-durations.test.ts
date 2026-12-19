@@ -473,3 +473,192 @@ describe("TSK-010 matches mo and mos in any letter case, as on master (PR #25 re
     });
   }
 });
+
+describe("TSK-010 declared product durations in spikes", () => {
+  const SPIKE = ".constitution/spikes/SPK-FIX-B001.md";
+  const WINDOW = "The oldest version released within the 30 months before the Release";
+  const LITERAL = "released within the 30 months before the Release";
+  const REPORT = `# Spike report: FIX-B001 Rendering library\n\n## Question\n\n- **Decision this spike must produce:** which renderer supports browsers under "${LITERAL}"?\n`;
+  const STATEMENTS = { scale: "Count of releases", goal: 1, fail: 2 };
+
+  function spikeFindings(body: string, o: { decl?: [string, string][]; upstream?: string | null; thresholds?: { scale: string; goal: number | string; fail: number | string } } = {}): { id: string; message: string }[] {
+    const dir = mkdtempSync(join(tmpdir(), "tsk010-spike-durations-"));
+    try {
+      cpSync(FIX, dir, { recursive: true });
+      const upstream = o.upstream === undefined ? WINDOW : o.upstream;
+      if (upstream !== null) {
+        const cp = join(dir, ".constitution/product/constraints.yaml");
+        const thresholds = o.thresholds ?? STATEMENTS;
+        writeFileSync(cp, replaceOnce(readFileSync(cp, "utf8"), "deferred:", `  - id: NFC-02\n    class: privacy\n    statement: ${JSON.stringify(upstream)}\n    scale: ${JSON.stringify(thresholds.scale)}\n    meter: Inspect release notes\n    goal: ${typeof thresholds.goal === "string" ? JSON.stringify(thresholds.goal) : thresholds.goal}\n    fail: ${thresholds.fail}\n    certainty: assumed\n    assumption: Browser support is a product rule.\ndeferred:`));
+      }
+      const front = o.decl === undefined ? "" : "---\nproduct_durations:\n" + o.decl.map(([literal, source]) => `  - literal: ${JSON.stringify(literal)}\n    source: ${source}\n`).join("") + "---\n\n";
+      writeFileSync(join(dir, SPIKE), front + body);
+      return validate(dir).filter((x) => x.severity === "error" && x.file === SPIKE).map((x) => ({ id: x.id, message: x.message }));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+
+  const spikeErrors = (body: string, o: Parameters<typeof spikeFindings>[1] = {}) => spikeFindings(body, o).map((x) => x.id);
+
+  function rawSpikeFindings(content: string): { id: string; message: string }[] {
+    const dir = mkdtempSync(join(tmpdir(), "tsk010-spike-raw-"));
+    try {
+      cpSync(FIX, dir, { recursive: true });
+      const cp = join(dir, ".constitution/product/constraints.yaml");
+      writeFileSync(cp, replaceOnce(readFileSync(cp, "utf8"), "deferred:", `  - id: NFC-02\n    class: privacy\n    statement: ${JSON.stringify(WINDOW)}\n    scale: ${JSON.stringify(STATEMENTS.scale)}\n    meter: Inspect release notes\n    goal: ${STATEMENTS.goal}\n    fail: ${STATEMENTS.fail}\n    certainty: assumed\n    assumption: Browser support is a product rule.\ndeferred:`));
+      writeFileSync(join(dir, SPIKE), content);
+      return validate(dir).filter((x) => x.severity === "error" && x.file === SPIKE).map((x) => ({ id: x.id, message: x.message }));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+
+  test("a spike quoting a constraint window passes once the quoted literal is declared", () => {
+    expect(spikeErrors(REPORT, { decl: [[LITERAL, "NFC-02"]] })).toEqual([]);
+  });
+
+  test("the same spike without the declaration fails", () => {
+    expect(spikeErrors(REPORT)).toContain("TSK-010");
+  });
+
+  test("a delivery estimate stays an error beside a valid declaration", () => {
+    expect(spikeErrors(`${REPORT}\n- **Next step:** the follow-up needs 3 weeks.\n`, { decl: [[LITERAL, "NFC-02"]] })).toContain("TSK-010");
+  });
+
+  test("a quoted estimate is not excused by an unrelated declaration", () => {
+    expect(spikeErrors(`${REPORT}\n- **Next step:** "the follow-up needs 3 weeks".\n`, { decl: [[LITERAL, "NFC-02"]] })).toContain("TSK-010");
+  });
+
+  test("an unquoted copy of a declared window stays an error", () => {
+    expect(spikeErrors(`# Spike report: FIX-B001\n\n${WINDOW}\n`, { decl: [[LITERAL, "NFC-02"]] })).toContain("TSK-010");
+  });
+
+  test("a declaration whose source does not exist is reported", () => {
+    const findings = spikeFindings(REPORT, { decl: [[LITERAL, "NFC-09"]] });
+    expect(findings.map((x) => x.id)).toContain("TSK-010");
+    expect(findings.some((x) => x.message.includes("product_durations[0]") && x.message.includes("NFC-09"))).toBe(true);
+  });
+
+  test("a declaration whose source does not state the duration is reported", () => {
+    const findings = spikeFindings(REPORT, { decl: [[LITERAL, "NFC-02"]], upstream: WINDOW.replace("30 months", "18 months") });
+    expect(findings.map((x) => x.id)).toContain("TSK-010");
+    expect(findings.some((x) => x.message.includes("product_durations[0]") && x.message.includes("does not state"))).toBe(true);
+  });
+
+  test("a malformed declaration is reported", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tsk010-spike-shape-"));
+    try {
+      cpSync(FIX, dir, { recursive: true });
+      writeFileSync(join(dir, SPIKE), `---\nproduct_durations:\n  - literal: ${JSON.stringify(LITERAL)}\n---\n\n${REPORT}`);
+      const found = validate(dir).filter((x) => x.severity === "error" && x.file === SPIKE && x.id === "TSK-010");
+      expect(found.some((x) => x.message.includes("product_durations[0]"))).toBe(true);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("a non-declaration front matter value cannot hide a time unit", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tsk010-spike-frontmatter-"));
+    try {
+      cpSync(FIX, dir, { recursive: true });
+      writeFileSync(join(dir, SPIKE), `---\nnote: the work needs 3 weeks\n---\n\n${REPORT}`);
+      const found = validate(dir).filter((x) => x.severity === "error" && x.file === SPIKE && x.id === "TSK-010");
+      expect(found.length).toBeGreaterThan(0);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("a line-broken duration in another front matter value is reported", () => {
+    const content = `---\nproduct_durations:\n  - literal: ${JSON.stringify(LITERAL)}\n    source: NFC-02\nnote: |-\n  the follow-up needs 3\n  weeks\n---\n\n${REPORT}`;
+    const findings = rawSpikeFindings(content);
+    expect(findings.some((x) => x.id === "TSK-010" && x.message.includes("3\n  weeks"))).toBe(true);
+  });
+
+  test("a duration in a front matter comment is reported", () => {
+    const content = `---\n# the follow-up needs 3 weeks\nproduct_durations:\n  - literal: ${JSON.stringify(LITERAL)}\n    source: NFC-02\n---\n\n${REPORT}`;
+    expect(rawSpikeFindings(content).some((x) => x.id === "TSK-010" && x.message.includes("3 weeks"))).toBe(true);
+  });
+
+  test("an unknown key on a declaration entry is reported and cannot carry a duration", () => {
+    const content = `---\nproduct_durations:\n  - literal: ${JSON.stringify(LITERAL)}\n    source: NFC-02\n    note: the follow-up needs 3 weeks\n---\n\n${REPORT}`;
+    const findings = rawSpikeFindings(content);
+    expect(findings.some((x) => x.id === "TSK-010" && x.message.includes('unknown key "note"'))).toBe(true);
+    expect(findings.some((x) => x.id === "TSK-010" && x.message.includes("3 weeks"))).toBe(true);
+  });
+
+  test("a leading thematic break and a later rule without durations produce no finding", () => {
+    const content = "---\n\n# Spike report: FIX-B001\n\nSome text.\n\n---\n\nMore text.\n";
+    expect(rawSpikeFindings(content)).toEqual([]);
+  });
+
+  test("a CRLF copy of the declared spike passes", () => {
+    const content = `---\nproduct_durations:\n  - literal: ${JSON.stringify(LITERAL)}\n    source: NFC-02\n---\n\n${REPORT}`.replace(/\n/g, "\r\n");
+    expect(rawSpikeFindings(content)).toEqual([]);
+  });
+
+  test("a flow-style declaration passes", () => {
+    const content = `---\nproduct_durations: [{ literal: ${JSON.stringify(LITERAL)}, source: NFC-02 }]\n---\n\n${REPORT}`;
+    expect(rawSpikeFindings(content)).toEqual([]);
+  });
+
+  // Fifth review F4: a spike literal must be a single-line scalar on the literal line, so a block scalar cannot
+  // excuse its own content, the indicator line's comment, or the lines that follow it.
+  const blockHeader = (indicator: string, trailing: string, content: string, sourceLine: string) =>
+    `---\nproduct_durations:\n  - literal: ${indicator}${trailing}\n      ${content}\n    ${sourceLine}\n---\n\n${REPORT}`;
+  const BLOCK_BYPASSES: [string, string, string][] = [
+    ["indicator-line comment", " # the follow-up needs 3 weeks", "source: NFC-02"],
+    ["source-line trailing comment", "", "source: NFC-02 # the follow-up needs 3 weeks"],
+    ["indented comment after source", "", "source: NFC-02\n    # the follow-up needs 3 weeks"],
+  ];
+  for (const indicator of ["|-", ">-"]) {
+    for (const [name, trailing, source] of BLOCK_BYPASSES) {
+      const at = (content: string) => blockHeader(indicator, trailing, content, source);
+      test(`a ${indicator} literal with an ${name} is a declaration error and reports the comment duration`, () => {
+        const findings = rawSpikeFindings(at("placeholder text"));
+        expect(findings.some((x) => x.id === "TSK-010" && x.message.includes("literal must be a single-line scalar"))).toBe(true);
+        expect(findings.some((x) => x.id === "TSK-010" && x.message.includes('"3 weeks"'))).toBe(true);
+      });
+      test(`a ${indicator} literal carrying the declared phrase excuses nothing beside an ${name}`, () => {
+        const findings = rawSpikeFindings(at(LITERAL));
+        expect(findings.some((x) => x.id === "TSK-010" && x.message.includes("literal must be a single-line scalar"))).toBe(true);
+        expect(findings.some((x) => x.id === "TSK-010" && x.message.includes("carries a time unit"))).toBe(true);
+      });
+    }
+  }
+
+  test("a block-scalar declaration does not excuse the quoted phrase in the body", () => {
+    const findings = rawSpikeFindings(blockHeader("|-", "", "placeholder text", "source: NFC-02"));
+    expect(findings.some((x) => x.id === "TSK-010" && x.message.includes('"30 months"'))).toBe(true);
+  });
+
+  test("single-line quoted and plain literals pass", () => {
+    const line = (value: string) => `---\nproduct_durations:\n  - literal: ${value}\n    source: NFC-02\n---\n\n${REPORT}`;
+    expect(rawSpikeFindings(line(JSON.stringify(LITERAL)))).toEqual([]);
+    expect(rawSpikeFindings(line(`'${LITERAL}'`))).toEqual([]);
+    expect(rawSpikeFindings(line(LITERAL))).toEqual([]);
+  });
+
+  test("a trailing comment after a quoted literal is reported", () => {
+    const content = `---\nproduct_durations:\n  - literal: ${JSON.stringify(LITERAL)} # the follow-up needs 3 weeks\n    source: NFC-02\n---\n\n${REPORT}`;
+    const findings = rawSpikeFindings(content);
+    expect(findings.some((x) => x.id === "TSK-010" && x.message.includes('"3 weeks"'))).toBe(true);
+    expect(findings.some((x) => x.message.includes("single-line scalar"))).toBe(false);
+  });
+
+  test("a trailing comment after a plain literal is reported", () => {
+    const content = `---\nproduct_durations:\n  - literal: ${LITERAL} # the follow-up needs 3 weeks\n    source: NFC-02\n---\n\n${REPORT}`;
+    const findings = rawSpikeFindings(content);
+    expect(findings.some((x) => x.id === "TSK-010" && x.message.includes('"3 weeks"'))).toBe(true);
+    expect(findings.some((x) => x.message.includes("single-line scalar"))).toBe(false);
+  });
+
+  test("a plain literal folded across lines is a declaration error and excuses nothing", () => {
+    const content = `---\nproduct_durations:\n  - literal: released within the 30 months\n      before the Release\n    source: NFC-02\n---\n\n${REPORT}`;
+    const findings = rawSpikeFindings(content);
+    expect(findings.some((x) => x.id === "TSK-010" && x.message.includes("literal must be a single-line scalar"))).toBe(true);
+    expect(findings.some((x) => x.id === "TSK-010" && x.message.includes("carries a time unit"))).toBe(true);
+  });
+
+  for (const quote of ['"', "'"]) {
+    test(`a ${quote}-quoted literal spanning lines is a declaration error`, () => {
+      const content = `---\nproduct_durations:\n  - literal: ${quote}released within the 30 months\n      before the Release${quote}\n    source: NFC-02\n---\n\n${REPORT}`;
+      const findings = rawSpikeFindings(content);
+      expect(findings.some((x) => x.id === "TSK-010" && x.message.includes("literal must be a single-line scalar"))).toBe(true);
+      expect(findings.some((x) => x.id === "TSK-010" && x.message.includes("carries a time unit"))).toBe(true);
+    });
+  }
+});
