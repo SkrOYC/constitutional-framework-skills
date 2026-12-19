@@ -27,9 +27,12 @@ function git(root: string, ...args: string[]): string {
 }
 
 function closeout(root: string, id: string, decisions: unknown[], settled: unknown[] = []): void {
+  const epics = join(root, ".constitution/tasks/epics");
+  // The fixture's epic for this id carries a different slug; remove it so the working tree keeps one epic per id.
+  for (const name of readdirSync(epics)) if (name.startsWith(`EPIC-${id}-`)) rmSync(join(epics, name));
   const template = readFileSync(join(FIXTURE, ".constitution/tasks/epics/EPIC-C-checking.yaml"), "utf8")
     .replace(/^id: C$/m, `id: ${id}`).replaceAll("FIX-C", `FIX-${id}`).replaceAll("status: planned", "status: done");
-  writeFileSync(join(root, `.constitution/tasks/epics/EPIC-${id}-checking.yaml`), template + "\n" + toBlockYaml({
+  writeFileSync(join(epics, `EPIC-${id}-checking.yaml`), template + "\n" + toBlockYaml({
     decisions,
     closeout: { tickets_completed: [`FIX-${id}001`, `FIX-${id}002`], tickets_deferred: [], points_completed: 5, spec_patches: [], changelog_entries: [], candidate_terms: [], routed_upstream: [], follow_ups: [], code_decisions: [], settled },
   }) + "\n");

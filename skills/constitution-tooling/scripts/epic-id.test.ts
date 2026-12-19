@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { validate } from "./cli.ts";
@@ -11,10 +11,15 @@ const scratch = join(homedir(), ".cache", "constitutional-framework-skills");
 mkdirSync(scratch, { recursive: true });
 const roots: string[] = [];
 
-function fixture(): string {
+function copyFixture(): string {
   const root = mkdtempSync(join(scratch, "epic-id-"));
   roots.push(root);
   cpSync(FIXTURE, root, { recursive: true });
+  return root;
+}
+
+function fixture(): string {
+  const root = copyFixture();
   const from = join(root, ".constitution/tasks/epics/EPIC-C-checking.yaml");
   const to = join(root, ".constitution/tasks/epics/EPIC-BK-checking.yaml");
   const text = readFileSync(from, "utf8").replace(/^id: C$/m, "id: BK").replaceAll("FIX-C", "FIX-BK");
@@ -33,11 +38,49 @@ function git(root: string, ...args: string[]): string {
   return result.stdout.toString().trim();
 }
 
+function commitAll(root: string, message: string): void {
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", message);
+}
+
 function gitFixture(): string {
   const root = fixture();
   git(root, "init", "-q", "-b", "master");
-  git(root, "add", "-A");
-  git(root, "commit", "-q", "-m", "Existing epics");
+  commitAll(root, "Existing epics");
+  return root;
+}
+
+/** The valid fixture epics A, B (completed) and C, D (active) committed on master. */
+function validGitFixture(): string {
+  const root = copyFixture();
+  git(root, "init", "-q", "-b", "master");
+  commitAll(root, "Existing epics");
+  return root;
+}
+
+/** A fixture whose origin default branch holds every epic, while the local default branch stays behind at a commit without epics/BK. */
+function staleLocalFixture(defaultBranch: string, originRemote: string): string {
+  const root = fixture();
+  const bkPath = join(root, ".constitution/tasks/epics/EPIC-BK-checking.yaml");
+  const bkText = readFileSync(bkPath, "utf8");
+  rmSync(bkPath);
+  git(root, "init", "-q", "-b", defaultBranch);
+  commitAll(root, "Earlier epics");
+  writeFileSync(bkPath, bkText);
+  commitAll(root, "Existing epics");
+  git(root, "update-ref", `refs/remotes/origin/${originRemote}`, "HEAD");
+  git(root, "symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${originRemote}`);
+  git(root, "update-ref", `refs/heads/${defaultBranch}`, "HEAD~1");
+  return root;
+}
+
+/** A fixture whose origin default branch is its first commit, with the local default branch carrying a later one. */
+function originFixture(defaultBranch: string, originRemote: string): string {
+  const root = fixture();
+  git(root, "init", "-q", "-b", defaultBranch);
+  commitAll(root, "Existing epics");
+  git(root, "update-ref", `refs/remotes/origin/${originRemote}`, "HEAD");
+  git(root, "symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${originRemote}`);
   return root;
 }
 
@@ -90,6 +133,86 @@ test("validate skips the sequence check outside a git repository", () => {
   const root = fixture();
   addEpic(root, "E");
   expect(sequenceFindings(root)).toEqual([]);
+});
+
+test("validate skips the sequence check when no default branch ref resolves", () => {
+  const root = fixture();
+  git(root, "init", "-q", "-b", "master");
+  addEpic(root, "E");
+  expect(sequenceFindings(root)).toEqual([]);
+});
+
+test("validate reads the configured default branch from origin instead of a stale local branch", () => {
+  const root = staleLocalFixture("main", "main");
+  addEpic(root, "C");
+  expect(sequenceFindings(root)).toEqual([]);
+});
+
+test("validate reads the configured default branch from origin even when the local branch carries later work", () => {
+  const root = originFixture("main", "main");
+  addEpic(root, "E");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "Add E");
+  const findings = sequenceFindings(root);
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.file).toBe(".constitution/tasks/epics/EPIC-E-extra.yaml");
+  expect(findings[0]?.message).toContain("out of sequence");
+});
+
+test("validate uses origin/HEAD's target when the configured default branch has no remote-tracking ref", () => {
+  const root = staleLocalFixture("main", "master");
+  addEpic(root, "C");
+  expect(sequenceFindings(root)).toEqual([]);
+});
+
+test("validate rejects a new epic file that reuses a used epic id", () => {
+  const root = validGitFixture();
+  const epics = join(root, ".constitution/tasks/epics");
+  writeFileSync(join(epics, "EPIC-C-dupe.yaml"), readFileSync(join(epics, "EPIC-C-checking.yaml"), "utf8"));
+  const findings = sequenceFindings(root).filter((finding) => finding.file === ".constitution/tasks/epics/EPIC-C-dupe.yaml");
+  const reuse = findings.find((finding) => finding.message.includes("is already used"));
+  expect(reuse?.severity).toBe("error");
+  expect(reuse?.message).toContain("new epic id C is already used");
+  expect(reuse?.message).toContain("the next free id is E");
+});
+
+test("validate reports duplicate epic ids in the working tree without git", () => {
+  const root = copyFixture();
+  const epics = join(root, ".constitution/tasks/epics");
+  writeFileSync(join(epics, "EPIC-C-dupe.yaml"), readFileSync(join(epics, "EPIC-C-checking.yaml"), "utf8"));
+  const findings = sequenceFindings(root);
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.severity).toBe("error");
+  expect(findings[0]?.file).toBe(".constitution/tasks/epics/EPIC-C-dupe.yaml");
+  expect(findings[0]?.message).toContain("epic id C is used by more than one epic");
+});
+
+test("validate accepts archiving an epic moved from epics/ to completed/", () => {
+  const root = gitFixture();
+  renameSync(join(root, ".constitution/tasks/epics/EPIC-BK-checking.yaml"), join(root, ".constitution/tasks/completed/EPIC-BK-checking.yaml"));
+  expect(sequenceFindings(root)).toEqual([]);
+});
+
+test("validate rejects renaming an existing epic id", () => {
+  const root = gitFixture();
+  const epics = join(root, ".constitution/tasks/epics");
+  const text = readFileSync(join(epics, "EPIC-BK-checking.yaml"), "utf8").replace(/^id: BK$/m, "id: C").replaceAll("FIX-BK", "FIX-C");
+  rmSync(join(epics, "EPIC-BK-checking.yaml"));
+  writeFileSync(join(epics, "EPIC-C-checking.yaml"), text);
+  const findings = sequenceFindings(root);
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.severity).toBe("error");
+  expect(findings[0]?.message).toContain("epic id BK");
+  expect(findings[0]?.message).toContain("never renamed or removed");
+});
+
+test("validate rejects removing an existing epic", () => {
+  const root = gitFixture();
+  rmSync(join(root, ".constitution/tasks/epics/EPIC-D-toc.yaml"));
+  const findings = sequenceFindings(root);
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.message).toContain("epic id D");
+  expect(findings[0]?.message).toContain("never renamed or removed");
 });
 
 test("next-epic-id prints the next free ids and supports --json", () => {
