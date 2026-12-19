@@ -101,10 +101,44 @@ function originFixture(defaultBranch: string, originRemote: string): string {
   return root;
 }
 
-function addEpic(root: string, id: string): void {
-  const source = readFileSync(join(root, ".constitution/tasks/epics/EPIC-BK-checking.yaml"), "utf8");
-  const text = source.replace(/^id: BK$/m, `id: ${id}`).replaceAll("FIX-BK", `FIX-${id}`);
+function addEpic(root: string, id: string, template: { file: string; id: string } = { file: "EPIC-BK-checking.yaml", id: "BK" }): void {
+  const source = readFileSync(join(root, ".constitution/tasks/epics", template.file), "utf8");
+  const text = source.replace(new RegExp(`^id: ${template.id}$`, "m"), `id: ${id}`).replaceAll(`FIX-${template.id}`, `FIX-${id}`);
   writeFileSync(join(root, `.constitution/tasks/epics/EPIC-${id}-extra.yaml`), text);
+}
+
+const CHECKING = { file: "EPIC-C-checking.yaml", id: "C" };
+
+/** A valid fixture whose default branch gained epic E after the lane branched from the shared base. */
+function behindLaneFixture(): string {
+  const root = validGitFixture();
+  git(root, "checkout", "-q", "-b", "lane");
+  git(root, "checkout", "-q", "master");
+  addEpic(root, "E", CHECKING);
+  commitAll(root, "Default branch adds E");
+  git(root, "checkout", "-q", "lane");
+  return root;
+}
+
+/** A depth-1 clone whose default branch and behind lane share no visible ancestor. */
+function shallowCloneFixture(): string {
+  const source = validGitFixture();
+  git(source, "checkout", "-q", "-b", "lane");
+  addEpic(source, "F", CHECKING);
+  commitAll(source, "Lane adds F");
+  git(source, "checkout", "-q", "master");
+  addEpic(source, "E", CHECKING);
+  commitAll(source, "Default branch adds E");
+  const remote = mkdtempSync(join(scratch, "epic-id-remote-"));
+  roots.push(remote);
+  git(remote, "init", "--bare", "-q", "-b", "master");
+  git(source, "push", "-q", remote, "master:refs/heads/master", "lane:refs/heads/lane");
+  const clone = mkdtempSync(join(scratch, "epic-id-shallow-"));
+  roots.push(clone);
+  git(clone, "clone", "-q", "--depth", "1", "-b", "master", `file://${remote}`, ".");
+  git(clone, "fetch", "-q", "--depth", "1", "origin", "lane:refs/remotes/origin/lane");
+  git(clone, "checkout", "-q", "--detach", "refs/remotes/origin/lane");
+  return clone;
 }
 
 const sequenceFindings = (root: string) => validate(root).filter((finding) => finding.id === "TSK-024");
@@ -203,16 +237,49 @@ test("validate ignores epics the default branch gained after the branch point", 
   expect(sequenceFindings(root)).toEqual([]);
 });
 
-test("validate falls back to the default branch when HEAD shares no history with it", () => {
+test("validate accepts a new epic that takes the next free id after epics the default branch gained", () => {
+  const root = behindLaneFixture();
+  addEpic(root, "F", CHECKING);
+  expect(sequenceFindings(root)).toEqual([]);
+});
+
+test("validate rejects a new epic whose id the default branch already uses", () => {
+  const root = behindLaneFixture();
+  addEpic(root, "E", CHECKING);
+  const findings = sequenceFindings(root);
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.severity).toBe("error");
+  expect(findings[0]?.file).toBe(".constitution/tasks/epics/EPIC-E-extra.yaml");
+  expect(findings[0]?.message).toContain("already used on the default branch");
+  expect(findings[0]?.message).toContain("next free id is F");
+});
+
+test("next-epic-id skips ids the default branch gained after the branch point", () => {
+  const root = behindLaneFixture();
+  const plain = run(root, "--count", "2");
+  expect(plain.exitCode).toBe(0);
+  expect(plain.stdout.toString()).toBe("F\nG\n");
+});
+
+test("validate skips git-dependent findings when a shallow clone hides the merge base", () => {
+  const root = shallowCloneFixture();
+  const mergeBase = Bun.spawnSync(["git", "merge-base", "origin/master", "HEAD"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  expect(mergeBase.exitCode).not.toBe(0);
+  expect(sequenceFindings(root)).toEqual([]);
+  writeFileSync(join(root, ".constitution/tasks/epics/EPIC-F-zzdupe.yaml"), readFileSync(join(root, ".constitution/tasks/epics/EPIC-F-extra.yaml"), "utf8"));
+  const findings = sequenceFindings(root);
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.severity).toBe("error");
+  expect(findings[0]?.file).toBe(".constitution/tasks/epics/EPIC-F-zzdupe.yaml");
+  expect(findings[0]?.message).toContain("epic id F is used by more than one epic");
+});
+
+test("validate skips git-dependent findings when HEAD shares no history with the default branch", () => {
   const root = gitFixture();
   git(root, "checkout", "-q", "--orphan", "feature");
   addEpic(root, "F");
   commitAll(root, "Unrelated feature");
-  const findings = sequenceFindings(root);
-  expect(findings).toHaveLength(1);
-  expect(findings[0]?.severity).toBe("error");
-  expect(findings[0]?.file).toBe(".constitution/tasks/epics/EPIC-F-extra.yaml");
-  expect(findings[0]?.message).toContain("out of sequence");
+  expect(sequenceFindings(root)).toEqual([]);
 });
 
 test("validate rejects a new epic file that reuses an existing epic id", () => {

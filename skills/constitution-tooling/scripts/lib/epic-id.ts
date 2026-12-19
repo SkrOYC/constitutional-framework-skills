@@ -93,41 +93,65 @@ function defaultBranchRef(root: string, configured: unknown): string | null {
   return null;
 }
 
-/** The commit whose epics form the baseline: the default branch's merge base with HEAD, or the ref itself when merge-base fails. */
-function baselineRevision(root: string, branch: string): string {
-  const mergeBase = git(root, ["merge-base", branch, "HEAD"]);
-  return mergeBase.ok && mergeBase.out ? mergeBase.out : branch;
-}
-
 type DefaultBranchEpic = { path: string; id: string };
+
+type DefaultBranchEpics = {
+  /** Epic files at the default branch's merge base with HEAD, the authority for newness and removal. */
+  baseline: DefaultBranchEpic[];
+  /** Ids the default branch ref tip uses, which a new epic must not reuse or skip past. */
+  tipIds: Set<string>;
+};
 
 const EPIC_FILE_NAME = /^EPIC-([A-Z]{1,2})-[^/]+\.yaml$/;
 
-/**
- * Epic files in the baseline, or null when git or the default branch cannot be read. The baseline is the default
- * branch's merge base with HEAD, so epics the default branch gained after the branch point do not read as removed.
- */
-function readDefaultBranchEpics(m: Model): DefaultBranchEpic[] | null {
-  const branch = defaultBranchRef(m.root, m.constitution?.data?.default_branch);
-  if (!branch) return null;
-  const baseline = baselineRevision(m.root, branch);
-  const tree = git(m.root, ["ls-tree", "-r", "--name-only", baseline, "--", ".constitution/tasks/epics", ".constitution/tasks/completed"]);
+function epicFilesAt(root: string, revision: string): DefaultBranchEpic[] | null {
+  const tree = git(root, ["ls-tree", "-r", "--name-only", revision, "--", ".constitution/tasks/epics", ".constitution/tasks/completed"]);
   if (!tree.ok) return null;
   const out: DefaultBranchEpic[] = [];
   for (const line of tree.out.split("\n")) {
     const path = line.trim();
     if (!path) continue;
-    const file = basename(path);
-    const match = EPIC_FILE_NAME.exec(file);
+    const match = EPIC_FILE_NAME.exec(basename(path));
     if (match?.[1]) out.push({ path, id: match[1] });
   }
   return out;
 }
 
 /**
+ * The baseline epic files and the default branch ref tip's ids, or null when they cannot be read. The baseline is the
+ * default branch's merge base with HEAD, so epics the default branch gained after the branch point do not read as
+ * removed, while the ref tip supplies the ids a new epic must take after. A missing merge base, as in a shallow or
+ * grafted clone whose HEAD shares no visible ancestor with the default branch, leaves the baseline unavailable.
+ */
+function readDefaultBranchEpics(m: Model): DefaultBranchEpics | null {
+  const branch = defaultBranchRef(m.root, m.constitution?.data?.default_branch);
+  if (!branch) return null;
+  const mergeBase = git(m.root, ["merge-base", branch, "HEAD"]);
+  if (!mergeBase.ok || !mergeBase.out) return null;
+  const baseline = epicFilesAt(m.root, mergeBase.out);
+  const tip = epicFilesAt(m.root, branch);
+  if (!baseline || !tip) return null;
+  return { baseline, tipIds: new Set(tip.map((ref) => ref.id)) };
+}
+
+/**
+ * Every epic id a new epic must avoid: the working tree's, the baseline's, and the default branch ref tip's. Without a
+ * readable baseline it is the working tree's alone.
+ */
+export function takenEpicIds(m: Model): Set<string> {
+  const used = usedEpicIds(m.epics);
+  const gitEpics = readDefaultBranchEpics(m);
+  if (!gitEpics) return used;
+  for (const ref of gitEpics.baseline) used.add(ref.id);
+  for (const id of gitEpics.tipIds) used.add(id);
+  return used;
+}
+
+/**
  * TSK-024: epic ids form one strict sequence, and existing ids are never renamed or removed. The baseline epic ids
- * are grandfathered while an epic whose id does not appear in the baseline must take the next free id. Duplicate ids
- * across active and completed epics are an error without consulting git.
+ * are grandfathered while an epic whose id does not appear in the baseline must take the next free id, counted after
+ * the ids the default branch ref tip uses. Duplicate ids across active and completed epics are an error, and are the
+ * only TSK-024 findings when the baseline is unavailable.
  */
 export function checkEpicIds(m: Model): Finding[] {
   if (!m.present.tasks) return [];
@@ -145,15 +169,15 @@ export function checkEpicIds(m: Model): Finding[] {
     const [first, ...rest] = [...group].sort((a, b) => a.path.localeCompare(b.path));
     for (const epic of rest) out.push(f("TSK-024", "error", epic.path, `epic id ${id} is used by more than one epic; ${first!.path} already uses it`, "/id"));
   }
-  const refs = readDefaultBranchEpics(m);
-  if (!refs) return out;
-  const baselineIds = new Set(refs.map((ref) => ref.id));
+  const gitEpics = readDefaultBranchEpics(m);
+  if (!gitEpics) return out;
+  const baselineIds = new Set(gitEpics.baseline.map((ref) => ref.id));
   const workingIds = usedEpicIds(m.epics);
   const reportedMissing = new Set<string>();
-  for (const ref of refs) {
+  for (const ref of gitEpics.baseline) {
     if (workingIds.has(ref.id) || reportedMissing.has(ref.id)) continue;
     reportedMissing.add(ref.id);
-    out.push(f("TSK-024", "error", ref.path, `epic id ${ref.id} exists on the default branch but no active or completed epic in the working tree uses it; existing epic ids are never renamed or removed`, "/id"));
+    out.push(f("TSK-024", "error", ref.path, `epic id ${ref.id} exists at the baseline (the default branch's merge base with HEAD) but no active or completed epic in the working tree uses it; existing epic ids are never renamed or removed`, "/id"));
   }
   const named: { epic: EpicDoc; id: string }[] = [];
   for (const epic of m.epics) {
@@ -164,11 +188,16 @@ export function checkEpicIds(m: Model): Finding[] {
   named.sort((a, b) => compareEpicIds(a.id, b.id));
   if (!named.length) return out;
   const newEpics = new Set(named.map(({ epic }) => epic));
-  const used = new Set<string>([...usedEpicIds(m.epics.filter((epic) => !newEpics.has(epic))), ...baselineIds]);
+  const used = new Set<string>([
+    ...usedEpicIds(m.epics.filter((epic) => !newEpics.has(epic))),
+    ...baselineIds,
+    ...gitEpics.tipIds,
+  ]);
   const expected = nextEpicIds(used, named.length);
   named.forEach(({ epic, id }, i) => {
     const want = expected[i] ?? id;
-    if (used.has(id)) out.push(f("TSK-024", "error", epic.path, `new epic id ${id} is already used; the next free id is ${want}`, "/id"));
+    if (gitEpics.tipIds.has(id)) out.push(f("TSK-024", "error", epic.path, `new epic id ${id} is already used on the default branch; the next free id is ${want}`, "/id"));
+    else if (used.has(id)) out.push(f("TSK-024", "error", epic.path, `new epic id ${id} is already used; the next free id is ${want}`, "/id"));
     else if (id !== want) out.push(f("TSK-024", "error", epic.path, `new epic id ${id} is out of sequence; the next free id is ${want}`, "/id"));
   });
   return out;
