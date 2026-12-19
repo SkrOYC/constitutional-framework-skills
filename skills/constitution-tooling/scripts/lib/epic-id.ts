@@ -1,8 +1,10 @@
 // Epic ids follow one strict sequence: A-Z, then AA-AZ, BA-BZ, ... ZZ. OD is reserved for decision-owned spikes.
-import type { EpicDoc, Model } from "./model.ts";
+import { basename } from "node:path";
+import type { EpicDoc, Finding, Model, Severity } from "./model.ts";
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 export const RESERVED_EPIC_IDS: ReadonlySet<string> = new Set(["OD"]);
+const f = (id: string, severity: Severity, file: string, message: string, pointer?: string): Finding => ({ id, severity, file, message, pointer });
 
 function* epicIdSequence(): Generator<string> {
   for (const first of ALPHABET) yield first;
@@ -43,6 +45,12 @@ export function usedEpicIds(epics: readonly EpicDoc[]): Set<string> {
   return used;
 }
 
+/** The id an epic record declares, or the id its file name carries when the record lacks one. */
+export function epicIdOf(epic: EpicDoc): string | null {
+  if (typeof epic.data?.id === "string" && epic.data.id) return epic.data.id;
+  return epic.fileId;
+}
+
 type GitResult = { ok: boolean; out: string };
 
 function git(root: string, args: string[]): GitResult {
@@ -59,43 +67,102 @@ function git(root: string, args: string[]): GitResult {
   }
 }
 
+/**
+ * The ref holding the authoritative default branch, or null when git or every candidate ref is unavailable. A local
+ * default branch can lag behind origin, and epics missing from the ref read as new here, so every remote-tracking
+ * candidate wins over any local branch.
+ */
 function defaultBranchRef(root: string, configured: unknown): string | null {
   if (!git(root, ["rev-parse", "--is-inside-work-tree"]).out.startsWith("true")) return null;
-  const candidates: string[] = [];
-  if (typeof configured === "string" && configured.trim()) candidates.push(configured.trim());
+  const names: string[] = [];
+  if (typeof configured === "string" && configured.trim()) names.push(configured.trim());
   const originHead = git(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
-  if (originHead.ok && originHead.out) candidates.push(originHead.out.replace(/^origin\//, ""));
-  candidates.push("main", "master");
-  const seen = new Set<string>();
-  for (const name of candidates) {
-    if (!name || seen.has(name)) continue;
-    seen.add(name);
-    for (const ref of [`refs/heads/${name}`, `refs/remotes/origin/${name}`]) {
+  if (originHead.ok && originHead.out) names.push(originHead.out.replace(/^origin\//, ""));
+  for (const fallback of ["main", "master"]) if (!names.includes(fallback)) names.push(fallback);
+  for (const prefix of ["refs/remotes/origin/", "refs/heads/"]) {
+    for (const name of names) {
+      if (!name) continue;
+      const ref = `${prefix}${name}`;
       if (git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).out) return ref;
     }
   }
   return null;
 }
 
-/** Epics whose id is absent from the default branch, or null when git or that branch cannot be read. */
-export function addedEpics(m: Model): EpicDoc[] | null {
-  if (!m.epics.length) return [];
+type DefaultBranchEpic = { path: string; file: string; id: string };
+
+const EPIC_FILE_NAME = /^EPIC-([A-Z]{1,2})-[^/]+\.yaml$/;
+
+/** Epic files on the default branch, or null when git or that branch cannot be read. */
+function readDefaultBranchEpics(m: Model): DefaultBranchEpic[] | null {
   const branch = defaultBranchRef(m.root, m.constitution?.data?.default_branch);
   if (!branch) return null;
   const tree = git(m.root, ["ls-tree", "-r", "--name-only", branch, "--", ".constitution/tasks/epics", ".constitution/tasks/completed"]);
   if (!tree.ok) return null;
-  const paths = new Set<string>();
-  const ids = new Set<string>();
+  const out: DefaultBranchEpic[] = [];
   for (const line of tree.out.split("\n")) {
     const path = line.trim();
     if (!path) continue;
-    paths.add(path);
-    const match = /(?:^|\/)EPIC-([A-Z]{1,2})-[^/]+\.yaml$/.exec(path);
-    if (match?.[1]) ids.add(match[1]);
+    const file = basename(path);
+    const match = EPIC_FILE_NAME.exec(file);
+    if (match?.[1]) out.push({ path, file, id: match[1] });
   }
-  return m.epics.filter((epic) => {
-    if (paths.has(epic.path)) return false;
-    const id = typeof epic.data?.id === "string" && epic.data.id ? epic.data.id : epic.fileId;
-    return !id || !ids.has(id);
+  return out;
+}
+
+/**
+ * Working-tree epic files absent from the default branch. reconcile archives an epic by moving its file from epics/
+ * to completed/ unchanged, so a file name the default branch already holds is that move and not a new epic.
+ */
+function newEpicDocs(m: Model, refs: readonly DefaultBranchEpic[]): EpicDoc[] {
+  const paths = new Set(refs.map((ref) => ref.path));
+  const files = new Set(refs.map((ref) => ref.file));
+  return m.epics.filter((epic) => !paths.has(epic.path) && !files.has(basename(epic.path)));
+}
+
+/**
+ * TSK-024: epic ids form one strict sequence, and existing ids are never renamed or removed. The default branch is
+ * the authority for which epics already exist, so its out-of-sequence ids are grandfathered while a new epic must take
+ * the next free id. Duplicate ids across active and completed epics are an error without consulting git.
+ */
+export function checkEpicIds(m: Model): Finding[] {
+  if (!m.present.tasks) return [];
+  const out: Finding[] = [];
+  const byId = new Map<string, EpicDoc[]>();
+  for (const epic of m.epics) {
+    const id = epicIdOf(epic);
+    if (!id) continue;
+    const group = byId.get(id);
+    if (group) group.push(epic);
+    else byId.set(id, [epic]);
+  }
+  for (const [id, group] of byId) {
+    if (group.length < 2) continue;
+    const [first, ...rest] = [...group].sort((a, b) => a.path.localeCompare(b.path));
+    for (const epic of rest) out.push(f("TSK-024", "error", epic.path, `epic id ${id} is used by more than one epic; ${first!.path} already uses it`, "/id"));
+  }
+  const refs = readDefaultBranchEpics(m);
+  if (!refs) return out;
+  const workingIds = usedEpicIds(m.epics);
+  const reportedMissing = new Set<string>();
+  for (const ref of refs) {
+    if (workingIds.has(ref.id) || reportedMissing.has(ref.id)) continue;
+    reportedMissing.add(ref.id);
+    out.push(f("TSK-024", "error", ref.path, `epic id ${ref.id} exists on the default branch but no active or completed epic in the working tree uses it; existing epic ids are never renamed or removed`, "/id"));
+  }
+  const added = newEpicDocs(m, refs);
+  const addedSet = new Set(added);
+  const named = added
+    .map((epic) => ({ epic, id: epicIdOf(epic) }))
+    .filter((entry): entry is { epic: EpicDoc; id: string } => entry.id !== null)
+    .sort((a, b) => compareEpicIds(a.id, b.id));
+  if (!named.length) return out;
+  const used = new Set<string>([...usedEpicIds(m.epics.filter((epic) => !addedSet.has(epic))), ...refs.map((ref) => ref.id)]);
+  const expected = nextEpicIds(used, named.length);
+  named.forEach(({ epic, id }, i) => {
+    const want = expected[i] ?? id;
+    if (used.has(id)) out.push(f("TSK-024", "error", epic.path, `new epic id ${id} is already used; the next free id is ${want}`, "/id"));
+    else if (id !== want) out.push(f("TSK-024", "error", epic.path, `new epic id ${id} is out of sequence; the next free id is ${want}`, "/id"));
   });
+  return out;
 }
