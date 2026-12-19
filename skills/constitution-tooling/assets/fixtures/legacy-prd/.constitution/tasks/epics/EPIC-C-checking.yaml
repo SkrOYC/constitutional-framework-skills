@@ -14,7 +14,7 @@ tickets:
     effort: 3
     depends_on: []
     scope: { in: [tests, docs/check-report.schema.json] }
-    verification: { command: bun run test, expected: exit 0 }
+    verification: { command: bun test tests/render.test.ts, expected: exit 0 }
     description: Exit codes and streams for render and check match the CLI contract.
     acceptance:
       mode: contract_test
@@ -30,7 +30,7 @@ tickets:
     effort: 2
     depends_on: [FIX-C001]
     scope: { in: [package.json, scripts] }
-    verification: { command: bun run test, expected: exit 0 }
+    verification: { command: bun test tests/render.test.ts, expected: exit 0 }
     description: Add the bench verification command guidelines.md names as not existing yet.
     acceptance:
       mode: benchmark

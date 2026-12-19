@@ -5,6 +5,7 @@ verification_commands:
   - { name: typecheck, command: bun run typecheck, exists: true }
   - { name: other, label: generated-bindings, command: ./scripts/check-generated.sh, exists: true }
   - { name: bench, command: bun run bench, exists: false, owner: FIX-C002 }
+  - { name: test, label: focused, command: bun test tests/render.test.ts, exists: true }
   - { name: docs, command: ./scripts/docs.sh, exists: true }
 live_verification:
   - { name: cli-check, launch: bun run test, doctor: ./scripts/check-generated.sh, drive: open the terminal, drive_kind: manual, evidence: { kind: screenshot, ref: terminal }, exists: true }

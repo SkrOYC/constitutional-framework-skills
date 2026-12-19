@@ -98,7 +98,7 @@ Code smells prompt investigation; they are not findings or canned refactor instr
 
 ## Inspect verification and acceptance
 
-Inspect recorded command results by candidate and input identity, environment, exit status, observed outcome, and coverage, and reuse valid evidence. Run focused checks only for missing, invalidated, unreliable, uncovered, or explicitly required proof, not the full gate set because the role changed.
+Inspect recorded command results by candidate and input identity, environment, exit status, observed outcome, and coverage, and reuse valid evidence. Run focused checks only for missing, invalidated, unreliable, uncovered, or explicitly required proof, not the full gate set because the role changed. Milestone verification is scoped to the changed paths and their dependents; a milestone never reruns a whole project's suite, and the full suites run once per epic at the final freeze before the pull request, so a missing full-suite run is not a milestone finding.
 
 Inspect a successful framework `validate` result for the committed validation inputs. If none exists and execution is permitted, run:
 
@@ -122,7 +122,7 @@ Use the ticket's declared acceptance mode, not a universal Gherkin or unit-test 
 | `runbook_probe` | The stated apply/plan/probe procedure reaches the required end state. |
 | `live_probe` | Required behavior checks cover the ticket and the recipe matches TechSpec. Final runtime evidence is captured after the last milestone; its absence before then, with the ticket kept `in_progress`, is not a finding. |
 
-Prefer useful existing coverage and real public-interface behavior checks; pure unit tests are rare high-value exceptions. Missing unit tests alone is not a finding, and there is no test-per-ticket or test-per-scenario quota. A proof gap matters when required acceptance or a concrete material regression risk lacks coverage.
+Judge acceptance by the behavior that must be true and the public interface that proves it. A command appears in acceptance evidence only when the command itself is the claim: a generator in check mode, a configuration check, a live-verification recipe, a workflow dispatch, or the mode's own measurement, checker, or probe command. A ticket's quoted verification command is a success signal for its claim, not a mandate to rerun a repo-wide suite per milestone. Prefer useful existing coverage and real public-interface behavior checks; pure unit tests are rare high-value exceptions. Missing unit tests alone is not a finding, and there is no test-per-ticket or test-per-scenario quota. A proof gap matters when required acceptance or a concrete material regression risk lacks coverage.
 
 Do not accept proof obtained by loosening the required threshold, baseline, corpus, or split. A `P1` covers missing or failed proof due at this milestone, a `done` ticket with absent or failed required results, a false pass, contradictory observations, or invalid evidence; evidence not yet due is not a `P1`. Historical verified-at SHAs are not pins to update automatically.
 

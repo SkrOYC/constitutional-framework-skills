@@ -34,7 +34,7 @@ Stage 4 doesn't write schemas, define contracts, choose patterns, or redefine re
 
 ### Quote the stack, don't choose it
 
-Verification commands, live-verification recipes, and in-scope paths come from `tech-spec/guidelines.md` front matter; the validator errors on an undeclared command or recipe. Follow the sourced owner policy in its body for comments, local verification, remote tests, contribution CI, release execution, and required project gates. Contract and data-model artifacts live in the code at their sidecar's `artifact_path`; putting that path in the scope of the ticket that creates or changes the artifact links a planned artifact to its creating ticket without Stage 4 editing the sidecar. Route a missing required command, recipe, layout, or sidecar to Stage 3 through the authorized stage pass, holding only the work that depends on the repair.
+Verification commands a ticket quotes, live-verification recipes, and in-scope paths come from `tech-spec/guidelines.md` front matter; the validator errors on an undeclared command or recipe. Scoped checks a worker selects for the changed paths and their dependents are milestone work, not ticket quotes. Follow the sourced owner policy in its body for comments, local verification, remote tests, contribution CI, release execution, and required project gates. Contract and data-model artifacts live in the code at their sidecar's `artifact_path`; putting that path in the scope of the ticket that creates or changes the artifact links a planned artifact to its creating ticket without Stage 4 editing the sidecar. Route a missing required command, recipe, layout, or sidecar to Stage 3 through the authorized stage pass, holding only the work that depends on the repair.
 
 ### Allowed decisions
 
@@ -66,6 +66,8 @@ Every product epic delivers one or more capabilities end to end, through every b
 Identify prerequisites, public contracts, implementation seams, and operational readiness before scheduling dependent implementation. When an uncertain prerequisite could change the plan, use the cheapest executable pilot or probe early; it holds only dependent work.
 
 Every ticket is a coherent outcome with focused verification that prefers real public-interface behavior and meaningful coverage; isolated unit tests are rare high-value exceptions. Don't introduce test-per-ticket quotas, blanket test-driven development, coverage targets, or reassuring comments.
+
+Ticket acceptance states the behavior that must be true and the public interface that proves it. During milestones the worker selects scoped checks for the changed paths and their dependents, and a milestone never reruns a whole project's suite; the full suites run once per epic at the final freeze before the pull request, recorded with the epic's closeout, not per ticket.
 
 Group routine formatting, types, and focused checks with the owning worker assignment, and record exclusions so incidental cleanup cannot widen an epic. The execution plan names check ownership and final gates and reuses results while their inputs, environment, and coverage remain valid. Independent milestone review and PR integration review remain distinct obligations.
 
@@ -121,10 +123,10 @@ Header: id, name, kind (`tooling`, `foundation`, `product`, or `out_of_band` wit
 - **id** as `<ACRONYM>-<EPIC><NNN>`, matching `constitution.yaml`
 - **type**, **effort**, **depends_on** within the epic
 - **scope** with in-scope paths under the epic's owned paths, including the `artifact_path` of any contract or data-model artifact it creates, and optional out-of-scope paths
-- **verification** quoting a guidelines command and the expected success signal
+- **verification** quoting a guidelines command and the expected success signal; it names the project command whose success signal confirms the ticket's claim, not a per-milestone whole-suite run
 - **stop_conditions** with concrete conditions outside the approved envelope, the affected work to hold, and its repair or escalation route
 - **description** at the behavioral level, no code
-- **acceptance** with one primary mode, an evidence body fit to it, supplementary modes when they add proof, the constraint meters a benchmark or stat_threshold cites, and `recipe` naming the live-verification recipe when `live_probe` is among the modes
+- **acceptance** with one primary mode, an evidence body stating the behavior that must be true and the public interface that proves it, supplementary modes when they add proof, the constraint meters a benchmark or stat_threshold cites, and `recipe` naming the live-verification recipe when `live_probe` is among the modes; acceptance evidence does not quote a test command as the requirement, and a command appears only when the command itself is the claim
 - **flows** the ticket implements, so flows have consumers
 - **certainty** and **status** `planned`
 - **category** only when planned from an audit finding
@@ -146,7 +148,7 @@ The epic file is also execution bookkeeping, where the lead writes statuses, dev
 | `runbook_probe` | Apply, plan, probe commands and the expected end state |
 | `live_probe` | The recipe named in `recipe`, the scenario it drives from the recipe's seed state, and the evidence that proves it: the screen state, log line, response, or file the user or client would see |
 
-Acceptance modes specify proof, not a requirement to add a test; match evidence to the claim and risk. Existing interface coverage can satisfy several tickets, and source-based proof can establish a structural invariant when the mode permits it. Disclose unavailable execution and any remaining acceptance gap.
+Name the behavior that must be true and the public interface that proves it: an API operation through its router, a screen, a migration, or a contract artifact. A command appears in acceptance evidence only when the command itself is the claim: a generator in check mode, a configuration check, a live-verification recipe, a workflow dispatch, or the mode's own measurement, checker, or probe command. Acceptance modes specify proof, not a requirement to add a test; match evidence to the claim and risk. Existing interface coverage can satisfy several tickets, and source-based proof can establish a structural invariant when the mode permits it. Disclose unavailable execution and any remaining acceptance gap.
 
 Add `live_probe` only for a gap existing verification cannot establish faithfully: a served or built artifact, device, runtime, external system, or interactive UI state. Coverage that drives the real router, CLI invocation, or library public surface needs no duplicate probe. Tickets of one epic on the same surface can share one scenario and one manifest whose `covers` lists them; plan the smallest observations that prove the scenario, which must reach its named state from the recipe's seed state on a fresh stack. The manifest uses `mode: live_probe` even when that mode is supplementary; measurement modes retain their comparison artifacts.
 
@@ -196,7 +198,7 @@ Put this pass in an identifiable constitution commit, with code and specificatio
 - [ ] Tooling contains no product behavior; missing tooling and shared foundation precede only the work that needs them.
 - [ ] Every missing `pinned` contract has a creating ticket and decisive interface verification before its consumers; planned artifacts appear in their creating tickets' scope.
 - [ ] No `tech_spec_patchable` entry names a raw artifact.
-- [ ] Acceptance uses meaningful interface coverage or focused proof, with `live_probe` and its `recipe` only for a real gap; no test-per-ticket quota was introduced.
+- [ ] Acceptance states the behavior and the public interface that proves it, uses meaningful interface coverage or focused proof, quotes a command only when the command itself is the claim, and adds `live_probe` and its `recipe` only for a real gap; no test-per-ticket quota was introduced.
 - [ ] Estimates cite the `INFO-CAL` ratio, or say there isn't one yet.
 - [ ] Concurrent epics are scope-disjoint; the rendered waves and longest chain were checked after any split.
 - [ ] Assumed tickets are sequenced after the tickets that settle what they depend on, and estimated accordingly.
