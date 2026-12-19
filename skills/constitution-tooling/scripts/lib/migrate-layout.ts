@@ -472,8 +472,9 @@ export function migrateLayout(root: string, opts: { dryRun?: boolean } = {}): La
     const source = realpathSync(cdir);
     const link = firstSymlink(source);
     if (link) throw new LayoutMigrationError(`.constitution contains a symlink (${link}); migrate-layout --dry-run refuses to copy or write through symlinks; resolve or remove it and rerun`);
-    const scratch = realpathSync(mkdtempSync(join(tmpdir(), "constitution-migrate-layout-")));
+    const created = mkdtempSync(join(tmpdir(), "constitution-migrate-layout-"));
     try {
+      const scratch = realpathSync(created);
       const migrated = join(scratch, ".constitution");
       cpSync(source, migrated, { recursive: true, dereference: false });
       const st = lstatSync(migrated);
@@ -483,7 +484,7 @@ export function migrateLayout(root: string, opts: { dryRun?: boolean } = {}): La
       applyMigration(migrated, edits, renames, (path) => assertScratchTarget(scratch, path));
       result.post_move_validation = validateMigratedTree(absRoot, migrated);
     } finally {
-      rmSync(scratch, { recursive: true, force: true });
+      rmSync(created, { recursive: true, force: true });
     }
   }
   return result;
