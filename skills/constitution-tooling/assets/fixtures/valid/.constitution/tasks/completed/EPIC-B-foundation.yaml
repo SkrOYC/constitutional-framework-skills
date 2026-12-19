@@ -14,7 +14,7 @@ tickets:
     effort: 2
     depends_on: []
     scope: { in: [.constitution/spikes] }
-    verification: { command: bun run test, expected: exit 0 }
+    verification: { command: bun test tests/render.test.ts, expected: exit 0 }
     description: Compare two markdown renderers against NFC-01 on the reference corpus.
     acceptance:
       mode: benchmark
@@ -31,7 +31,7 @@ tickets:
     effort: 3
     depends_on: [FIX-B001]
     scope: { in: [src/cli/parse.ts, src/core/render.ts] }
-    verification: { command: bun run test, expected: exit 0 }
+    verification: { command: bun test tests/render.test.ts, expected: exit 0 }
     description: The render command writes a Page for a well-formed Note.
     acceptance:
       mode: gherkin

@@ -14,7 +14,7 @@ tickets:
     effort: 3
     depends_on: []
     scope: { in: [src/core/toc.ts] }
-    verification: { command: bun run test, expected: exit 0 }
+    verification: { command: bun test tests/render.test.ts, expected: exit 0 }
     description: Headings in a Note become a nested list at the top of the Page.
     acceptance:
       mode: gherkin

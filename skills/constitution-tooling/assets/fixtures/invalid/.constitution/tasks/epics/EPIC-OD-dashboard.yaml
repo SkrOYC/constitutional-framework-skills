@@ -13,7 +13,7 @@ tickets:
     effort: 2
     depends_on: []
     scope: { in: [src/core/dashboard.ts] }
-    verification: { command: bun run test, expected: exit 0 }
+    verification: { command: bun test tests/render.test.ts, expected: exit 0 }
     description: A summary Page lists the Notes rendered in the last run.
     acceptance:
       mode: gherkin
@@ -27,7 +27,7 @@ tickets:
     effort: 1
     depends_on: []
     scope: { in: [.constitution/spikes] }
-    verification: { command: bun run test, expected: exit 0 }
+    verification: { command: bun test tests/render.test.ts, expected: exit 0 }
     description: A ticket that wrongly claims a decision-owned spike.
     acceptance:
       mode: benchmark

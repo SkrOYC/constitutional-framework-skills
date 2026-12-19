@@ -5,6 +5,7 @@ verification_commands:
   - { name: typecheck, command: bun run typecheck, exists: true }
   - { name: other, label: generated-bindings, command: ./scripts/check-generated.sh, exists: true }
   - { name: bench, command: bun run bench, exists: false, owner: FIX-C002 }
+  - { name: test, label: focused, command: bun test tests/render.test.ts, exists: true }
 layout:
   - { path: src/cli, purpose: Command surface (BND-01) }
   - { path: src/core, purpose: Core library (BND-02) }

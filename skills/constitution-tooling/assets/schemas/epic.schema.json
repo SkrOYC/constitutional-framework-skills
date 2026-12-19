@@ -76,7 +76,7 @@
           "additionalProperties": false,
           "required": ["command", "expected"],
           "properties": {
-            "command": { "type": "string", "minLength": 1, "description": "Quoted from guidelines verification_commands" },
+            "command": { "type": "string", "minLength": 1, "description": "Quoted from guidelines verification_commands. It names the project command whose success signal confirms this ticket's claim; milestone checks are scoped to the changed paths and their dependents, and the full suites run once per epic at the final freeze, not per ticket" },
             "expected": { "type": "string", "minLength": 1 }
           }
         },
@@ -89,7 +89,7 @@
           "properties": {
             "mode": { "$ref": "common.schema.json#/$defs/acceptanceMode" },
             "supplementary": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/acceptanceMode" } },
-            "evidence": { "type": "string", "minLength": 1, "description": "Mode-specific evidence body" },
+            "evidence": { "type": "string", "minLength": 1, "description": "Mode-specific evidence body: the behavior that must be true and the public interface that proves it. A command appears only when the command itself is the claim, such as a generator in check mode, a configuration check, a live-verification recipe, a workflow dispatch, or the mode's own measurement, checker, or probe command" },
             "constraints": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/constraintId" }, "description": "Product constraint meters cited by benchmark or stat_threshold modes" },
             "prerequisite_paths": { "$ref": "common.schema.json#/$defs/artifactPaths", "description": "Repository artifacts that must be available before acceptance." },
             "recipe": { "$ref": "common.schema.json#/$defs/slug", "description": "Name of the guidelines live_verification recipe a live_probe ticket runs; required exactly when live_probe is the mode or a supplementary mode (TSK-014)" },
