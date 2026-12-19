@@ -5,7 +5,9 @@
 // Usage: bun survey.ts --root <repo> [--json]
 // Never writes anything: it runs `validate --json` and `derive --json`, reads
 // git and gh state, and hashes files. On a legacy prd/ layout it also runs
-// `migrate-layout --dry-run --json`, which edits nothing.
+// `migrate-layout --dry-run --json`, which edits nothing and validates a
+// scratch copy of the would-be migrated tree so content errors surface before
+// planning.
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -138,21 +140,9 @@ for (const f of activeEpics) {
 const plansDirs = [".claude", ".codex", ".grok", ".agents", ".devin"].map((h) => join(root, h, "plans"));
 const plans = plansDirs.flatMap((dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".md")) : []));
 
-// Validator and derive findings.
-// A legacy or ambiguous layout makes validate report one STR-008 finding and derive refuse. The layout phase owns that
-// finding, so it is reported in the layout section rather than counted as a pre-existing validate error.
-const v = run(["bun", "run", CLI, "validate", "--root", root, "--json"]);
-const allFindings: Finding[] = parseJson(v.out, []);
-const layoutFindings = allFindings.filter((f) => f.id === "STR-008");
-const findings = allFindings.filter((f) => f.id !== "STR-008");
-const d = layoutCurrent && structured ? run(["bun", "run", CLI, "derive", "--root", root, "--json"]) : { code: 0, out: "" };
-const drift: Finding[] = parseJson<any>(d.out, {}).findings ?? [];
-const byId = (id: string) => findings.filter((f) => f.id === id);
-const counts: Record<string, number> = {};
-for (const f of findings) if (f.severity !== "info") counts[`${f.severity} ${f.id}`] = (counts[`${f.severity} ${f.id}`] ?? 0) + 1;
-
-// Layout migration facts. The dry run is read-only; it classifies every prd reference under .constitution/ and lists
-// the ones outside it.
+// Layout migration facts. The dry run is read-only; it classifies every prd reference under .constitution/, lists
+// the ones outside it, and validates the would-be migrated tree. On a structured legacy layout that post-move
+// validation stands in for the content checks validate cannot run until the move happens.
 type LayoutItem = { path: string; line?: number; field?: string; before?: string; after?: string; class?: string };
 const dry = stage1Layout === "legacy" ? run(["bun", "run", CLI, "migrate-layout", "--root", root, "--dry-run", "--json"]) : null;
 const dryRun: Record<string, any> | null = dry && dry.code === 0 ? parseJson<Record<string, any>>(dry.out, {}) : null;
@@ -179,6 +169,29 @@ const layoutCounts = dryRun
       warnings: (dryRun.warnings ?? []) as string[],
     }
   : null;
+
+// Validator and derive findings.
+// A legacy or ambiguous layout makes validate report one STR-008 finding and derive refuse. The layout phase owns that
+// finding, so it is reported in the layout section rather than counted as a pre-existing validate error. Content
+// checks do not run there: on a structured legacy tree the dry run's post-move validation supplies them, while a
+// markdown-only constitution has nothing to validate until migrate converts it.
+const v = run(["bun", "run", CLI, "validate", "--root", root, "--json"]);
+const allFindings: Finding[] = parseJson(v.out, []);
+const layoutFindings = allFindings.filter((f) => f.id === "STR-008");
+const currentFindings = allFindings.filter((f) => f.id !== "STR-008");
+const postMoveFindings: Finding[] | null = structured && stage1Layout === "legacy" && Array.isArray(dryRun?.post_move_validation) ? (dryRun!.post_move_validation as Finding[]) : null;
+const findings = postMoveFindings ?? currentFindings;
+const contentChecks =
+  layoutCurrent ? "ran"
+  : stage1Layout === "ambiguous" ? "skipped: STR-008 ambiguous layout"
+  : !structured ? "skipped: STR-008 legacy layout, markdown-only constitution"
+  : postMoveFindings ? "ran on the post-move tree"
+  : "skipped: migrate-layout --dry-run failed";
+const d = layoutCurrent && structured ? run(["bun", "run", CLI, "derive", "--root", root, "--json"]) : { code: 0, out: "" };
+const drift: Finding[] = parseJson<any>(d.out, {}).findings ?? [];
+const byId = (id: string) => findings.filter((f) => f.id === id);
+const counts: Record<string, number> = {};
+for (const f of findings) if (f.severity !== "info") counts[`${f.severity} ${f.id}`] = (counts[`${f.severity} ${f.id}`] ?? 0) + 1;
 
 // Exact .constitution/prd references outside .constitution/, from tracked files only.
 const prdOutside = run(["git", "grep", "-n", "-E", "\\.constitution/prd([^A-Za-z0-9_-]|$)", "--", ".", ":!.constitution"]).out.split("\n").filter(Boolean);
@@ -289,7 +302,12 @@ const report = {
     blocked_tickets: holds,
     plan_files: plans,
   },
-  validate: { errors: findings.filter((f) => f.severity === "error").length, counts },
+  validate: {
+    errors: findings.filter((f) => f.severity === "error").length,
+    counts,
+    content_checks: contentChecks,
+    post_move_findings: postMoveFindings,
+  },
   derive: { drift: drift.filter((x) => x.id !== "DRV-003").length, report_only: drift.filter((x) => x.id === "DRV-003").length },
   legacy_artifacts: legacy,
   patchable_raw_entries: patchable,
@@ -305,7 +323,12 @@ if (asJson) {
 }
 
 const g = report.gates;
-const blocked = unknownGates.length > 0 || !toolingOk || pendingFastLane.length > 0 || stage1Layout === "ambiguous" || !g.on_default_branch || g.dirty_paths > 0 || g.busy_worktrees.length > 0 || g.open_prs.length > 0 || g.tickets_in_progress.length > 0 || report.validate.errors > 0;
+const gateBlocked = unknownGates.length > 0 || !toolingOk || pendingFastLane.length > 0 || stage1Layout === "ambiguous" || !g.on_default_branch || g.dirty_paths > 0 || g.busy_worktrees.length > 0 || g.open_prs.length > 0 || g.tickets_in_progress.length > 0;
+const verdict = gateBlocked
+  ? "BLOCKED. Resolve the gates above first; do not upgrade while a wave or epic is in flight."
+  : report.validate.errors > 0
+    ? `BLOCKED. validate reports ${report.validate.errors} pre-existing error(s)${stage1Layout === "legacy" ? " on the post-move tree" : ""}; they predate the upgrade and are the owning stage's to fix.`
+    : stage1Layout === "legacy" ? "clear to plan the upgrade, which starts with the layout phase (Stage 1 is still under prd/)." : "clear to plan the upgrade.";
 const lines: string[] = [];
 lines.push(`# Constitution upgrade survey: ${root}`, "");
 lines.push("## Gates", "");
@@ -319,8 +342,12 @@ lines.push(`- Extra git worktrees (inspect; one with unmerged work means an epic
 lines.push(`- Open pull requests: ${g.gh_available ? g.open_prs.length : "unknown (gh failed)"}${g.open_prs.length ? ` (${g.open_prs.map((p) => `#${p.number} ${p.headRefName}`).join(", ")})` : ""}`);
 lines.push(`- Tickets in progress: ${g.tickets_in_progress.length}${g.tickets_in_progress.length ? ` (${g.tickets_in_progress.slice(0, 10).join(", ")})` : ""}`);
 lines.push(`- Plan files under the harness plans directory: ${g.plan_files.length}`);
-lines.push(`- validate errors: ${report.validate.errors}`);
-lines.push("", `**Verdict:** ${blocked ? "BLOCKED. Resolve the gates above first; do not upgrade while a wave or epic is in flight." : stage1Layout === "legacy" ? "clear to plan the upgrade, which starts with the layout phase (Stage 1 is still under prd/)." : "clear to plan the upgrade."}`, "");
+if (report.validate.content_checks === "ran") lines.push(`- validate errors: ${report.validate.errors}`);
+else if (report.validate.content_checks === "ran on the post-move tree") lines.push(`- validate content checks: not run on the legacy layout (STR-008); run on the post-move tree from migrate-layout --dry-run: ${report.validate.errors} error(s)`);
+else if (stage1Layout === "ambiguous") lines.push("- validate content checks: not run (STR-008 ambiguous layout); resolve the layout by hand first");
+else if (!structured) lines.push("- validate content checks: not run (STR-008 legacy layout); a markdown-only constitution has nothing to validate until `migrate` converts it");
+else lines.push(`- validate content checks: not run (${report.validate.content_checks})`);
+lines.push("", `**Verdict:** ${verdict}`, "");
 lines.push("## Stage 1 layout", "");
 lines.push(`- Layout: ${stage1Layout}${stage1Layout === "legacy" ? " (pre-v0.1.0 prd/; the layout phase runs first)" : stage1Layout === "ambiguous" ? " (both prd/ and product/ exist; resolve by hand, migrate-layout refuses)" : stage1Layout === "none" ? " (no Stage 1 directory)" : ""}`);
 lines.push(`- Format: ${report.layout.format}; schema_version: ${schemaVersion ?? "none"}`);
@@ -335,6 +362,13 @@ lines.push(`- Interview reports: ${interviewReports.legacy.length} named *-inter
 lines.push(`- Active epics: ${activeEpics.length}${activeEpics.length ? ` (${activeEpics.join(", ")})` : ""}; tickets in progress: ${inProgress.length}; open PRs: ${g.gh_available ? openPrs.length : "unknown"}; extra worktrees: ${worktreeList.length}`);
 lines.push(`- Fast-lane commits after fast_lane_through${watermark ? ` (${watermark.slice(0, 9)})` : " (no watermark: all history scanned)"} whose Settles still name prd/: ${watermarkValid ? pendingFastLane.length : "unknown (watermark is not a commit here)"}${pendingFastLane.length ? `\n${pendingFastLane.map((c) => `  - ${c.sha} ${c.subject}: ${c.settles.join(", ")}`).join("\n")}` : ""}`);
 lines.push("");
+if (postMoveFindings) {
+  const reported = postMoveFindings.filter((f) => f.severity !== "info");
+  lines.push(`## Post-move validation findings (${reported.length})`, "");
+  if (!reported.length) lines.push("None; validate reports nothing other than STR-008 and info on the migrated tree.");
+  else for (const f of reported) lines.push(`- ${(f.severity ?? "error").toUpperCase()} ${f.id} ${f.file ?? ""}${f.pointer && f.pointer !== "/" ? `#${f.pointer}` : ""}: ${f.message}`);
+  lines.push("");
+}
 lines.push("## Warnings the upgrade addresses", "");
 for (const [k, n] of Object.entries(counts).sort()) lines.push(`- ${k}: ${n}`);
 lines.push("", `derive: ${report.derive.drift} drift finding(s), ${report.derive.report_only} report-only`, "");

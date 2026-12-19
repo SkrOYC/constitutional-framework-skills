@@ -261,6 +261,9 @@ function settle(cdir: string, record: string, evidence: any): string | null {
 // and then by run number.
 const REPORT_RE = /^(\d{4}-\d{2}-\d{2})-reconciliation(?:-([1-9][0-9]*))?\.yaml$/;
 
+/** Whether `name` is a reconciliation report file name: `<date>-reconciliation.yaml`, then `-2`, `-3`, and so on. Only `.yaml` is a report name here, matching the reconciliation schema and validate's STR-002. */
+export const isReconciliationReport = (name: string): boolean => REPORT_RE.test(name);
+
 /** Reconciliation report file names under reports/, oldest first: by date, then by run number within a day. */
 export function reconciliationReports(cdir: string): string[] {
   const dir = join(cdir, "reports");

@@ -8,10 +8,14 @@
 //   - operational prose (exact `.constitution/prd/` and `prd/<file>` paths) is rewritten in current stage files only;
 //   - historical records (completed epics' prose, evidence, interview contents, changelog prose, spikes, research) are
 //     left byte-for-byte and listed, so the owner can see what still says `prd` and why.
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { runChecks } from "./checks.ts";
 import { migrateLinkDestination, protectLinks } from "./migrate-layout-links.ts";
-import { detectStage1Layout } from "./model.ts";
+import { detectStage1Layout, loadModel, type Finding } from "./model.ts";
+import { isReconciliationReport } from "./reconcile.ts";
+import { SchemaSet } from "./schema.ts";
 
 export class LayoutMigrationError extends Error {}
 
@@ -27,6 +31,8 @@ export type LayoutMigration = {
   preserved_historical_references: LayoutItem[];
   external_references: LayoutItem[];
   warnings: string[];
+  /** Full validate findings on the migrated tree, other than STR-008; errors here predate the layout change. */
+  post_move_validation: Finding[];
 };
 
 type Policy = {
@@ -71,7 +77,7 @@ export function classify(rel: string): { cls: string; policy: Policy } {
   if (top === "reports") {
     const name = rel.slice("reports/".length);
     if (/^[^/]*-interview-[^/]*\.md$/.test(name)) return { cls: "interview-report", policy: NONE };
-    if (isYaml && /-reconciliation\.ya?ml$/.test(name)) return { cls: "reconciliation-prose", policy: { enums: true } };
+    if (isReconciliationReport(name)) return { cls: "reconciliation-prose", policy: { enums: true } };
     if (isYaml && /^open-decisions\.ya?ml$/.test(name)) return { cls: "open-decisions", policy: { ...FULL, skipKeys: ["ruling"] } };
     if (isMd && /open-decisions\.md$/.test(name)) return { cls: "open-decisions", policy: { operational: true, filenames: true } };
     return { cls: "report", policy: NONE };
@@ -333,9 +339,33 @@ function externalReferences(root: string): LayoutItem[] {
   return out;
 }
 
+const SCHEMA_DIR = resolve(import.meta.dir, "../../assets/schemas");
+
+/** Runs every validate check against the constellation at `cdir`, reading the rest of the repository from `root`. */
+function validateMigratedTree(root: string, cdir: string): Finding[] {
+  const order = { error: 0, warning: 1, info: 2 };
+  return runChecks(loadModel(root, { constitutionDir: cdir }), { schemas: new SchemaSet(SCHEMA_DIR) })
+    .filter((finding) => finding.id !== "STR-008")
+    .sort((a, b) => order[a.severity] - order[b.severity] || a.id.localeCompare(b.id) || a.file.localeCompare(b.file));
+}
+
+/** Writes the planned edits, renames the interview reports, then renames `prd/` last so an interruption is resumable. */
+function applyMigration(cdir: string, edits: { at: string; text: string }[], renames: { from: string; to: string }[]): void {
+  for (const e of edits) writeFileSync(join(cdir, e.at), e.text);
+  for (const r of renames) {
+    const to = join(cdir, r.to);
+    mkdirSync(dirname(to), { recursive: true });
+    renameSync(join(cdir, r.from), to);
+  }
+  renameSync(join(cdir, "prd"), join(cdir, "product"));
+}
+
 /**
  * Plans and, unless `dryRun`, applies the layout migration under `root`. Nothing is touched before every check passes
- * and every new content is computed, so a refusal or an exception in planning leaves the tree as it was.
+ * and every new content is computed, so a refusal or an exception in planning leaves the tree as it was. When a
+ * structured constitution is present, both modes validate the migrated tree: a dry run does it on a scratch copy of
+ * `.constitution/` under the OS temp directory, reads everything else from the real repository root, and removes the
+ * copy even on failure.
  */
 export function migrateLayout(root: string, opts: { dryRun?: boolean } = {}): LayoutMigration {
   const absRoot = resolve(root);
@@ -345,7 +375,7 @@ export function migrateLayout(root: string, opts: { dryRun?: boolean } = {}): La
   if (layout === "product") throw new LayoutMigrationError(".constitution/product/ already exists and .constitution/prd/ does not; this repository already uses the current layout, so there is nothing to migrate");
   if (layout === "none") throw new LayoutMigrationError(".constitution/prd/ does not exist; there is no legacy Stage 1 layout to migrate");
 
-  const result: LayoutMigration = { dry_run: opts.dryRun === true, root: absRoot, rewritten_machine_references: [], renamed_files: [], rewritten_operational_text: [], preserved_historical_references: [], external_references: [], warnings: [] };
+  const result: LayoutMigration = { dry_run: opts.dryRun === true, root: absRoot, rewritten_machine_references: [], renamed_files: [], rewritten_operational_text: [], preserved_historical_references: [], external_references: [], warnings: [], post_move_validation: [] };
   const counters: Counters = { machine: result.rewritten_machine_references, operational: result.rewritten_operational_text, warnings: result.warnings };
 
   const legacyFiles = walk(cdir).map(posix);
@@ -395,16 +425,21 @@ export function migrateLayout(root: string, opts: { dryRun?: boolean } = {}): La
   }
   result.external_references = externalReferences(absRoot);
 
+  // A markdown-only constitution has no structured tree to validate until `migrate` converts it.
+  const structured = existsSync(join(cdir, "constitution.yaml"));
   if (!opts.dryRun) {
-    // The directory rename is last: until it happens the tree still reads as the legacy layout, so an interrupted run is
-    // finished by running the command again.
-    for (const e of edits) writeFileSync(join(cdir, e.at), e.text);
-    for (const r of renames) {
-      const to = join(cdir, r.to);
-      mkdirSync(dirname(to), { recursive: true });
-      renameSync(join(cdir, r.from), to);
+    applyMigration(cdir, edits, renames);
+    if (structured) result.post_move_validation = validateMigratedTree(absRoot, cdir);
+  } else if (structured) {
+    const scratch = mkdtempSync(join(tmpdir(), "constitution-migrate-layout-"));
+    try {
+      const migrated = join(scratch, ".constitution");
+      cpSync(cdir, migrated, { recursive: true });
+      applyMigration(migrated, edits, renames);
+      result.post_move_validation = validateMigratedTree(absRoot, migrated);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
     }
-    renameSync(join(cdir, "prd"), join(cdir, "product"));
   }
   return result;
 }
@@ -427,6 +462,9 @@ export function formatLayoutMigration(r: LayoutMigration): string {
     ...(byClass.size ? [`  by class: ${[...byClass].map(([c, n]) => `${c} ${n}`).join(", ")}`] : []),
     ...section("external references requiring owner review (not edited; update them in a separate commit)", r.external_references, (i) => `${where(i)}: ${i.before}`),
     ...(r.warnings.length ? ["warnings", ...r.warnings.map((w) => `  ${w}`)] : []),
+    ...(r.post_move_validation.length
+      ? [`post-move validate findings (${r.post_move_validation.length}; errors here predate the layout change)`, ...r.post_move_validation.map((x) => `  ${x.severity.toUpperCase().padEnd(7)} ${x.id.padEnd(9)} ${x.file}${x.pointer && x.pointer !== "/" ? `#${x.pointer}` : ""}: ${x.message}`)]
+      : ["post-move validate findings (0)"]),
     r.dry_run ? "next: run again without --dry-run, then validate" : "next: run validate, review the diff, and commit .constitution/ on its own",
   ].join("\n");
 }

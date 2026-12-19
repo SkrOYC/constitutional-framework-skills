@@ -10,6 +10,7 @@ import { checkCloseoutMeasuredEvidence, checkCloseoutTicketLists } from "./close
 import { TIME_RE, checkTicketDurations, upstreamRecords } from "./durations.ts";
 import { bunKeyHint, commandResolves, lockfileVersions } from "./repo.ts";
 import type { SchemaSet } from "./schema.ts";
+import { loadYamlFile } from "./yaml.ts";
 
 interface Ctx {
   schemas: SchemaSet;
@@ -52,12 +53,23 @@ const schemaCheck: Check = (m, { schemas }) => {
 export const INTERVIEW_TARGETS = ["product", "architecture", "techspec", "tech-spec", "tasks", "realign"];
 const INTERVIEW_NAME = /^\d{4}-\d{2}-\d{2}-interview-(.+)\.md$/;
 export const isInterviewRecord = (name: string): boolean => INTERVIEW_TARGETS.includes(INTERVIEW_NAME.exec(name)?.[1].toLowerCase() ?? "");
+const RECONCILIATION_REPORT_RE = /^\d{4}-\d{2}-\d{2}-reconciliation(-[1-9][0-9]*)?\.yaml$/;
 const REPORT_PATTERNS = [
   /^open-decisions\.yaml$/,
   /^audit-\d{4}-\d{2}-\d{2}-\d{6}-[a-z0-9-]+\.md$/,
   /^\d{4}-\d{2}-\d{2}-constitution-review(-[a-z0-9-]+)?\.md$/,
-  /^\d{4}-\d{2}-\d{2}-reconciliation(-[1-9][0-9]*)?\.yaml$/,
+  RECONCILIATION_REPORT_RE,
 ];
+type LegacyStageEnum = { field: string; pointer: string };
+/** `stage: prd` and `directory: prd` values anywhere in a parsed report; the pointer names the field. */
+function legacyStageEnums(value: unknown, pointer = ""): LegacyStageEnum[] {
+  if (Array.isArray(value)) return value.flatMap((item, i) => legacyStageEnums(item, `${pointer}/${i}`));
+  if (!value || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, item]) =>
+    (key === "stage" || key === "directory") && item === "prd"
+      ? [{ field: key, pointer: `${pointer}/${key}` }]
+      : legacyStageEnums(item, `${pointer}/${key}`));
+}
 const structureCheck: Check = (m) => {
   const out: Finding[] = [];
   const acr = m.constitution?.data?.acronym;
@@ -73,6 +85,14 @@ const structureCheck: Check = (m) => {
   }
   for (const e of m.epics) if (e.fileId && e.data?.id && e.fileId !== e.data.id) out.push(f("STR-004", "error", e.path, `file name says epic ${e.fileId} but id is ${e.data.id}`));
   for (const e of m.epics) if (e.active && e.data?.id === "OD") out.push(f("STR-007", "error", e.path, "epic id OD is reserved for spikes owned by a register entry"));
+  // A reconciliation report is live: its stage enum routes work into the next stage pass, so a legacy prd value means
+  // a missed layout migration. Schema version 1 trees stop at STR-008 before any check runs.
+  if (m.constitution?.data?.schema_version === 2) for (const r of m.reports) {
+    if (!RECONCILIATION_REPORT_RE.test(r)) continue;
+    let data: unknown;
+    try { data = loadYamlFile(join(m.cdir, "reports", r)); } catch { continue; }
+    for (const hit of legacyStageEnums(data)) out.push(f("STR-009", "error", `.constitution/reports/${r}`, `reconciliation report carries ${hit.field}: prd; under schema version 2 Stage 1 is product`, hit.pointer));
+  }
   for (const ev of m.evidence) {
     if (!ev.manifest) { out.push(f("STR-005", "error", ev.dir, "evidence directory has no manifest.yaml")); continue; }
     // Digests are optional, except where a later diff or meter compares against the file: every
