@@ -40,6 +40,18 @@ function prepareFixture(root: string): void {
   writeFileSync(manifestPath, toBlockYaml({ ...record(loadYamlFile(manifestPath)), mode: "live_probe", result: "pass" }) + "\n");
 }
 
+function emptyCommits(root: string, ref: string, parent: string, count: number): void {
+  const lines: string[] = [];
+  let from = parent;
+  for (let i = 1; i <= count; i++) {
+    const message = `Filler ${i}`;
+    lines.push(`commit refs/heads/${ref}`, `mark :${i}`, "committer Fixture <fixture@example.test> 1700000000 +0000", `data ${Buffer.byteLength(message)}`, message, `from ${from}`);
+    from = `:${i}`;
+  }
+  const result = Bun.spawnSync(["git", "fast-import", "--quiet"], { cwd: root, stdin: Buffer.from(lines.join("\n") + "\n"), stdout: "pipe", stderr: "pipe" });
+  if (result.exitCode !== 0) throw new Error(`Fixture git fast-import: ${result.stderr.toString()}`);
+}
+
 function recordBenchmark(root: string, commit: string): void {
   const dir = join(root, ".constitution/evidence/FIX-C002");
   mkdirSync(dir, { recursive: true });
@@ -204,6 +216,107 @@ describe("reconcile rebased commit mapping", () => {
     expect(result.stderr.toString()).toContain("closeout.code_decisions[0].commit");
     expect(result.stderr.toString()).toContain("no unique counterpart");
     expect(snapshot(root)).toEqual(before);
+  }));
+
+  test("maps a rebased commit when the default-branch range exceeds 1000 commits", () => withRepository((root) => {
+    git(root, "checkout", "-q", "-b", "lane");
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [];\n");
+    const original = commitAll(root, "Lane link helpers");
+    git(root, "checkout", "-q", "main");
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [];\n");
+    const counterpart = commitAll(root, "Main link helpers");
+    emptyCommits(root, "main", counterpart, 1001);
+    recordBenchmark(root, counterpart);
+    writeCloseout(root, { code: original });
+    commitAll(root, "Closeout EPIC-C");
+
+    const result = reconcile(root, { date: DATE });
+    expect(result.archived).toEqual(["EPIC-C"]);
+    expect(result.commitMappings).toEqual([{ record: expect.stringContaining("closeout.code_decisions[0].commit"), from: original, to: counterpart, method: "patch-id" }]);
+    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml")).closeout.code_decisions[0].commit).toBe(counterpart);
+  }));
+
+  test("maps every lane commit of a squash merge to the squash commit that introduced the closeout", () => withRepository((root) => {
+    git(root, "checkout", "-q", "-b", "lane");
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [];\n");
+    const first = commitAll(root, "FIX-C001 add link helpers");
+    writeFileSync(join(root, "src/core/check.ts"), "export const check = () => true;\n");
+    const second = commitAll(root, "FIX-C001 add checker");
+    recordBenchmark(root, second);
+    writeCloseout(root, { spec: first, code: second });
+    commitAll(root, "Closeout EPIC-C");
+    git(root, "checkout", "-q", "main");
+    git(root, "merge", "-q", "--squash", "lane");
+    const squash = commitAll(root, "Squash lane");
+
+    const result = reconcile(root, { date: DATE });
+    expect(result.archived).toEqual(["EPIC-C"]);
+    expect(result.commitMappings).toHaveLength(2);
+    expect(result.commitMappings.map((mapping) => [mapping.from, mapping.to, mapping.method])).toEqual([
+      [first, squash, "squash"],
+      [second, squash, "squash"],
+    ]);
+    const archivedPath = join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml");
+    expect(loadYamlFile(archivedPath).closeout.spec_patches[0].commit).toBe(squash);
+    expect(loadYamlFile(archivedPath).closeout.code_decisions[0].commit).toBe(squash);
+    if (!result.report) throw new Error("Expected a reconciliation report for squash-mapped commits");
+    expect(record(loadYamlFile(join(root, result.report))).commit_mappings).toEqual(result.commitMappings);
+  }));
+
+  test("refuses a squash mapping when the squash commit does not contain every path the lane commit changed", () => withRepository((root) => {
+    git(root, "checkout", "-q", "-b", "lane");
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [];\n");
+    const first = commitAll(root, "FIX-C001 add link helpers");
+    writeFileSync(join(root, "src/core/extra.ts"), "export const extra = () => 1;\n");
+    const second = commitAll(root, "FIX-C001 add extra helper");
+    recordBenchmark(root, second);
+    writeCloseout(root, { spec: first, code: second });
+    commitAll(root, "Closeout EPIC-C");
+    git(root, "checkout", "-q", "main");
+    git(root, "merge", "-q", "--squash", "lane");
+    git(root, "rm", "-q", "-f", "src/core/extra.ts");
+    commitAll(root, "Squash lane without extra");
+    const before = snapshot(root);
+
+    const result = cli(root);
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr.toString()).toContain(second);
+    expect(result.stderr.toString()).toContain("closeout.code_decisions[0].commit");
+    expect(result.stderr.toString()).toContain("no unique counterpart");
+    expect(snapshot(root)).toEqual(before);
+  }));
+
+  test("leaves a hex-looking document revision in repository evidence untouched", () => withRepository((root, base) => {
+    recordBenchmark(root, base);
+    const path = join(root, ".constitution/tasks/epics/EPIC-C-checking.yaml");
+    writeCloseout(root, { settled: "20240101" });
+    const epic = record(loadYamlFile(path));
+    const closeout = record(epic.closeout);
+    const settled = closeout.settled as Array<Record<string, unknown>>;
+    expect(record(settled[0]).evidence).toBeDefined();
+    commitAll(root, "Closeout EPIC-C");
+
+    const result = reconcile(root, { date: DATE });
+    expect(result.archived).toEqual(["EPIC-C"]);
+    expect(result.commitMappings).toEqual([]);
+    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml")).closeout.settled[0].evidence.version).toBe("20240101");
+  }));
+
+  test("maps an abbreviated local commit in repository evidence", () => withRepository((root) => {
+    git(root, "checkout", "-q", "-b", "lane");
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [];\n");
+    const original = commitAll(root, "FIX-C001 add link helpers");
+    git(root, "checkout", "-q", "main");
+    writeFileSync(join(root, "src/core/notes.ts"), "export const notes = () => [];\n");
+    const counterpart = commitAll(root, "FIX-C001 add link helpers");
+    recordBenchmark(root, counterpart);
+    writeCloseout(root, { settled: original.slice(0, 12) });
+    commitAll(root, "Closeout EPIC-C");
+
+    const result = reconcile(root, { date: DATE });
+    expect(result.archived).toEqual(["EPIC-C"]);
+    expect(result.commitMappings).toEqual([{ record: expect.stringContaining("closeout.settled[0].evidence.version"), from: original, to: counterpart, method: "subject" }]);
+    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml")).closeout.settled[0].evidence.version).toBe(counterpart);
   }));
 
   test("refuses a commit unknown locally and leaves the repository unchanged", () => withRepository((root, base) => {

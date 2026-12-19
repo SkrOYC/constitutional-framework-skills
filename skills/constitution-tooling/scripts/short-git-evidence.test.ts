@@ -252,6 +252,13 @@ test("an evidence ref naming the validated root never reads as an existing artif
   }
 }));
 
+test("normalizes a full-commit evidence ref and skips the check when it names the validated root", () => withRepository((root, full) => {
+  for (const ref of [".", "./", "src/./core/render.ts", "docs/../src/core/render.ts"]) {
+    recordResolution(root, full, ref);
+    expect(validate(root).findings.filter((finding) => finding.id === "TSK-020" && finding.severity === "warning")).toEqual([]);
+  }
+}));
+
 test("warns when a full-commit evidence ref does not exist at the cited commit", () => withRepository((root, full) => {
   writeFileSync(join(root, "added-later.txt"), "Added after the cited commit.\n");
   git(root, "add", ".");

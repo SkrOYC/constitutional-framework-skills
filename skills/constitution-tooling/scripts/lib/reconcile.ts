@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { isDeepStrictEqual } from "node:util";
 import { plainScalarDigitCommentFindings, runChecks } from "./checks.ts";
 import { globToRegExp, overlaps } from "./glob.ts";
-import { commandResolves, commitPatchId, commitSubject, commitsSinceMergeBase, isAncestorOf, looksLikeCommitId, resolveCommitId, type RangeCommit } from "./repo.ts";
+import { commandResolves, commitFiles, commitPatchId, commitSubject, commitsSinceMergeBase, isAncestorOf, looksLikeFullCommitId, looksLikeObjectPrefix, mergeBaseCommit, resolveCommitId, resolveCommitObject, type RangeCommit } from "./repo.ts";
 import { RECONCILIATION_REPORT_RE, RECORD_LIST_KEYS, certaintyRecord, loadModel, recordPath, recordProblem, repositoryPath, requireCurrentLayout, type Finding, type Model } from "./model.ts";
 import { renderCriticalPath } from "./render.ts";
 import { SchemaSet } from "./schema.ts";
@@ -13,7 +13,7 @@ import { loadFrontMatter, loadYamlFile, parseYaml, prependChangelogEntry, roundT
 
 export type FastLaneOutcome = { commit: string; subject: string; status: "applied" | "routed"; settled: string[]; reason?: string; overlap?: string };
 export type RefusedSettle = { file: string; epic: string; settles: string; reason: string };
-export type ReconcileCommitMapping = { record: string; from: string; to: string; method: "patch-id" | "subject" };
+export type ReconcileCommitMapping = { record: string; from: string; to: string; method: "patch-id" | "subject" | "squash" };
 export type ReconcileResult = { archived: string[]; applied: string[]; settled: string[]; refusedSettles: RefusedSettle[]; commitMappings: ReconcileCommitMapping[]; proposed: string[]; routed: { stage: string; item: string; from: string }[]; versions: Record<string, string>; staleOwners: string[]; fastLane: FastLaneOutcome[]; commit: string | null; report: string | null };
 
 interface DecisionRecord {
@@ -174,14 +174,19 @@ function git(root: string, args: string[]): string {
 /**
  * Resolves every commit a closeout records onto the default branch. An ancestor is normalized to its full id; a
  * commit rewritten by a rebase merge is mapped to the unique counterpart on the default branch, matched first by
- * stable patch id and then by exact subject, and the mapping is reported. A commit missing locally or without a
+ * stable patch id over the complete post-merge-base range and then by exact subject, and the mapping is reported.
+ * A commit collapsed by a squash merge maps to the single non-merge default-branch commit that introduced its epic's
+ * closeout when that commit also changed every path the original changed. A commit missing locally or without a
  * unique counterpart refuses reconciliation before anything is written.
  */
 class CommitRecorder {
-  private readonly known = new Map<string, { mapped: string; method: "ancestor" | "patch-id" | "subject" }>();
+  private readonly known = new Map<string, { mapped: string; method: "ancestor" | ReconcileCommitMapping["method"] }>();
   private readonly subjects = new Map<string, string>();
   private readonly patchIds = new Map<string, string | null>();
   private readonly ranges = new Map<string, RangeCommit[]>();
+  private readonly bases = new Map<string, string | null>();
+  private readonly changedPaths = new Map<string, Set<string>>();
+  private readonly squashCandidates = new Map<string, string | null>();
 
   constructor(private readonly root: string, private readonly branch: string, private readonly mappings: ReconcileCommitMapping[]) {}
 
@@ -202,8 +207,41 @@ class CommitRecorder {
     return range;
   }
 
-  record(record: string, written: string): string {
-    const full = resolveCommitId(this.root, written);
+  private base(original: string): string | null {
+    let base = this.bases.get(original);
+    if (base === undefined) { base = mergeBaseCommit(this.root, original, this.branch); this.bases.set(original, base); }
+    return base;
+  }
+
+  private files(sha: string): Set<string> {
+    let files = this.changedPaths.get(sha);
+    if (files === undefined) { files = new Set(commitFiles(this.root, sha)); this.changedPaths.set(sha, files); }
+    return files;
+  }
+
+  private squashCounterpart(original: string, epicFile?: string): string | null {
+    if (!epicFile) return null;
+    const base = this.base(original);
+    const range = base ? `${base}..${this.branch}` : this.branch;
+    const key = `${range}\u0000${epicFile}`;
+    let candidate = this.squashCandidates.get(key);
+    if (candidate === undefined) {
+      const entries = git(this.root, ["log", "--format=%H%x1f%P", "--diff-filter=AM", range, "--", epicFile]).split("\n").filter(Boolean);
+      candidate = null;
+      if (entries.length === 1) {
+        const [sha, parents = ""] = entries[0]!.split("\x1f");
+        if (sha && parents.trim().split(/\s+/).filter(Boolean).length <= 1) candidate = sha;
+      }
+      this.squashCandidates.set(key, candidate);
+    }
+    if (!candidate) return null;
+    const squashFiles = this.files(candidate);
+    for (const path of this.files(original)) if (!squashFiles.has(path)) return null;
+    return candidate;
+  }
+
+  record(record: string, written: string, epicFile?: string, resolved?: string): string {
+    const full = resolved ?? resolveCommitId(this.root, written);
     if (!full) throw new Error(`cannot record ${record}: commit ${written} is not present locally, so reconciliation cannot verify it is an ancestor of ${this.branch}`);
     const cached = this.known.get(full);
     if (cached) {
@@ -221,7 +259,7 @@ class CommitRecorder {
     const subjectMatches: string[] = [];
     for (const candidate of this.range(full)) {
       if (candidate.subject === originalSubject) subjectMatches.push(candidate.sha);
-      if (targetPatch && patchMatches < 2 && this.patchId(candidate.sha) === targetPatch) {
+      if (targetPatch && patchMatches < 2 && candidate.patchId === targetPatch) {
         patchMatches++;
         patchMatch = candidate.sha;
       }
@@ -236,6 +274,12 @@ class CommitRecorder {
       this.known.set(full, { mapped, method: "subject" });
       this.mappings.push({ record, from: full, to: mapped, method: "subject" });
       return mapped;
+    }
+    const squashMatch = this.squashCounterpart(full, epicFile);
+    if (squashMatch) {
+      this.known.set(full, { mapped: squashMatch, method: "squash" });
+      this.mappings.push({ record, from: full, to: squashMatch, method: "squash" });
+      return squashMatch;
     }
     const patchSummary = patchMatches === 0 ? "no stable patch-id match" : patchMatches === 1 ? "1 stable patch-id match" : "multiple stable patch-id matches";
     const subjectSummary = subjectMatches.length === 0 ? "no exact subject match" : subjectMatches.length === 1 ? "1 exact subject match" : "multiple exact subject matches";
@@ -431,9 +475,11 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
   const writer = new ConstitutionWriter(cdir, opts.serializeYaml);
   const result: ReconcileResult = { archived: [], applied: [], settled: [], refusedSettles: [], commitMappings: [], proposed: [], routed: [], versions: {}, staleOwners: [], fastLane: [], commit: null, report: null };
   const commits = new CommitRecorder(root, defaultBranch, result.commitMappings);
-  const mapEvidence = (label: string, evidence: any): any => {
-    if (!evidence || typeof evidence !== "object" || Array.isArray(evidence) || evidence.kind !== "repository" || !looksLikeCommitId(evidence.version)) return evidence;
-    const mapped = commits.record(label, evidence.version);
+  const mapEvidence = (label: string, evidence: any, epicFile?: string): any => {
+    if (!evidence || typeof evidence !== "object" || Array.isArray(evidence) || evidence.kind !== "repository" || !looksLikeObjectPrefix(evidence.version)) return evidence;
+    const full = looksLikeFullCommitId(evidence.version) ? null : resolveCommitObject(root, evidence.version);
+    if (!looksLikeFullCommitId(evidence.version) && !full) return evidence;
+    const mapped = commits.record(label, evidence.version, epicFile, full ?? undefined);
     return mapped === evidence.version ? evidence : { ...evidence, version: mapped };
   };
 
@@ -466,7 +512,7 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
     // 2. settled records; their commit evidence is mapped onto the default branch before it is copied to the record
     for (const [i, s] of (co.settled ?? []).entries()) {
       const why = settle(cdir, s.record, () => {
-        const mapped = mapEvidence(`${e.path} closeout.settled[${i}].evidence.version`, s.evidence);
+        const mapped = mapEvidence(`${e.path} closeout.settled[${i}].evidence.version`, s.evidence, e.path);
         s.evidence = mapped;
         return mapped;
       }, writer);
@@ -476,7 +522,7 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
     }
     co.settled = (co.settled ?? []).filter((s: { record: string }) => !result.refusedSettles.some((refused) => refused.file === e.path && refused.settles === String(s.record)));
     for (const [i, r] of (co.obligation_resolutions ?? []).entries()) {
-      if (r && typeof r === "object" && !Array.isArray(r)) r.evidence = mapEvidence(`${e.path} closeout.obligation_resolutions[${i}].evidence.version`, r.evidence);
+      if (r && typeof r === "object" && !Array.isArray(r)) r.evidence = mapEvidence(`${e.path} closeout.obligation_resolutions[${i}].evidence.version`, r.evidence, e.path);
     }
     // 3. proposed decisions and rulings already approved during execution
     const decisions: DecisionRecord[] = d.decisions ?? [];
@@ -510,14 +556,14 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
       else result.routed.push({ stage: ce.directory, item: ce.text, from: id });
     }
     for (const [i, sp] of (co.spec_patches ?? []).entries()) {
-      if (typeof sp?.commit === "string") sp.commit = commits.record(`${e.path} closeout.spec_patches[${i}].commit`, sp.commit);
+      if (typeof sp?.commit === "string") sp.commit = commits.record(`${e.path} closeout.spec_patches[${i}].commit`, sp.commit, e.path);
       (techEntry.changed ??= []).push(`${sp.path}: ${sp.summary} (${sp.commit}, EPIC-${id})`);
       techTouched = true;
     }
     for (const r of co.routed_upstream ?? []) result.routed.push({ stage: r.stage, item: r.item, from: id });
     // Code decisions are Stage 3's to rule on: adopt into guidelines or an ADR, or file a defect.
     for (const [i, cd] of (co.code_decisions ?? []).entries()) {
-      if (typeof cd?.commit === "string") cd.commit = commits.record(`${e.path} closeout.code_decisions[${i}].commit`, cd.commit);
+      if (typeof cd?.commit === "string") cd.commit = commits.record(`${e.path} closeout.code_decisions[${i}].commit`, cd.commit, e.path);
       result.routed.push({ stage: "tech-spec", item: `code decision (${cd.kind}): ${cd.summary} [${(cd.paths ?? []).join(", ")}] at ${cd.commit}`, from: id });
     }
     for (const t of co.candidate_terms ?? []) candidateTerms.push(`${t.term} (${t.where}, EPIC-${id})`);
