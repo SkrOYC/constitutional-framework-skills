@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { runChecks } from "./checks.ts";
 import { globToRegExp, overlaps } from "./glob.ts";
 import { commandResolves } from "./repo.ts";
-import { RECORD_LIST_KEYS, certaintyRecord, loadModel, recordPath, recordProblem, repositoryPath, requireCurrentLayout, type Finding, type Model } from "./model.ts";
+import { RECONCILIATION_REPORT_RE, RECORD_LIST_KEYS, certaintyRecord, loadModel, recordPath, recordProblem, repositoryPath, requireCurrentLayout, type Finding, type Model } from "./model.ts";
 import { renderCriticalPath } from "./render.ts";
 import { SchemaSet } from "./schema.ts";
 import { loadFrontMatter, loadYamlFile, prependChangelogEntry, toBlockYaml } from "./yaml.ts";
@@ -256,19 +256,13 @@ function settle(cdir: string, record: string, evidence: any): string | null {
   return null;
 }
 
-// Reconciliation reports are <date>-reconciliation.yaml, then <date>-reconciliation-2.yaml, -3, and so on for later
-// runs the same day. Plain name order puts "-2" before the unsuffixed report and "-10" before "-2", so order by date
-// and then by run number.
-const REPORT_RE = /^(\d{4}-\d{2}-\d{2})-reconciliation(?:-([1-9][0-9]*))?\.yaml$/;
-
-/** Whether `name` is a reconciliation report file name: `<date>-reconciliation.yaml`, then `-2`, `-3`, and so on. Only `.yaml` is a report name here, matching the reconciliation schema and validate's STR-002. */
-export const isReconciliationReport = (name: string): boolean => REPORT_RE.test(name);
-
+// Plain name order puts "-2" before an unsuffixed reconciliation report and "-10" before "-2", so list them by date
+// and then by run number within a day.
 /** Reconciliation report file names under reports/, oldest first: by date, then by run number within a day. */
 export function reconciliationReports(cdir: string): string[] {
   const dir = join(cdir, "reports");
   if (!existsSync(dir)) return [];
-  const runs = readdirSync(dir).flatMap((name) => { const r = REPORT_RE.exec(name); return r ? [{ name, date: r[1], run: r[2] ? Number(r[2]) : 1 }] : []; });
+  const runs = readdirSync(dir).flatMap((name) => { const r = RECONCILIATION_REPORT_RE.exec(name); return r ? [{ name, date: r[1], run: r[2] ? Number(r[2]) : 1 }] : []; });
   return runs.sort((a, b) => a.date.localeCompare(b.date) || a.run - b.run).map((r) => r.name);
 }
 
@@ -279,7 +273,7 @@ export function newestReconciliationReport(cdir: string): string | null {
 
 /** The file name the next reconciliation report of `date` gets, so a second run the same day never overwrites the first. */
 export function nextReconciliationReport(cdir: string, date: string): string {
-  const runs = reconciliationReports(cdir).filter((n) => n.startsWith(`${date}-`)).map((n) => { const r = REPORT_RE.exec(n)!; return r[2] ? Number(r[2]) : 1; });
+  const runs = reconciliationReports(cdir).filter((n) => n.startsWith(`${date}-`)).map((n) => { const r = RECONCILIATION_REPORT_RE.exec(n)!; return r[2] ? Number(r[2]) : 1; });
   return runs.length ? `${date}-reconciliation-${Math.max(...runs) + 1}.yaml` : `${date}-reconciliation.yaml`;
 }
 

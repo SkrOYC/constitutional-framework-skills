@@ -180,6 +180,7 @@ const allFindings: Finding[] = parseJson(v.out, []);
 const layoutFindings = allFindings.filter((f) => f.id === "STR-008");
 const currentFindings = allFindings.filter((f) => f.id !== "STR-008");
 const postMoveFindings: Finding[] | null = structured && stage1Layout === "legacy" && Array.isArray(dryRun?.post_move_validation) ? (dryRun!.post_move_validation as Finding[]) : null;
+const dryRunRefused = structured && stage1Layout === "legacy" && postMoveFindings === null;
 const findings = postMoveFindings ?? currentFindings;
 const contentChecks =
   layoutCurrent ? "ran"
@@ -326,9 +327,11 @@ const g = report.gates;
 const gateBlocked = unknownGates.length > 0 || !toolingOk || pendingFastLane.length > 0 || stage1Layout === "ambiguous" || !g.on_default_branch || g.dirty_paths > 0 || g.busy_worktrees.length > 0 || g.open_prs.length > 0 || g.tickets_in_progress.length > 0;
 const verdict = gateBlocked
   ? "BLOCKED. Resolve the gates above first; do not upgrade while a wave or epic is in flight."
-  : report.validate.errors > 0
-    ? `BLOCKED. validate reports ${report.validate.errors} pre-existing error(s)${stage1Layout === "legacy" ? " on the post-move tree" : ""}; they predate the upgrade and are the owning stage's to fix.`
-    : stage1Layout === "legacy" ? "clear to plan the upgrade, which starts with the layout phase (Stage 1 is still under prd/)." : "clear to plan the upgrade.";
+  : dryRunRefused
+    ? "BLOCKED. migrate-layout --dry-run refused, so content checks could not run; resolve it and re-survey."
+    : report.validate.errors > 0
+      ? `BLOCKED. validate reports ${report.validate.errors} pre-existing error(s)${stage1Layout === "legacy" ? " on the post-move tree" : ""}; they predate the upgrade and are the owning stage's to fix.`
+      : stage1Layout === "legacy" ? "clear to plan the upgrade, which starts with the layout phase (Stage 1 is still under prd/)." : "clear to plan the upgrade.";
 const lines: string[] = [];
 lines.push(`# Constitution upgrade survey: ${root}`, "");
 lines.push("## Gates", "");
@@ -346,7 +349,7 @@ if (report.validate.content_checks === "ran") lines.push(`- validate errors: ${r
 else if (report.validate.content_checks === "ran on the post-move tree") lines.push(`- validate content checks: not run on the legacy layout (STR-008); run on the post-move tree from migrate-layout --dry-run: ${report.validate.errors} error(s)`);
 else if (stage1Layout === "ambiguous") lines.push("- validate content checks: not run (STR-008 ambiguous layout); resolve the layout by hand first");
 else if (!structured) lines.push("- validate content checks: not run (STR-008 legacy layout); a markdown-only constitution has nothing to validate until `migrate` converts it");
-else lines.push(`- validate content checks: not run (${report.validate.content_checks})`);
+else lines.push(`- validate content checks: ${report.validate.content_checks}`);
 lines.push("", `**Verdict:** ${verdict}`, "");
 lines.push("## Stage 1 layout", "");
 lines.push(`- Layout: ${stage1Layout}${stage1Layout === "legacy" ? " (pre-v0.1.0 prd/; the layout phase runs first)" : stage1Layout === "ambiguous" ? " (both prd/ and product/ exist; resolve by hand, migrate-layout refuses)" : stage1Layout === "none" ? " (no Stage 1 directory)" : ""}`);
