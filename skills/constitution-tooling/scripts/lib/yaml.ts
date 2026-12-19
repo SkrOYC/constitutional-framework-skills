@@ -1,5 +1,6 @@
 // YAML loading via Bun's built-in parser, plus front matter extraction for markdown files.
 import { readFileSync, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 
 /** Scalar lists stay on one line only while short; longer prose lists get one item per line so diffs stay reviewable. */
 const FLOW_MAX_WIDTH = 80;
@@ -104,6 +105,70 @@ export function findDuplicateKey(text: string, path: string): DuplicateKeyError 
   return null;
 }
 
+export type NumericCommentHit = { line: number; value: string; comment: string };
+
+/**
+ * Finds plain scalar values followed on the same line by a comment whose text starts with a digit, such as
+ * `ref: Approved in (PR #166)`. YAML drops that comment, so the parsed value is already truncated. Quoted scalars,
+ * flow collections, block scalar content, and full-line comments are skipped.
+ */
+export function findPlainScalarDigitComments(text: string, firstLine = 1): NumericCommentHit[] {
+  const hits: NumericCommentHit[] = [];
+  const lines = text.split(/\r?\n/);
+  let blockIndent = -1;
+  let openQuote: string | null = null;
+  let flow = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    if (openQuote) {
+      if (closingQuote(openQuote + raw, 0) !== -1) openQuote = null;
+      continue;
+    }
+    if (flow > 0) {
+      flow += flowDepth(raw);
+      continue;
+    }
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const rawIndent = raw.length - raw.trimStart().length;
+    if (blockIndent >= 0) {
+      if (rawIndent > blockIndent) continue;
+      blockIndent = -1;
+    }
+    if (rawIndent === 0 && (trimmed === "---" || trimmed === "...")) continue;
+    let indent = rawIndent;
+    let rest = raw.slice(rawIndent);
+    let item = false;
+    for (let dash = SEQ_DASH.exec(rest); dash; dash = SEQ_DASH.exec(rest)) {
+      item = true;
+      indent += dash[0].length;
+      rest = rest.slice(dash[0].length);
+    }
+    const hit = KEY_LINE.exec(rest);
+    const value = hit ? rest.slice(hit[0].length).trimStart() : item ? rest.trimStart() : rest;
+    if (!value || value.startsWith("#")) continue;
+    if (/^[|>]/.test(value)) {
+      blockIndent = hit ? indent : rawIndent;
+      continue;
+    }
+    if (/^["']/.test(value)) {
+      if (closingQuote(value, 0) === -1) openQuote = value[0];
+      continue;
+    }
+    if (/^[[{]/.test(value)) {
+      flow = Math.max(0, flowDepth(value));
+      continue;
+    }
+    if (/^[*&!%@`]/.test(value)) continue;
+    const hash = /[ \t]#/.exec(value);
+    if (!hash) continue;
+    const comment = value.slice(hash.index + 1).trimEnd();
+    if (!/^#\d/.test(comment)) continue;
+    hits.push({ line: i + firstLine, value: value.slice(0, hash.index).trimEnd(), comment });
+  }
+  return hits;
+}
+
 export function parseYaml(text: string, path: string): unknown {
   const dup = findDuplicateKey(text, path);
   if (dup) throw dup;
@@ -163,8 +228,12 @@ function renderEntry(key: string, val: unknown, indent: number): string {
   const k = /^[A-Za-z_][A-Za-z0-9_-]*$/.test(key) ? key : JSON.stringify(key);
   if (isScalar(val)) {
     if (typeof val === "string" && val.includes("\n")) {
-      const lines = val.replace(/\n$/, "").split("\n").map((l) => `${pad}  ${l}`).join("\n");
-      return `${pad}${k}: |\n${lines}`;
+      const header = blockHeader(val);
+      if (header) {
+        const body = val.endsWith("\n") ? val.slice(0, -1) : val;
+        const lines = body.split("\n").map((line) => line === "" ? "" : `${pad}  ${line}`).join("\n");
+        return `${pad}${k}: ${header}\n${lines}`;
+      }
     }
     return `${pad}${k}: ${scalar(val)}`;
   }
@@ -185,9 +254,32 @@ function isScalar(v: unknown): boolean {
   return v === null || ["string", "number", "boolean"].includes(typeof v);
 }
 
+/** The block-scalar chomping header for a multi-line string, or null when quoting it is safer. */
+function blockHeader(s: string): "|" | "|-" | null {
+  if (s.includes("\r") || s.includes("\t") || /[\x00-\x08\x0b-\x1f\x7f]/.test(s)) return null;
+  let body = s;
+  let header: "|" | "|-" = "|";
+  if (body.endsWith("\n")) body = body.slice(0, -1);
+  else header = "|-";
+  if (body === "" || body.endsWith("\n")) return null;
+  const lines = body.split("\n");
+  const firstContent = lines.find((line) => line !== "");
+  if (!firstContent || firstContent.startsWith(" ") || lines.some((line) => /\s$/.test(line))) return null;
+  return header;
+}
+
+function numberScalar(v: number): string {
+  if (Number.isNaN(v)) return ".nan";
+  if (v === Infinity) return ".inf";
+  if (v === -Infinity) return "-.inf";
+  if (Object.is(v, -0)) return "-0";
+  return String(v);
+}
+
 function scalar(v: unknown): string {
   if (v === null) return "null";
-  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (typeof v === "number") return numberScalar(v);
+  if (typeof v === "boolean") return String(v);
   const s = String(v);
   const plainSafe = /^[A-Za-z0-9][A-Za-z0-9 _./#()<>+@\-]*$/.test(s) &&
     !/^(true|false|null|yes|no|on|off|~)$/i.test(s) &&
@@ -195,7 +287,7 @@ function scalar(v: unknown): string {
     !SCIENTIFIC_NOTATION.test(s) &&
     !/^0[xXoObB][0-9a-fA-F]+$/.test(s) &&
     !s.endsWith(" ") && !s.includes(": ") && !s.includes(" #");
-  return plainSafe && bunEmitsPlain(s) ? s : JSON.stringify(s);
+  return plainSafe && bunEmitsPlain(s) && bunParsesPlain(s) ? s : JSON.stringify(s);
 }
 
 /**
@@ -208,6 +300,60 @@ function bunEmitsPlain(s: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** True when Bun's parser reads the plain scalar back unchanged, including text with `#` or `: `. */
+function bunParsesPlain(s: string): boolean {
+  try {
+    return (Bun.YAML.parse(`k: ${s}`) as { k?: unknown } | null)?.k === s;
+  } catch {
+    return false;
+  }
+}
+
+export type RoundTripMismatch = { pointer: string; expected: unknown; actual: unknown };
+
+function isMapping(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function pointerSegment(key: string): string {
+  return key.replace(/~/g, "~0").replace(/\//g, "~1");
+}
+
+/** The first location where `actual` differs from `expected` and both sides, or null when they are deeply equal. */
+export function firstRoundTripMismatch(expected: unknown, actual: unknown, pointer = ""): RoundTripMismatch | null {
+  if (isDeepStrictEqual(expected, actual)) return null;
+  if (Array.isArray(expected) && Array.isArray(actual) && expected.length === actual.length) {
+    for (let i = 0; i < expected.length; i++) {
+      const mismatch = firstRoundTripMismatch(expected[i], actual[i], `${pointer}/${i}`);
+      if (mismatch) return mismatch;
+    }
+  }
+  if (isMapping(expected) && isMapping(actual)) {
+    for (const key of new Set([...Object.keys(expected), ...Object.keys(actual)])) {
+      const mismatch = firstRoundTripMismatch(expected[key], actual[key], `${pointer}/${pointerSegment(key)}`);
+      if (mismatch) return mismatch;
+    }
+  }
+  return { pointer: pointer || "/", expected, actual };
+}
+
+function abbreviate(value: unknown): string {
+  const text = JSON.stringify(value) ?? String(value);
+  return text.length > 160 ? `${text.slice(0, 160)}…` : text;
+}
+
+/** Reads a written YAML file, or Markdown front matter, back and describes where it differs from the intended data. */
+export function roundTripProblem(path: string, intended: unknown): string | null {
+  let actual: unknown;
+  try {
+    actual = /\.(md|markdown)$/.test(path) ? loadFrontMatter(path).data : loadYamlFile(path);
+  } catch (error: unknown) {
+    return `the written file could not be read back: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  const mismatch = firstRoundTripMismatch(intended, actual);
+  return mismatch ? `at ${mismatch.pointer} wrote ${abbreviate(mismatch.expected)}, read back ${abbreviate(mismatch.actual)}` : null;
 }
 
 /**

@@ -1715,6 +1715,92 @@ describe("duplicate YAML keys", () => {
   });
 });
 
+describe("plain scalar truncation by numeric comments", () => {
+  test("validate reports YAML-002 on YAML data and front matter, and passes quoted values", async () => {
+    const { cpSync } = await import("node:fs");
+    const dir = mkdtempSync(`${tmpdir()}/constitution-yaml-comment-`);
+    try {
+      cpSync(`${FIX}/valid`, dir, { recursive: true });
+      const epicPath = `${dir}/.constitution/tasks/epics/EPIC-C-checking.yaml`;
+      const epic = readFileSync(epicPath, "utf8");
+      const name = /^name: .*$/m.exec(epic)?.[0];
+      expect(name).toBeDefined();
+      writeFileSync(epicPath, epic.replace(name!, "name: Link checking (PR #166)"));
+      const dataFindings = validate(dir).filter((x) => x.id === "YAML-002");
+      expect(dataFindings).toHaveLength(1);
+      expect(dataFindings[0]).toMatchObject({ severity: "error", file: ".constitution/tasks/epics/EPIC-C-checking.yaml" });
+      expect(dataFindings[0].message).toMatch(/^line 2: /);
+      expect(dataFindings[0].message).toContain('"Link checking (PR"');
+      writeFileSync(epicPath, epic.replace(name!, 'name: "Link checking (PR #166)"'));
+      expect(validate(dir).some((x) => x.id === "YAML-002")).toBe(false);
+      writeFileSync(epicPath, epic);
+      const guidelinesPath = `${dir}/.constitution/tech-spec/guidelines.md`;
+      const guidelines = readFileSync(guidelinesPath, "utf8");
+      const convention = /^commit_convention: .*$/m.exec(guidelines)?.[0];
+      expect(convention).toBeDefined();
+      writeFileSync(guidelinesPath, guidelines.replace(convention!, "commit_convention: Approved in (PR #166)"));
+      const frontMatterFindings = validate(dir).filter((x) => x.id === "YAML-002");
+      expect(frontMatterFindings).toHaveLength(1);
+      expect(frontMatterFindings[0]).toMatchObject({ severity: "error", file: ".constitution/tech-spec/guidelines.md" });
+      expect(frontMatterFindings[0].message).toContain('"Approved in (PR"');
+      expect(frontMatterFindings[0].message).toMatch(/^line \d+: /);
+      writeFileSync(guidelinesPath, guidelines.replace(convention!, 'commit_convention: "Approved in (PR #166)"'));
+      expect(validate(dir).some((x) => x.id === "YAML-002")).toBe(false);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("validate ignores block scalar content, quoted scalars, flow collections, and non-digit comments", async () => {
+    const { cpSync } = await import("node:fs");
+    const dir = mkdtempSync(`${tmpdir()}/constitution-yaml-comment-ok-`);
+    try {
+      cpSync(`${FIX}/valid`, dir, { recursive: true });
+      const epicPath = `${dir}/.constitution/tasks/epics/EPIC-C-checking.yaml`;
+      const epic = readFileSync(epicPath, "utf8");
+      const name = /^name: .*$/m.exec(epic)?.[0];
+      expect(name).toBeDefined();
+      const block = "name: |-\n  Link checking\n  see issue #12\n  key: value #34";
+      writeFileSync(epicPath, epic.replace(name!, block));
+      expect(validate(dir).filter((x) => x.id === "YAML-002")).toEqual([]);
+      writeFileSync(epicPath, epic.replace(name!, "name: Link checking  # note about #12"));
+      expect(validate(dir).filter((x) => x.id === "YAML-002")).toEqual([]);
+      writeFileSync(epicPath, epic.replace(name!, 'name: "Link checking #12"'));
+      expect(validate(dir).filter((x) => x.id === "YAML-002")).toEqual([]);
+      writeFileSync(epicPath, epic.replace(name!, "name: Link checking"));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("findPlainScalarDigitComments skips full-line comments, quotes, flow, and block scalars", async () => {
+    const { findPlainScalarDigitComments } = await import("./lib/yaml.ts");
+    const text = [
+      "# key: value #123",
+      "ref: Approved in (PR #166)",
+      "items:",
+      "  - note: follow up in #45",
+      '  - "quoted #12"',
+      "  - 'single #12'",
+      "  - plain text #12",
+      "block: |",
+      "  ref: not scanned #123",
+      "folded: >",
+      "  text #77",
+      "flow: [a, b] #123",
+      "flow2: {",
+      "  a: text #88",
+      "}",
+      "url: https://example.invalid/#123",
+      "comment: value # note #99",
+      'multi: "first',
+      "  ref: x #12",
+      '  last"',
+    ].join("\n");
+    expect(findPlainScalarDigitComments(text, 1)).toEqual([
+      { line: 2, value: "Approved in (PR", comment: "#166)" },
+      { line: 4, value: "follow up in", comment: "#45" },
+      { line: 7, value: "plain text", comment: "#12" },
+    ]);
+  });
+});
+
 describe("settles targets must be certainty-bearing records", () => {
   const EVIDENCE = '{ kind: repository, ref: src/core/render.ts, version: "0000000", date: "2026-09-03" }';
 
@@ -1772,6 +1858,45 @@ describe("YAML writer plain scalars", () => {
     expect(out).toContain('commit: "756874e"');
     expect(out).toContain("other: 6c0b74d");
     expect(parseYaml(out, "probe.yaml")).toEqual({ commit: "756874e", other: "6c0b74d" });
+  });
+
+  test("quotes text that YAML would truncate or reinterpret", async () => {
+    const { toBlockYaml, parseYaml } = await import("./lib/yaml.ts");
+    const values = [
+      "PR #123", "(PR #166)", "#123", "closes issue #45", "a: b", "key: value",
+      "*anchor", "&alias", "!tag", "|literal", ">folded", "'single'", '"double"',
+      "%directive", "@reserved", "`tick`", " leading", "trailing ", "true", "null", "yes", "no",
+      "2026-09-03", "123", "1e3",
+    ];
+    for (const value of values) {
+      const input = { value, values: [value], entries: [{ value }] };
+      expect(parseYaml(toBlockYaml(input), "round-trip")).toEqual(input);
+    }
+    expect(toBlockYaml({ ref: "(PR #166)", summary: "Approved in #123" })).toBe('ref: "(PR #166)"\nsummary: "Approved in #123"');
+  });
+
+  test("round-trips multi-line text and quotes it where a literal block would not", async () => {
+    const { toBlockYaml, parseYaml } = await import("./lib/yaml.ts");
+    const values = ["line1\nline2", "line1\nline2\n", "line1\n\nline2\n", "  indented first\nsecond\n", "trailing \nsecond\n", "line1\nline2\n\n", "\n"];
+    for (const value of values) {
+      const input = { value, entries: [{ value }] };
+      expect(parseYaml(toBlockYaml(input), "round-trip")).toEqual(input);
+    }
+    expect(toBlockYaml({ value: "line1\nline2" })).toBe("value: |-\n  line1\n  line2");
+    expect(toBlockYaml({ value: "line1\nline2\n" })).toBe("value: |\n  line1\n  line2");
+  });
+
+  test("reports where a written value did not round-trip", async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { firstRoundTripMismatch, roundTripProblem } = await import("./lib/yaml.ts");
+    const dir = mkdtempSync(`${tmpdir()}/constitution-roundtrip-`);
+    try {
+      const path = join(dir, "open-decisions.yaml");
+      writeFileSync(path, "decisions:\n  - ruling:\n      ref: (PR\n");
+      expect(roundTripProblem(path, { decisions: [{ ruling: { ref: "(PR #166)" } }] })).toBe('at /decisions/0/ruling/ref wrote "(PR #166)", read back "(PR"');
+      expect(firstRoundTripMismatch({ a: [1, 2] }, { a: [1, 2] })).toBeNull();
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
 
