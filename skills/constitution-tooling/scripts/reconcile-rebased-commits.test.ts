@@ -18,7 +18,7 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function git(root: string, ...args: string[]): string {
-  const result = Bun.spawnSync(["git", "--no-optional-locks", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  const result = Bun.spawnSync(["git", "--no-optional-locks", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "-c", "tag.gpgsign=false", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
   if (result.exitCode !== 0) throw new Error(`Fixture git ${args.join(" ")}: ${result.stderr.toString()}`);
   return result.stdout.toString().trim();
 }
@@ -263,6 +263,25 @@ describe("reconcile rebased commit mapping", () => {
     expect(record(loadYamlFile(join(root, result.report))).commit_mappings).toEqual(result.commitMappings);
   }));
 
+  test("maps a squashed lane commit when only a tag keeps the lane tip reachable", () => withRepository((root) => {
+    git(root, "checkout", "-q", "-b", "lane");
+    writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [];\n");
+    const original = commitAll(root, "FIX-C001 add link helpers");
+    recordBenchmark(root, original);
+    writeCloseout(root, { code: original });
+    commitAll(root, "Closeout EPIC-C");
+    git(root, "tag", "lane-tip");
+    git(root, "checkout", "-q", "main");
+    git(root, "merge", "-q", "--squash", "lane");
+    const squash = commitAll(root, "Squash lane");
+    git(root, "branch", "-D", "lane");
+
+    const result = reconcile(root, { date: DATE });
+    expect(result.archived).toEqual(["EPIC-C"]);
+    expect(result.commitMappings).toEqual([{ record: expect.stringContaining("closeout.code_decisions[0].commit"), from: original, to: squash, method: "squash" }]);
+    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml")).closeout.code_decisions[0].commit).toBe(squash);
+  }));
+
   test("refuses a squash mapping when the squash commit does not contain every path the lane commit changed", () => withRepository((root) => {
     git(root, "checkout", "-q", "-b", "lane");
     writeFileSync(join(root, "src/core/links.ts"), "export const links = () => [];\n");
@@ -348,7 +367,7 @@ describe("reconcile rebased commit mapping", () => {
     expect(result.stderr.toString()).toContain(original);
     expect(result.stderr.toString()).toContain("closeout.code_decisions[0].commit");
     expect(result.stderr.toString()).toContain("no unique counterpart");
-    expect(result.stderr.toString()).toContain("fetch its branch");
+    expect(result.stderr.toString()).toContain("fetch the lane branch or a tag containing it");
     expect(snapshot(root)).toEqual(before);
   }));
 
