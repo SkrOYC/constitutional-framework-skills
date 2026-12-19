@@ -21,7 +21,7 @@ const copyOf = (fixture: string): string => {
 };
 afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
-const run = (args: string[], root: string) => Bun.spawnSync(["bun", "run", CLI, ...args, "--root", root], { stdout: "pipe", stderr: "pipe" });
+const run = (args: string[], root: string, env?: Record<string, string>) => Bun.spawnSync(["bun", "run", CLI, ...args, "--root", root], { stdout: "pipe", stderr: "pipe", env: env ? { ...process.env, ...env } : undefined });
 const read = (root: string, rel: string) => readFileSync(join(root, rel), "utf8");
 
 /** Every file under `dir` as relative path -> bytes, for exact before/after comparison. */
@@ -335,6 +335,25 @@ describe("--dry-run and --json", () => {
     expect(human.stdout.toString()).toContain("post-move validate findings");
     expect(human.stdout.toString()).toContain("TSK-010");
     expect(snapshot(root)).toEqual(before);
+  });
+
+  test("--dry-run works when TMPDIR resolves through a symlink and removes the scratch copy", () => {
+    const root = copyOf("legacy-prd");
+    const spike = ".constitution/spikes/SPK-FIX-B001.md";
+    writeFileSync(join(root, spike), read(root, spike) + "\nThe fix should take 3 days.\n");
+    const before = snapshot(root);
+    const base = mkdtempSync(join(SCRATCH, "migrate-layout-tmpdir-"));
+    dirs.push(base);
+    const real = join(base, "realtmp");
+    const link = join(base, "linktmp");
+    mkdirSync(real);
+    symlinkSync(real, link);
+    const dry = run(["migrate-layout", "--dry-run", "--json"], root, { TMPDIR: link });
+    expect(dry.exitCode).toBe(0);
+    const plan = JSON.parse(dry.stdout.toString());
+    expect(plan.post_move_validation).toContainEqual(expect.objectContaining({ id: "TSK-010", severity: "error" }));
+    expect(snapshot(root)).toEqual(before);
+    expect(readdirSync(real)).toEqual([]);
   });
 
   test("--dry-run with .constitution as a symlink migrates only a scratch copy", () => {
