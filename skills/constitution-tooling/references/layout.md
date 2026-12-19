@@ -50,6 +50,8 @@ bun <skills-root>/constitution-tooling/scripts/cli.ts migrate-layout --root <rep
 bun <skills-root>/constitution-tooling/scripts/cli.ts migrate-layout --root <repo> [--json]
 ```
 
+Add `--help` or `-h` to print the command's usage and accepted flags without touching the tree.
+
 It renames `prd/` to `product/` with a plain filesystem rename, sets `schema_version: 2` when `constitution.yaml` exists, renames `reports/*-interview-prd.md` to `*-interview-product.md`, and rewrites references by class instead of replacing the string `prd`:
 
 | Rewritten | Preserved and listed |
