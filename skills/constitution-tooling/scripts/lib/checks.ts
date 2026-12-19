@@ -10,8 +10,7 @@ import { checkCloseoutMeasuredEvidence, checkCloseoutTicketLists } from "./close
 import { TIME_RE, checkTicketDurations, upstreamRecords } from "./durations.ts";
 import { bunKeyHint, commandResolves, lockfileVersions } from "./repo.ts";
 import type { SchemaSet } from "./schema.ts";
-import { loadYamlFile } from "./yaml.ts";
-import { findPlainScalarDigitComments, type NumericCommentHit } from "./yaml.ts";
+import { loadYamlFile, scanPlainScalarDigitComments, type NumericCommentLine } from "./yaml.ts";
 
 interface Ctx {
   schemas: SchemaSet;
@@ -23,8 +22,8 @@ type Check = (m: Model, ctx: Ctx) => Finding[];
 const f = (id: string, severity: Severity, file: string, message: string, pointer?: string): Finding => ({ id, severity, file, message, pointer });
 
 // ---------- YAML input ----------
-const numericCommentFinding = (file: string, hit: NumericCommentHit): Finding =>
-  f("YAML-002", "error", file, `line ${hit.line}: plain scalar value ${JSON.stringify(hit.value)} is followed by comment ${JSON.stringify(hit.comment)}, which starts with a digit; YAML reads it as a comment, so the value is truncated. Quote the value to keep the whole text`);
+const numericCommentFinding = (file: string, hit: NumericCommentLine): Finding =>
+  f("YAML-002", "error", file, `line ${hit.line}: ${JSON.stringify(hit.text)} has a plain scalar followed by comment ${JSON.stringify(hit.comment)}, which starts with a digit; YAML reads it as a comment, so the scalar is truncated. Quote the value to keep the whole text`);
 
 /** Plain scalars in YAML data files and markdown front matter already truncated by a same-line digit comment. */
 export function plainScalarDigitCommentFindings(cdir: string): Finding[] {
@@ -47,13 +46,13 @@ export function plainScalarDigitCommentFindings(cdir: string): Finding[] {
       try { text = readFileSync(path, "utf8"); } catch { continue; }
       const file = `.constitution/${relative(cdir, path).split("\\").join("/")}`;
       if (yaml) {
-        for (const hit of findPlainScalarDigitComments(text)) out.push(numericCommentFinding(file, hit));
+        for (const hit of scanPlainScalarDigitComments(text)) out.push(numericCommentFinding(file, hit));
         continue;
       }
       if (!text.startsWith("---\n")) continue;
       const end = text.indexOf("\n---", 4);
       if (end === -1) continue;
-      for (const hit of findPlainScalarDigitComments(text.slice(4, end), 2)) out.push(numericCommentFinding(file, hit));
+      for (const hit of scanPlainScalarDigitComments(text.slice(4, end), 2)) out.push(numericCommentFinding(file, hit));
     }
   };
   if (existsSync(cdir)) walk(cdir);

@@ -15,7 +15,7 @@ export class DuplicateKeyError extends Error {
   }
 }
 
-const KEY_LINE = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#'"[\]{},&*!|>%@`-][^#]*?|-[^\s#][^#]*?)[ \t]*:(?:[ \t]|$)/;
+const KEY_LINE = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#'"[\]{},&*!|>%@`-](?:[^\s#'"[\]{},&*!|>%@`-]|[ \t]|(?<=\S)#)*?|-[^\s#'"[\]{},&*!|>%@`-](?:[^\s#'"[\]{},&*!|>%@`-]|[ \t]|(?<=\S)#)*?)[ \t]*:(?:[ \t]|$)/;
 const SEQ_DASH = /^-(?:[ \t]+|$)/;
 
 /** Index just past the closing quote of a quoted scalar that starts at `from`, or -1 when it stays open. */
@@ -106,18 +106,20 @@ export function findDuplicateKey(text: string, path: string): DuplicateKeyError 
 }
 
 export type NumericCommentHit = { line: number; value: string; comment: string };
+export type NumericCommentLine = NumericCommentHit & { text: string };
 
 /**
  * Finds plain scalar values followed on the same line by a comment whose text starts with a digit, such as
  * `ref: Approved in (PR #166)`. YAML drops that comment, so the parsed value is already truncated. Quoted scalars,
  * flow collections, block scalar content, and full-line comments are skipped.
  */
-export function findPlainScalarDigitComments(text: string, firstLine = 1): NumericCommentHit[] {
-  const hits: NumericCommentHit[] = [];
+export function scanPlainScalarDigitComments(text: string, firstLine = 1): NumericCommentLine[] {
+  const hits: NumericCommentLine[] = [];
   const lines = text.split(/\r?\n/);
   let blockIndent = -1;
   let openQuote: string | null = null;
   let flow = 0;
+  let rootScalar = false;
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
     if (openQuote) {
@@ -135,7 +137,7 @@ export function findPlainScalarDigitComments(text: string, firstLine = 1): Numer
       if (rawIndent > blockIndent) continue;
       blockIndent = -1;
     }
-    if (rawIndent === 0 && (trimmed === "---" || trimmed === "...")) continue;
+    if (rawIndent === 0 && (trimmed === "---" || trimmed === "...")) { rootScalar = false; continue; }
     let indent = rawIndent;
     let rest = raw.slice(rawIndent);
     let item = false;
@@ -145,6 +147,10 @@ export function findPlainScalarDigitComments(text: string, firstLine = 1): Numer
       rest = rest.slice(dash[0].length);
     }
     const hit = KEY_LINE.exec(rest);
+    if (!hit && !item) {
+      if (!rootScalar && rawIndent > 0) continue;
+      rootScalar = true;
+    }
     const value = hit ? rest.slice(hit[0].length).trimStart() : item ? rest.trimStart() : rest;
     if (!value || value.startsWith("#")) continue;
     if (/^[|>]/.test(value)) {
@@ -164,9 +170,13 @@ export function findPlainScalarDigitComments(text: string, firstLine = 1): Numer
     if (!hash) continue;
     const comment = value.slice(hash.index + 1).trimEnd();
     if (!/^#\d/.test(comment)) continue;
-    hits.push({ line: i + firstLine, value: value.slice(0, hash.index).trimEnd(), comment });
+    hits.push({ line: i + firstLine, value: value.slice(0, hash.index).trimEnd(), comment, text: trimmed });
   }
   return hits;
+}
+
+export function findPlainScalarDigitComments(text: string, firstLine = 1): NumericCommentHit[] {
+  return scanPlainScalarDigitComments(text, firstLine).map(({ line, value, comment }) => ({ line, value, comment }));
 }
 
 export function parseYaml(text: string, path: string): unknown {
@@ -228,11 +238,10 @@ function renderEntry(key: string, val: unknown, indent: number): string {
   const k = /^[A-Za-z_][A-Za-z0-9_-]*$/.test(key) ? key : JSON.stringify(key);
   if (isScalar(val)) {
     if (typeof val === "string" && val.includes("\n")) {
-      const header = blockHeader(val);
-      if (header) {
-        const body = val.endsWith("\n") ? val.slice(0, -1) : val;
-        const lines = body.split("\n").map((line) => line === "" ? "" : `${pad}  ${line}`).join("\n");
-        return `${pad}${k}: ${header}\n${lines}`;
+      const block = blockScalar(val);
+      if (block) {
+        const lines = block.lines.map((line) => `${pad}  ${line}`).join("\n");
+        return `${pad}${k}: ${block.header}\n${lines}`;
       }
     }
     return `${pad}${k}: ${scalar(val)}`;
@@ -254,18 +263,28 @@ function isScalar(v: unknown): boolean {
   return v === null || ["string", "number", "boolean"].includes(typeof v);
 }
 
-/** The block-scalar chomping header for a multi-line string, or null when quoting it is safer. */
-function blockHeader(s: string): "|" | "|-" | null {
-  if (s.includes("\r") || s.includes("\t") || /[\x00-\x08\x0b-\x1f\x7f]/.test(s)) return null;
-  let body = s;
-  let header: "|" | "|-" = "|";
-  if (body.endsWith("\n")) body = body.slice(0, -1);
-  else header = "|-";
-  if (body === "" || body.endsWith("\n")) return null;
-  const lines = body.split("\n");
+type BlockScalar = { header: string; lines: string[] };
+
+/**
+ * A literal block for a multi-line string, preferring the chomping that matches its trailing newlines and keeping the
+ * base emitter's body layout when that already round-tripped. Returns null only when no literal block round-trips.
+ */
+function blockScalar(s: string): BlockScalar | null {
+  const trailing = /\n*$/.exec(s)?.[0].length ?? 0;
+  const lines = (trailing ? s.slice(0, -1) : s).split("\n");
   const firstContent = lines.find((line) => line !== "");
-  if (!firstContent || firstContent.startsWith(" ") || lines.some((line) => /\s$/.test(line))) return null;
-  return header;
+  const indicator = firstContent !== undefined && firstContent.startsWith(" ") ? "2" : "";
+  const chompings = trailing === 0 ? ["-", "", "+"] : trailing === 1 ? ["", "-", "+"] : ["+", "", "-"];
+  for (const chomp of chompings) {
+    const header = `|${indicator}${chomp}`;
+    const block = `${header}\n${lines.map((line) => `  ${line}`).join("\n")}\n`;
+    try {
+      if ((Bun.YAML.parse(`k: ${block}`) as { k?: unknown } | null)?.k === s) return { header, lines };
+    } catch {
+      // Try the next chomping indicator, then fall back to a quoted scalar.
+    }
+  }
+  return null;
 }
 
 function numberScalar(v: number): string {

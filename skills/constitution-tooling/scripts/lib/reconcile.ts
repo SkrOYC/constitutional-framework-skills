@@ -29,6 +29,7 @@ interface ReconcileOptions {
   date?: string;
   commit?: boolean;
   epics?: string[];
+  serializeYaml?: (value: unknown) => string;
 }
 
 interface ProposalLink {
@@ -181,16 +182,19 @@ function bump(version: string, level: "patch" | "minor" = "patch"): string {
  */
 class ConstitutionWriter {
   private readonly intended = new Map<string, unknown>();
+  private readonly serialize: (value: unknown) => string;
 
-  constructor(private readonly cdir: string) {}
+  constructor(private readonly cdir: string, serialize: (value: unknown) => string = toBlockYaml) {
+    this.serialize = serialize;
+  }
 
   writeYaml(path: string, data: unknown): void {
-    writeConstitutionFile(this.cdir, path, toBlockYaml(data) + "\n");
+    writeConstitutionFile(this.cdir, path, this.serialize(data) + "\n");
     this.intended.set(path, data);
   }
 
   writeFrontMatter(path: string, data: unknown, body: string): void {
-    writeConstitutionFile(this.cdir, path, `---\n${toBlockYaml(data)}\n---\n${body}`);
+    writeConstitutionFile(this.cdir, path, `---\n${this.serialize(data)}\n---\n${body}`);
     this.intended.set(path, data);
   }
 
@@ -351,7 +355,7 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
   const head = git(root, ["rev-parse", "--short", "HEAD"]).trim();
   const exclusions: string[] = cfg.diff_exclusions ?? [];
   const result: ReconcileResult = { archived: [], applied: [], settled: [], refusedSettles: [], proposed: [], routed: [], versions: {}, staleOwners: [], fastLane: [], commit: null, report: null };
-  const writer = new ConstitutionWriter(cdir);
+  const writer = new ConstitutionWriter(cdir, opts.serializeYaml);
 
   // --epic accepts C and EPIC-C alike.
   const wantedEpics = opts.epics?.map((id) => id.trim().replace(/^EPIC-/, "")).filter(Boolean);
