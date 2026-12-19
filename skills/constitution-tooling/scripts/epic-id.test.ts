@@ -70,7 +70,24 @@ function staleLocalFixture(defaultBranch: string, originRemote: string): string 
   commitAll(root, "Existing epics");
   git(root, "update-ref", `refs/remotes/origin/${originRemote}`, "HEAD");
   git(root, "symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${originRemote}`);
+  git(root, "checkout", "-q", "--detach", "HEAD");
   git(root, "update-ref", `refs/heads/${defaultBranch}`, "HEAD~1");
+  return root;
+}
+
+/** A fixture with no configured default branch ref, where origin/HEAD's target holds every epic and origin/master is older. */
+function originHeadFixture(): string {
+  const root = fixture();
+  const bkPath = join(root, ".constitution/tasks/epics/EPIC-BK-checking.yaml");
+  const bkText = readFileSync(bkPath, "utf8");
+  rmSync(bkPath);
+  git(root, "init", "-q", "-b", "work");
+  commitAll(root, "Earlier epics");
+  git(root, "update-ref", "refs/remotes/origin/master", "HEAD");
+  writeFileSync(bkPath, bkText);
+  commitAll(root, "Existing epics");
+  git(root, "update-ref", "refs/remotes/origin/trunk", "HEAD");
+  git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
   return root;
 }
 
@@ -159,21 +176,54 @@ test("validate reads the configured default branch from origin even when the loc
   expect(findings[0]?.message).toContain("out of sequence");
 });
 
-test("validate uses origin/HEAD's target when the configured default branch has no remote-tracking ref", () => {
-  const root = staleLocalFixture("main", "master");
+test("validate prefers a resolvable local default branch over an origin fallback", () => {
+  const root = fixture();
+  const bkPath = join(root, ".constitution/tasks/epics/EPIC-BK-checking.yaml");
+  const bkText = readFileSync(bkPath, "utf8");
+  rmSync(bkPath);
+  git(root, "init", "-q", "-b", "main");
+  commitAll(root, "Earlier epics");
+  git(root, "update-ref", "refs/remotes/origin/master", "HEAD");
+  writeFileSync(bkPath, bkText);
+  commitAll(root, "Existing epics");
+  expect(sequenceFindings(root)).toEqual([]);
+});
+
+test("validate uses origin/HEAD's target when the configured default branch has no ref", () => {
+  const root = originHeadFixture();
   addEpic(root, "C");
   expect(sequenceFindings(root)).toEqual([]);
 });
 
-test("validate rejects a new epic file that reuses a used epic id", () => {
+test("validate ignores epics the default branch gained after the branch point", () => {
+  const root = gitFixture();
+  addEpic(root, "E");
+  commitAll(root, "Add E");
+  git(root, "checkout", "-q", "-b", "feature", "HEAD~1");
+  expect(sequenceFindings(root)).toEqual([]);
+});
+
+test("validate falls back to the default branch when HEAD shares no history with it", () => {
+  const root = gitFixture();
+  git(root, "checkout", "-q", "--orphan", "feature");
+  addEpic(root, "F");
+  commitAll(root, "Unrelated feature");
+  const findings = sequenceFindings(root);
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.severity).toBe("error");
+  expect(findings[0]?.file).toBe(".constitution/tasks/epics/EPIC-F-extra.yaml");
+  expect(findings[0]?.message).toContain("out of sequence");
+});
+
+test("validate rejects a new epic file that reuses an existing epic id", () => {
   const root = validGitFixture();
   const epics = join(root, ".constitution/tasks/epics");
   writeFileSync(join(epics, "EPIC-C-dupe.yaml"), readFileSync(join(epics, "EPIC-C-checking.yaml"), "utf8"));
-  const findings = sequenceFindings(root).filter((finding) => finding.file === ".constitution/tasks/epics/EPIC-C-dupe.yaml");
-  const reuse = findings.find((finding) => finding.message.includes("is already used"));
-  expect(reuse?.severity).toBe("error");
-  expect(reuse?.message).toContain("new epic id C is already used");
-  expect(reuse?.message).toContain("the next free id is E");
+  const findings = sequenceFindings(root);
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.severity).toBe("error");
+  expect(findings[0]?.file).toBe(".constitution/tasks/epics/EPIC-C-dupe.yaml");
+  expect(findings[0]?.message).toContain("epic id C is used by more than one epic");
 });
 
 test("validate reports duplicate epic ids in the working tree without git", () => {
