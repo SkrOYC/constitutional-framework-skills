@@ -17,10 +17,12 @@ describe("validate", () => {
   });
 
   test("the invalid fixture reports every injected violation", () => {
-    const ids = new Set(validate(`${FIX}/invalid`).map((x) => x.id));
+    const findings = validate(`${FIX}/invalid`);
+    const ids = new Set(findings.map((x) => x.id));
     const expected = ["SCH-001", "STR-002", "STR-003", "STR-004", "VER-001", "CERT-001", "CERT-002", "PRODUCT-001", "TS-001", "TS-004", "TSK-002", "TSK-004", "TSK-009", "TSK-010", "GLS-001", "STR-006", "STR-007", "TSK-006", "TS-010", "TS-011", "TSK-016", "VER-004", "XR-001", "TS-007", "TS-008", "TS-009", "TSK-017", "TS-012", "TSK-014", "TSK-015"];
     const missing = expected.filter((id) => !ids.has(id));
     expect(missing).toEqual([]);
+    expect(findings.filter((x) => x.id === "TSK-004").every((x) => x.severity === "info")).toBe(true);
   });
 });
 

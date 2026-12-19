@@ -18,7 +18,7 @@ interface Ticket {
   id: string;
   status: string;
   depends_on: string[];
-  scope: { in: string[]; out?: string[] };
+  scope?: { in?: string[]; out?: string[] };
   acceptance?: { recipe?: string; prerequisite_paths?: string[]; evidence?: string };
 }
 

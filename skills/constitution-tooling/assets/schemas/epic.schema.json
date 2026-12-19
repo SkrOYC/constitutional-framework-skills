@@ -22,7 +22,7 @@
       "additionalProperties": false,
       "required": ["paths", "tech_spec_patchable"],
       "properties": {
-        "paths": { "$ref": "common.schema.json#/$defs/pathList", "description": "Root paths this epic owns; disjointness is checked on these" },
+        "paths": { "$ref": "common.schema.json#/$defs/pathList", "description": "Coarse ownership areas (top-level packages, apps, directories) at the granularity concurrency needs, not a file inventory; disjointness is checked on these (TSK-009)" },
         "out_of_scope": { "$ref": "common.schema.json#/$defs/pathList" },
         "tech_spec_patchable": { "$ref": "common.schema.json#/$defs/pathList", "description": "tech-spec files a spec-patch worker may edit for this epic" }
       }
@@ -54,7 +54,7 @@
     "ticket": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "title", "type", "effort", "depends_on", "scope", "verification", "description", "acceptance", "flows", "certainty", "status"],
+      "required": ["id", "title", "type", "effort", "depends_on", "verification", "description", "acceptance", "flows", "certainty", "status"],
       "properties": {
         "id": { "$ref": "common.schema.json#/$defs/ticketId" },
         "title": { "type": "string", "minLength": 1 },
@@ -65,10 +65,10 @@
         "scope": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["in"],
+          "description": "Optional advisory path hints and exclusions for the worker, not a contract; epic scope.paths carries area-level concurrency ownership",
           "properties": {
-            "in": { "$ref": "common.schema.json#/$defs/pathList" },
-            "out": { "$ref": "common.schema.json#/$defs/pathList" }
+            "in": { "$ref": "common.schema.json#/$defs/pathList", "description": "Optional advisory paths for the worker (also used to claim a planned sidecar artifact_path without owner or a missing acceptance prerequisite/recipe path)" },
+            "out": { "$ref": "common.schema.json#/$defs/pathList", "description": "Optional paths excluded from this ticket" }
           }
         },
         "verification": {
@@ -122,6 +122,7 @@
           "description": "Explicit deferred obligation sources or linked replacement tickets this ticket takes over. Ownership follows these links; done status alone does not prove delivery."
         },
         "deviations": {
+          "description": "Files touched outside the epic's declared ownership area (in an area no concurrent epic owns) with justification; edits inside the epic's area need no deviation",
           "type": "array",
           "items": {
             "type": "object",

@@ -9,7 +9,7 @@
     "artifact_path": { "type": "string", "minLength": 1, "description": "Repository-relative path of the artifact in the code, never under .constitution/. Exactly one of artifact_path and artifact is set (TS-007)." },
     "artifact": { "type": "string", "minLength": 1, "description": "Legacy: file name of a raw artifact in the same directory as this sidecar. Move the artifact into the code and set artifact_path instead (TS-008)." },
     "pinned": { "type": "boolean", "description": "The artifact crosses epic boundaries inside a wave; its entity and field level is fixed before the wave runs" },
-    "owner": { "$ref": "common.schema.json#/$defs/ticketId", "description": "Optional ticket that creates the artifact while it does not exist yet; an open ticket whose scope.in covers artifact_path counts as the creator too" },
+    "owner": { "$ref": "common.schema.json#/$defs/ticketId", "description": "Optional ticket that creates the artifact while it does not exist yet; an open ticket whose optional scope.in covers artifact_path counts as the creator too" },
     "surface": { "$ref": "common.schema.json#/$defs/surfaceKind" },
     "flows": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/slug" }, "uniqueItems": true },
     "boundaries": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/boundaryId" }, "uniqueItems": true },

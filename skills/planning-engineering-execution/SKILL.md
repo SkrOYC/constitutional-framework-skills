@@ -34,11 +34,11 @@ Stage 4 doesn't write schemas, define contracts, choose patterns, or redefine re
 
 ### Quote the stack, don't choose it
 
-Verification commands a ticket quotes, live-verification recipes, and in-scope paths come from `tech-spec/guidelines.md` front matter; the validator errors on an undeclared command or recipe. Scoped checks a worker selects for the changed paths and their dependents are milestone work, not ticket quotes. Follow the sourced owner policy in its body for comments, local verification, remote tests, contribution CI, release execution, and required project gates. Contract and data-model artifacts live in the code at their sidecar's `artifact_path`; putting that path in the scope of the ticket that creates or changes the artifact links a planned artifact to its creating ticket without Stage 4 editing the sidecar. Route a missing required command, recipe, layout, or sidecar to Stage 3 through the authorized stage pass, holding only the work that depends on the repair.
+Verification commands a ticket quotes and live-verification recipes come from `tech-spec/guidelines.md` front matter; the validator errors on an undeclared command or recipe. Epic `scope.paths` declares coarse ownership areas (top-level packages, apps, directories) at the granularity concurrency needs, not an exhaustive file inventory, and ticket `scope.in` is optional and advisory. Scoped checks a worker selects for the changed paths and their dependents are milestone work, not ticket quotes. Follow the sourced owner policy in its body for comments, local verification, remote tests, contribution CI, release execution, and required project gates. Contract and data-model artifacts live in the code at their sidecar's `artifact_path`; putting that path in the creating ticket's optional `scope.in` links a planned artifact to its creating ticket without Stage 4 editing the sidecar. Route a missing required command, recipe, layout, or sidecar to Stage 3 through the authorized stage pass, holding only the work that depends on the repair.
 
 ### Allowed decisions
 
-- Epic boundaries, dependencies, owned paths (including the code paths of the artifacts the epic creates or changes), and patchable tech-spec files: sidecars, ADRs, `guidelines.md`, and `stack.yaml` only, never a raw artifact
+- Epic boundaries, dependencies, coarse ownership areas (`scope.paths` at top-level package, app, or directory granularity—not an exhaustive file inventory), and patchable tech-spec files: sidecars, ADRs, `guidelines.md`, and `stack.yaml` only, never a raw artifact
 - Ticket granularity: one ticket is one reviewable outcome, forecast on the supported effort scale; split a larger forecast along meaningful outcomes
 - Effort on the Fibonacci scale `1, 2, 3, 5, 8`, measuring relative effort and uncertainty, never time
 - Where a `Spike` ticket must precede implementation
@@ -55,7 +55,7 @@ Verification commands a ticket quotes, live-verification recipes, and in-scope p
 
 ## The epic graph
 
-Epics are the dependency nodes. Tickets depend only on tickets in the same epic, and the validator rejects anything else, so a cross-epic need is an epic dependency. Waves are not written: `render` derives them as the epic graph's layers, split wherever two epics in a layer overlap in owned paths or patchable files.
+Epics are the dependency nodes. Tickets depend only on tickets in the same epic, and the validator rejects anything else, so a cross-epic need is an epic dependency. Waves are not written: `render` derives them as the epic graph's layers, split wherever two epics in a layer overlap in owned areas (`scope.paths`) or patchable files. Declare `scope.paths` at the coarse granularity concurrency needs (top-level packages, apps, directories); it is not expected to be an exhaustive file inventory.
 
 ### Assign epic ids in sequence
 
@@ -122,11 +122,11 @@ If `tasks/` doesn't exist, run `init --stage tasks` for empty stubs or create th
 
 ### `tasks/epics/EPIC-<ID>-<slug>.yaml`, schema `epic.schema.json`
 
-Header: id from `next-epic-id` in sequence, never a mnemonic, and existing ids are never renamed; name, kind (`tooling`, `foundation`, `product`, or `out_of_band` with its source), the capabilities it delivers, `depends_on`, `scope` with owned paths and patchable tech-spec files, `estimated_diff_lines`, optional priority. Then tickets:
+Header: id from `next-epic-id` in sequence, never a mnemonic, and existing ids are never renamed; name, kind (`tooling`, `foundation`, `product`, or `out_of_band` with its source), the capabilities it delivers, `depends_on`, `scope` with coarse ownership areas (`paths` — top-level packages, apps, or directories for concurrency disjointness, not expected to be an exhaustive file inventory) and `tech_spec_patchable`, `estimated_diff_lines`, optional priority. Then tickets:
 
 - **id** as `<ACRONYM>-<EPIC><NNN>`, matching `constitution.yaml`
 - **type**, **effort**, **depends_on** within the epic
-- **scope** with in-scope paths under the epic's owned paths, including the `artifact_path` of any contract or data-model artifact it creates, and optional out-of-scope paths
+- **scope** (optional): advisory `in` path hints for the worker (not a contract and not expected to be exhaustive; include a planned sidecar's `artifact_path` when the sidecar has no `owner`, or a missing `prerequisite_paths` / recipe `implementation_paths` entry this ticket supplies) and optional `out` exclusions
 - **verification** quoting a guidelines command and the expected success signal; it names the project command whose success signal confirms the ticket's claim, not a per-milestone whole-suite run
 - **stop_conditions** with concrete conditions outside the approved envelope, the affected work to hold, and its repair or escalation route
 - **description** at the behavioral level, no code
@@ -196,11 +196,11 @@ Put this pass in an identifiable constitution commit, with code and specificatio
 - [ ] Every ticket has a primary mode with mode-valid evidence, and benchmark or statistical modes cite product meters.
 - [ ] Every ticket names the flows it implements, and every flow has at least one consumer.
 - [ ] Every ticket-owned spike is a `Spike` ticket with a spike id, and every open decision with spike closure has its spike planned ahead of what it blocks, unless the interview already wrote and closed it.
-- [ ] No ticket invents an upstream contract, schema, or API; every command and path traces to guidelines.
+- [ ] No ticket invents an upstream contract, schema, or API; every quoted verification command and recipe traces to guidelines, and epic `scope.paths` declares coarse ownership areas rather than a file inventory.
 - [ ] No ticket reintroduces an out-of-scope decision.
 - [ ] Every product epic is a vertical slice with declared scope; authored diff estimates, exclusions, and resource constraints support coherent execution.
 - [ ] Tooling contains no product behavior; missing tooling and shared foundation precede only the work that needs them.
-- [ ] Every missing `pinned` contract has a creating ticket and decisive interface verification before its consumers; planned artifacts appear in their creating tickets' scope.
+- [ ] Every missing `pinned` contract has a creating ticket and decisive interface verification before its consumers; planned artifacts without a sidecar `owner` appear in their creating ticket's optional `scope.in`.
 - [ ] No `tech_spec_patchable` entry names a raw artifact.
 - [ ] Acceptance states the behavior and the public interface that proves it, uses meaningful interface coverage or focused proof, quotes a command only when the command itself is the claim, and adds `live_probe` and its `recipe` only for a real gap; no test-per-ticket quota was introduced.
 - [ ] Estimates cite the `INFO-CAL` ratio, or say there isn't one yet.
