@@ -177,7 +177,7 @@ After the last merge, confirm the default branch is clean, the wave branches are
 
 ### Step 7: Reconcile and derive once
 
-On the default branch, run `reconcile` exactly once for the whole wave. It archives the epics, records actuals, settles records, appends proposed decisions and interim assumptions to the register, records fast-lane commits, writes the changelog entries, flips the verification commands and recipes that archived tickets owned, routes code decisions to Stage 3, renders, and commits. Then run `derive --write` and commit its changes as a second constitution-only commit; the order matters because reconcile refuses to run on a dirty tree. Never run either per epic.
+On the default branch, run `reconcile` exactly once for the whole wave. It archives the epics, records actuals, settles records, appends proposed decisions and interim assumptions to the register, records fast-lane commits, writes the changelog entries, flips the verification commands and recipes that archived tickets owned, routes code decisions to Stage 3, renders, and commits. It maps closeout commit references that a rebase merge rewrote to their unique default-branch counterparts and reports each mapping in the reconciliation report and command output; an unknown commit or one without a unique counterpart stops reconciliation before it writes. Then run `derive --write` and commit its changes as a second constitution-only commit; the order matters because reconcile refuses to run on a dirty tree. Never run either per epic.
 
 ### Step 8: Report
 

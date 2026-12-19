@@ -335,10 +335,10 @@ closeout:
   routed_upstream: []
   follow_ups: [Symlink handling]
   code_decisions:
-    - { summary: Links are split on newlines rather than parsed, kind: pattern, paths: [src/core/links.ts], commit: abc1234 }
+    - { summary: Links are split on newlines rather than parsed, kind: pattern, paths: [src/core/links.ts], commit: ${sharedCommit} }
   settled:
     - record: product/capabilities.yaml#CAP-003
-      evidence: { kind: repository, ref: tests/render.test.ts, version: "0000000", date: "2026-09-03" }
+      evidence: { kind: repository, ref: tests/render.test.ts, version: "${sharedCommit}", date: "2026-09-03" }
 `;
       writeFileSync(epicPath, epic); g("add", "."); g("commit", "-q", "-m", "Closeout EPIC-C");
       const r = reconcile(dir, { date: "2026-09-03" });
@@ -364,7 +364,7 @@ closeout:
       expect(readFileSync(`${dir}/.constitution/reports/open-decisions.yaml`, "utf8")).toContain("proposed_by: EPIC-C @");
       expect(readFileSync(`${dir}/.constitution/tasks/critical-path.md`, "utf8")).toContain("EPIC-D");
       expect(r.report).toBe(".constitution/reports/2026-09-03-reconciliation.yaml");
-      expect(r.routed).toContainEqual({ stage: "tech-spec", item: "code decision (pattern): Links are split on newlines rather than parsed [src/core/links.ts] at abc1234", from: "C" });
+      expect(r.routed).toContainEqual({ stage: "tech-spec", item: `code decision (pattern): Links are split on newlines rather than parsed [src/core/links.ts] at ${sharedCommit}`, from: "C" });
       expect(readFileSync(`${dir}/.constitution/reports/2026-09-03-reconciliation.yaml`, "utf8")).toContain("code decision (pattern)");
       expect(g("status", "--porcelain").trim()).toBe("");
       const bad = validate(dir).filter((x) => x.severity === "error");
@@ -1843,8 +1843,10 @@ describe("settles targets must be certainty-bearing records", () => {
     try {
       cpSync(`${FIX}/valid`, dir, { recursive: true });
       const epicPath = `${dir}/.constitution/tasks/epics/EPIC-C-checking.yaml`;
-      writeFileSync(epicPath, readFileSync(epicPath, "utf8") + `closeout:\n  tickets_completed: []\n  tickets_deferred: []\n  points_completed: 0\n  spec_patches: []\n  changelog_entries: []\n  candidate_terms: []\n  routed_upstream: []\n  follow_ups: []\n  settled:\n    - record: tech-spec/guidelines.md\n      evidence: ${EVIDENCE}\n    - record: product/capabilities.yaml#CAP-003\n      evidence: ${EVIDENCE}\n`);
       g("init", "-q", "-b", "main"); g("add", "."); g("commit", "-q", "-m", "Plan");
+      const evidence = `{ kind: repository, ref: src/core/render.ts, version: "${g("rev-parse", "HEAD").trim()}", date: "2026-09-03" }`;
+      writeFileSync(epicPath, readFileSync(epicPath, "utf8") + `closeout:\n  tickets_completed: []\n  tickets_deferred: []\n  points_completed: 0\n  spec_patches: []\n  changelog_entries: []\n  candidate_terms: []\n  routed_upstream: []\n  follow_ups: []\n  settled:\n    - record: tech-spec/guidelines.md\n      evidence: ${evidence}\n    - record: product/capabilities.yaml#CAP-003\n      evidence: ${evidence}\n`);
+      g("add", "."); g("commit", "-q", "-m", "Closeout");
       const guidelines = `${dir}/.constitution/tech-spec/guidelines.md`;
       const before = readFileSync(guidelines, "utf8");
       const r = reconcile(dir, { date: "2026-09-05" });

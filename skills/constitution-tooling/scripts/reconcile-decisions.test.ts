@@ -74,6 +74,15 @@ function ruled(decision: Record<string, unknown>): Record<string, unknown> {
   return { ...decision, status: "closed", ruler: "Wave lead under delegation", ruling: { ref: "Step-0 approval", date: DATE, summary: "Local targets only.", chosen: "Local only" } };
 }
 
+function setSettledVersion(root: string, version: string): void {
+  const path = join(root, ".constitution/tasks/epics/EPIC-C-checking.yaml");
+  const epic = record(loadYamlFile(path));
+  const closeout = record(epic.closeout);
+  const settled = Array.isArray(closeout.settled) ? closeout.settled.map(record) : [];
+  epic.closeout = { ...closeout, settled: settled.map((entry) => ({ ...entry, evidence: { ...record(entry.evidence), version } })) };
+  writeFileSync(path, toBlockYaml(epic) + "\n");
+}
+
 function apply(root: string) {
   git(root, "init", "-q", "-b", "main");
   git(root, "add", ".");
@@ -216,10 +225,11 @@ function snapshot(root: string) {
   return { files, index: readFileSync(join(root, git(root, "rev-parse", "--git-path", "index"))).toString("base64"), history: git(root, "log", "--format=%H"), status: git(root, "status", "--porcelain=v1") };
 }
 
-function initialize(root: string): void {
+function initialize(root: string): string {
   git(root, "init", "-q", "-b", "main");
   git(root, "add", ".");
   git(root, "commit", "-q", "-m", "Closeout ready for reconciliation");
+  return git(root, "rev-parse", "HEAD");
 }
 
 function cli(root: string, ...args: string[]) {
@@ -239,26 +249,28 @@ describe("reconcile proposed-result validation", () => {
       edit(data);
       writeFileSync(target, toBlockYaml(data) + "\n");
     };
-    const defects = [
-      { rule: "TSK-018", prepare: (root: string) => rewrite(root, evidencePath, (data) => { data.result = "fail"; }) },
-      { rule: "TSK-018", prepare: (root: string) => rewrite(root, evidencePath, (data) => { data.result = "owed"; }) },
-      { rule: "TSK-019", prepare: (root: string) => rmSync(join(root, ".constitution/evidence/FIX-C001"), { recursive: true }) },
-      { rule: "TSK-019", prepare: (root: string) => rewrite(root, evidencePath, (data) => { delete data.result; }) },
-      { rule: "TSK-006", prepare: (root: string) => rewrite(root, epicPath, (data) => {
+    const defects: { rule: string; prepare: (root: string, head: string) => void }[] = [
+      { rule: "TSK-018", prepare: (root) => rewrite(root, evidencePath, (data) => { data.result = "fail"; }) },
+      { rule: "TSK-018", prepare: (root) => rewrite(root, evidencePath, (data) => { data.result = "owed"; }) },
+      { rule: "TSK-019", prepare: (root) => rmSync(join(root, ".constitution/evidence/FIX-C001"), { recursive: true }) },
+      { rule: "TSK-019", prepare: (root) => rewrite(root, evidencePath, (data) => { delete data.result; }) },
+      { rule: "TSK-006", prepare: (root) => rewrite(root, epicPath, (data) => {
         if (!Array.isArray(data.tickets)) throw new Error("Expected fixture tickets");
         data.tickets = data.tickets.map((ticket) => {
           const entry = record(ticket);
           return entry.id === "FIX-C002" ? { ...entry, type: "Spike", spike: "SPK-FIX-C002" } : entry;
         });
       }) },
-      { rule: "TSK-016", prepare: (root: string) => rewrite(root, epicPath, (data) => {
-        data.closeout = { ...record(data.closeout), spec_patches: [{ path: "tech-spec/contracts/missing.meta.yaml", summary: "A patch that has not landed", commit: "0000000" }] };
+      { rule: "TSK-016", prepare: (root, head) => rewrite(root, epicPath, (data) => {
+        data.closeout = { ...record(data.closeout), spec_patches: [{ path: "tech-spec/contracts/missing.meta.yaml", summary: "A patch that has not landed", commit: head }] };
       }) },
     ];
     for (const defect of defects) withFixture((root) => {
       closeout(root, "C", []);
-      defect.prepare(root);
-      initialize(root);
+      const head = initialize(root);
+      defect.prepare(root, head);
+      git(root, "add", ".");
+      git(root, "commit", "-q", "-m", "Introduce closeout defect");
       expect([...new Set(validate(root).filter((finding) => finding.severity === "error").map((finding) => finding.id))]).toEqual([defect.rule]);
       const before = snapshot(root);
       for (const args of [[], ["--no-commit"]]) {
@@ -354,7 +366,7 @@ describe("reconcile proposed-result validation", () => {
 
   test("rejects schema-invalid generated dates and missing repository artifacts before publication", () => withFixture((root) => {
     closeout(root, "C", []);
-    initialize(root);
+    const head = initialize(root);
     const before = snapshot(root);
     expect(() => reconcile(root, { date: "invalid", commit: false })).toThrow();
     expect(snapshot(root)).toEqual(before);
@@ -363,7 +375,7 @@ describe("reconcile proposed-result validation", () => {
     const epic = record(loadYamlFile(path));
     if (!Array.isArray(epic.tickets)) throw new Error("Expected fixture tickets");
     epic.tickets = epic.tickets.map((ticket) => ({ ...record(ticket), status: "planned" }));
-    epic.closeout = { ...record(epic.closeout), tickets_completed: [], points_completed: 0, settled: [{ record: "tech-spec/contracts/check-report.meta.yaml", evidence: { kind: "repository", ref: "src/core/render.ts", version: "0000000", date: DATE } }] };
+    epic.closeout = { ...record(epic.closeout), tickets_completed: [], points_completed: 0, settled: [{ record: "tech-spec/contracts/check-report.meta.yaml", evidence: { kind: "repository", ref: "src/core/render.ts", version: head, date: DATE } }] };
     writeFileSync(path, toBlockYaml(epic) + "\n");
     rmSync(join(root, "docs/check-report.schema.json"));
     git(root, "add", ".");
@@ -416,7 +428,10 @@ describe("reconcile proposed-result validation", () => {
   test("publishes a valid proposal with original repository evidence and leaves no-commit index and history unchanged", () => withFixture((root, decision) => {
     closeout(root, "C", [ruled(decision)], [{ record: "product/capabilities.yaml#CAP-003", evidence: { kind: "repository", ref: "src/core/render.ts", version: "0000000", date: DATE } }]);
     const epicPath = join(root, ".constitution/tasks/epics/EPIC-C-checking.yaml");
-    initialize(root);
+    const head = initialize(root);
+    setSettledVersion(root, head);
+    git(root, "add", ".");
+    git(root, "commit", "-q", "-m", "Cite the settling commit");
     const before = snapshot(root);
     const applied = cli(root, "--no-commit");
     expect(applied.exitCode).toBe(0);
@@ -442,7 +457,10 @@ describe("reconcile proposed-result validation", () => {
       symlinkSync(target, path);
       const before = readFileSync(target, "utf8");
       closeout(root, "C", [ruled(decision)], [{ record: "product/capabilities.yaml#CAP-003", evidence: { kind: "repository", ref: "src/core/render.ts", version: "0000000", date: DATE } }]);
-      initialize(root);
+      const head = initialize(root);
+      setSettledVersion(root, head);
+      git(root, "add", ".");
+      git(root, "commit", "-q", "-m", "Cite the settling commit");
       const result = reconcile(root, { date: DATE, commit: false });
       expect(readlinkSync(path)).toBe(target);
       expect(result.settled).toEqual(internal ? ["product/capabilities.yaml#CAP-003"] : []);

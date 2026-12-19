@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { isDeepStrictEqual } from "node:util";
 import { plainScalarDigitCommentFindings, runChecks } from "./checks.ts";
 import { globToRegExp, overlaps } from "./glob.ts";
-import { commandResolves } from "./repo.ts";
+import { commandResolves, commitPatchId, commitSubject, commitsSinceMergeBase, isAncestorOf, looksLikeCommitId, resolveCommitId, type RangeCommit } from "./repo.ts";
 import { RECONCILIATION_REPORT_RE, RECORD_LIST_KEYS, certaintyRecord, loadModel, recordPath, recordProblem, repositoryPath, requireCurrentLayout, type Finding, type Model } from "./model.ts";
 import { renderCriticalPath } from "./render.ts";
 import { SchemaSet } from "./schema.ts";
@@ -13,7 +13,8 @@ import { loadFrontMatter, loadYamlFile, parseYaml, prependChangelogEntry, roundT
 
 export type FastLaneOutcome = { commit: string; subject: string; status: "applied" | "routed"; settled: string[]; reason?: string; overlap?: string };
 export type RefusedSettle = { file: string; epic: string; settles: string; reason: string };
-export type ReconcileResult = { archived: string[]; applied: string[]; settled: string[]; refusedSettles: RefusedSettle[]; proposed: string[]; routed: { stage: string; item: string; from: string }[]; versions: Record<string, string>; staleOwners: string[]; fastLane: FastLaneOutcome[]; commit: string | null; report: string | null };
+export type ReconcileCommitMapping = { record: string; from: string; to: string; method: "patch-id" | "subject" };
+export type ReconcileResult = { archived: string[]; applied: string[]; settled: string[]; refusedSettles: RefusedSettle[]; commitMappings: ReconcileCommitMapping[]; proposed: string[]; routed: { stage: string; item: string; from: string }[]; versions: Record<string, string>; staleOwners: string[]; fastLane: FastLaneOutcome[]; commit: string | null; report: string | null };
 
 interface DecisionRecord {
   id: string;
@@ -170,6 +171,78 @@ function git(root: string, args: string[]): string {
   return r.stdout.toString();
 }
 
+/**
+ * Resolves every commit a closeout records onto the default branch. An ancestor is normalized to its full id; a
+ * commit rewritten by a rebase merge is mapped to the unique counterpart on the default branch, matched first by
+ * stable patch id and then by exact subject, and the mapping is reported. A commit missing locally or without a
+ * unique counterpart refuses reconciliation before anything is written.
+ */
+class CommitRecorder {
+  private readonly known = new Map<string, { mapped: string; method: "ancestor" | "patch-id" | "subject" }>();
+  private readonly subjects = new Map<string, string>();
+  private readonly patchIds = new Map<string, string | null>();
+  private readonly ranges = new Map<string, RangeCommit[]>();
+
+  constructor(private readonly root: string, private readonly branch: string, private readonly mappings: ReconcileCommitMapping[]) {}
+
+  private subject(sha: string): string {
+    let subject = this.subjects.get(sha);
+    if (subject === undefined) { subject = commitSubject(this.root, sha); this.subjects.set(sha, subject); }
+    return subject;
+  }
+
+  private patchId(sha: string): string | null {
+    if (!this.patchIds.has(sha)) this.patchIds.set(sha, commitPatchId(this.root, sha));
+    return this.patchIds.get(sha) ?? null;
+  }
+
+  private range(original: string): RangeCommit[] {
+    let range = this.ranges.get(original);
+    if (range === undefined) { range = commitsSinceMergeBase(this.root, original, this.branch); this.ranges.set(original, range); }
+    return range;
+  }
+
+  record(record: string, written: string): string {
+    const full = resolveCommitId(this.root, written);
+    if (!full) throw new Error(`cannot record ${record}: commit ${written} is not present locally, so reconciliation cannot verify it is an ancestor of ${this.branch}`);
+    const cached = this.known.get(full);
+    if (cached) {
+      if (cached.method !== "ancestor") this.mappings.push({ record, from: full, to: cached.mapped, method: cached.method });
+      return cached.mapped;
+    }
+    if (isAncestorOf(this.root, full, this.branch)) {
+      this.known.set(full, { mapped: full, method: "ancestor" });
+      return full;
+    }
+    const originalSubject = this.subject(full);
+    const targetPatch = this.patchId(full);
+    let patchMatches = 0;
+    let patchMatch: string | null = null;
+    const subjectMatches: string[] = [];
+    for (const candidate of this.range(full)) {
+      if (candidate.subject === originalSubject) subjectMatches.push(candidate.sha);
+      if (targetPatch && patchMatches < 2 && this.patchId(candidate.sha) === targetPatch) {
+        patchMatches++;
+        patchMatch = candidate.sha;
+      }
+    }
+    if (patchMatches === 1 && patchMatch) {
+      this.known.set(full, { mapped: patchMatch, method: "patch-id" });
+      this.mappings.push({ record, from: full, to: patchMatch, method: "patch-id" });
+      return patchMatch;
+    }
+    if (subjectMatches.length === 1 && subjectMatches[0]) {
+      const mapped = subjectMatches[0];
+      this.known.set(full, { mapped, method: "subject" });
+      this.mappings.push({ record, from: full, to: mapped, method: "subject" });
+      return mapped;
+    }
+    const patchSummary = patchMatches === 0 ? "no stable patch-id match" : patchMatches === 1 ? "1 stable patch-id match" : "multiple stable patch-id matches";
+    const subjectSummary = subjectMatches.length === 0 ? "no exact subject match" : subjectMatches.length === 1 ? "1 exact subject match" : "multiple exact subject matches";
+    throw new Error(`cannot record ${record}: commit ${written} is not an ancestor of ${this.branch} and has no unique counterpart on ${this.branch} (${patchSummary}, ${subjectSummary}); nothing was committed`);
+  }
+}
+
 function bump(version: string, level: "patch" | "minor" = "patch"): string {
   const [maj, min, pat] = version.slice(1).split(".").map(Number);
   return level === "minor" ? `v${maj}.${min + 1}.0` : `v${maj}.${min}.${pat + 1}`;
@@ -269,7 +342,7 @@ function actualsFor(root: string, ticketIds: string[], exclusions: string[]) {
  * Sets certainty: settled with evidence on the record `path#id` or on a front-matter file `path`. Returns null when
  * it settled, or why it did not; a path outside .constitution/ is refused before anything is read or written.
  */
-function settle(cdir: string, record: string, evidence: any, writer: ConstitutionWriter): string | null {
+function settle(cdir: string, record: string, evidence: () => any, writer: ConstitutionWriter): string | null {
   const why = recordProblem(cdir, record);
   if (why) return why;
   const target = recordPath(cdir, record);
@@ -277,7 +350,8 @@ function settle(cdir: string, record: string, evidence: any, writer: Constitutio
   const { rel, path } = target;
   const id = record.split("#")[1];
   const key = RECORD_LIST_KEYS[rel];
-  const apply = (r: any) => { r.certainty = "settled"; r.evidence = evidence; delete r.assumption; delete r.decision; delete r.settles_when; };
+  const resolved = evidence();
+  const apply = (r: any) => { r.certainty = "settled"; r.evidence = resolved; delete r.assumption; delete r.decision; delete r.settles_when; };
   if (key) {
     const data: any = loadYamlFile(path);
     const rec = (data?.[key] ?? []).find((r: any) => r.id === id || r.name === id);
@@ -348,14 +422,20 @@ function evidenceProblem(root: string, c: FastLaneCommit): string | null {
   return null;
 }
 
-function proposeReconciliation(root: string, cdir: string, opts: ReconcileOptions): ReconcileResult {
+function proposeReconciliation(root: string, cdir: string, opts: ReconcileOptions, defaultBranch: string): ReconcileResult {
   const date = opts.date ?? new Date().toISOString().slice(0, 10);
   const m: Model = loadModel(root, { constitutionDir: cdir });
   const cfg = m.constitution?.data ?? {};
   const head = git(root, ["rev-parse", "--short", "HEAD"]).trim();
   const exclusions: string[] = cfg.diff_exclusions ?? [];
-  const result: ReconcileResult = { archived: [], applied: [], settled: [], refusedSettles: [], proposed: [], routed: [], versions: {}, staleOwners: [], fastLane: [], commit: null, report: null };
   const writer = new ConstitutionWriter(cdir, opts.serializeYaml);
+  const result: ReconcileResult = { archived: [], applied: [], settled: [], refusedSettles: [], commitMappings: [], proposed: [], routed: [], versions: {}, staleOwners: [], fastLane: [], commit: null, report: null };
+  const commits = new CommitRecorder(root, defaultBranch, result.commitMappings);
+  const mapEvidence = (label: string, evidence: any): any => {
+    if (!evidence || typeof evidence !== "object" || Array.isArray(evidence) || evidence.kind !== "repository" || !looksLikeCommitId(evidence.version)) return evidence;
+    const mapped = commits.record(label, evidence.version);
+    return mapped === evidence.version ? evidence : { ...evidence, version: mapped };
+  };
 
   // --epic accepts C and EPIC-C alike.
   const wantedEpics = opts.epics?.map((id) => id.trim().replace(/^EPIC-/, "")).filter(Boolean);
@@ -383,14 +463,21 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
     // 1. actuals from git
     co.actuals = { ...actualsFor(root, tickets.map((t) => t.id), exclusions), merged_commit: head, measured_at: date };
     result.applied.push(`EPIC-${id}`);
-    // 2. settled records
-    for (const s of co.settled ?? []) {
-      const why = settle(cdir, s.record, s.evidence, writer);
+    // 2. settled records; their commit evidence is mapped onto the default branch before it is copied to the record
+    for (const [i, s] of (co.settled ?? []).entries()) {
+      const why = settle(cdir, s.record, () => {
+        const mapped = mapEvidence(`${e.path} closeout.settled[${i}].evidence.version`, s.evidence);
+        s.evidence = mapped;
+        return mapped;
+      }, writer);
       if (!why) { result.settled.push(s.record); continue; }
       result.routed.push({ stage: "tech-spec", item: `could not settle ${s.record}: ${why}`, from: id });
       result.refusedSettles.push({ file: e.path, epic: `EPIC-${id}`, settles: String(s.record), reason: why });
     }
     co.settled = (co.settled ?? []).filter((s: { record: string }) => !result.refusedSettles.some((refused) => refused.file === e.path && refused.settles === String(s.record)));
+    for (const [i, r] of (co.obligation_resolutions ?? []).entries()) {
+      if (r && typeof r === "object" && !Array.isArray(r)) r.evidence = mapEvidence(`${e.path} closeout.obligation_resolutions[${i}].evidence.version`, r.evidence);
+    }
     // 3. proposed decisions and rulings already approved during execution
     const decisions: DecisionRecord[] = d.decisions ?? [];
     for (const dec of decisions) {
@@ -422,10 +509,17 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
       else if (ce.directory === "tasks") (tasksEntry[ce.type] ??= []).push(ce.text);
       else result.routed.push({ stage: ce.directory, item: ce.text, from: id });
     }
-    for (const sp of co.spec_patches ?? []) { (techEntry.changed ??= []).push(`${sp.path}: ${sp.summary} (${sp.commit}, EPIC-${id})`); techTouched = true; }
+    for (const [i, sp] of (co.spec_patches ?? []).entries()) {
+      if (typeof sp?.commit === "string") sp.commit = commits.record(`${e.path} closeout.spec_patches[${i}].commit`, sp.commit);
+      (techEntry.changed ??= []).push(`${sp.path}: ${sp.summary} (${sp.commit}, EPIC-${id})`);
+      techTouched = true;
+    }
     for (const r of co.routed_upstream ?? []) result.routed.push({ stage: r.stage, item: r.item, from: id });
     // Code decisions are Stage 3's to rule on: adopt into guidelines or an ADR, or file a defect.
-    for (const cd of co.code_decisions ?? []) result.routed.push({ stage: "tech-spec", item: `code decision (${cd.kind}): ${cd.summary} [${(cd.paths ?? []).join(", ")}] at ${cd.commit}`, from: id });
+    for (const [i, cd] of (co.code_decisions ?? []).entries()) {
+      if (typeof cd?.commit === "string") cd.commit = commits.record(`${e.path} closeout.code_decisions[${i}].commit`, cd.commit);
+      result.routed.push({ stage: "tech-spec", item: `code decision (${cd.kind}): ${cd.summary} [${(cd.paths ?? []).join(", ")}] at ${cd.commit}`, from: id });
+    }
     for (const t of co.candidate_terms ?? []) candidateTerms.push(`${t.term} (${t.where}, EPIC-${id})`);
     for (const fu of co.follow_ups ?? []) tasksEntry.added.push(`Follow-up from EPIC-${id}: ${fu}`);
     for (const df of co.tickets_deferred ?? []) tasksEntry.changed.push(`${df.id} deferred to ${df.route}: ${df.reason}`);
@@ -465,7 +559,7 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
     (tasksEntry.fixed ??= []).push(`${c.subject} (${c.short}, fast lane)`);
     const settledHere: string[] = [];
     for (const record of c.settles) {
-      const why = settle(cdir, record, { kind: "repository", ref: c.evidence, version: c.short, date }, writer);
+      const why = settle(cdir, record, () => ({ kind: "repository", ref: c.evidence, version: c.short, date }), writer);
       if (!why) { settledHere.push(record); result.settled.push(record); }
       else {
         result.routed.push({ stage: "tech-spec", item: `fast-lane commit ${c.short} could not settle ${record}: ${why}`, from: "fast-lane" });
@@ -518,10 +612,10 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
   result.versions.tasks = tasksEntry.version;
   writer.writeYaml(join(cdir, "reports/open-decisions.yaml"), register);
 
-  // 8. routing report when anything needs a decision
-  if (result.routed.length || result.refusedSettles.length || result.proposed.length || candidateTerms.length || result.staleOwners.length) {
+  // 8. routing report when anything needs a decision or a commit was mapped
+  if (result.routed.length || result.refusedSettles.length || result.proposed.length || candidateTerms.length || result.staleOwners.length || result.commitMappings.length) {
     const reportPath = join(cdir, "reports", nextReconciliationReport(cdir, date));
-    writer.writeYaml(reportPath, { date, commit: head, epics: candidates.map((e) => e.data.id), routed: result.routed, ...(result.refusedSettles.length ? { refused_settles: result.refusedSettles } : {}), proposed_decisions: result.proposed, candidate_terms: candidateTerms, ...(result.staleOwners.length ? { stale_owners: result.staleOwners } : {}), ...(result.fastLane.length ? { fast_lane: result.fastLane } : {}) });
+    writer.writeYaml(reportPath, { date, commit: head, epics: candidates.map((e) => e.data.id), ...(result.commitMappings.length ? { commit_mappings: result.commitMappings } : {}), routed: result.routed, ...(result.refusedSettles.length ? { refused_settles: result.refusedSettles } : {}), proposed_decisions: result.proposed, candidate_terms: candidateTerms, ...(result.staleOwners.length ? { stale_owners: result.staleOwners } : {}), ...(result.fastLane.length ? { fast_lane: result.fastLane } : {}) });
     result.report = `.constitution/reports/${basename(reportPath)}`;
   }
 
@@ -546,7 +640,7 @@ export function reconcile(inputRoot: string, opts: ReconcileOptions = {}): Recon
   try {
     const proposal = join(temporary, ".constitution");
     const links = copyProposal(cdir, proposal);
-    result = proposeReconciliation(root, proposal, opts);
+    result = proposeReconciliation(root, proposal, opts, wanted);
     const publicationLinks = preparePublicationLinks(cdir, proposal, links);
     requireValidReconciliation(runChecks(loadModel(root, { constitutionDir: proposal }), { schemas: new SchemaSet(resolve(import.meta.dir, "../../assets/schemas")), closingEpicIds: new Set(result.archived.map((id) => id.replace(/^EPIC-/, ""))) }));
     if (git(root, ["rev-parse", "HEAD"]).trim() !== head || git(root, ["rev-parse", "--abbrev-ref", "HEAD"]).trim() !== branch || git(root, ["status", "--porcelain"]).trim()) throw new Error("repository changed while preparing reconciliation; proposal was not applied");

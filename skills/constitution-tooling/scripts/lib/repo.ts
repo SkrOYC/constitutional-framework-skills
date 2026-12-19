@@ -97,3 +97,86 @@ export function bunKeyHint(m: Model, name: string, ecosystem: string, pin: strin
   const [key, version] = candidate;
   return { mismatch: version !== pin, message: `Use the exact bun.lock key "${key}" for "${name}". The lockfile has ${version} and the stack pins ${pin}.` };
 }
+
+const COMMIT_ID = /^[0-9a-f]{7,64}$/i;
+
+/** True when a value has the shape of a commit id (7 to 64 hexadecimal characters), in any letter case. */
+export function looksLikeCommitId(value: unknown): value is string {
+  return typeof value === "string" && COMMIT_ID.test(value);
+}
+
+interface GitRun {
+  status: number;
+  stdout: string;
+  stderr: string;
+}
+
+function gitRun(root: string, args: string[], stdin?: string): GitRun {
+  const input = stdin === undefined ? undefined : Buffer.from(stdin, "utf8");
+  const result = Bun.spawnSync(["git", "--no-optional-locks", ...args], {
+    cwd: root,
+    ...(input === undefined ? {} : { stdin: input }),
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_OPTIONAL_LOCKS: "0" },
+  });
+  return { status: result.exitCode ?? 1, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
+}
+
+/** Full object id of the commit `sha` names, or null when no such commit exists locally or it is not a commit id. */
+export function resolveCommitId(root: string, sha: string): string | null {
+  if (!looksLikeCommitId(sha)) return null;
+  const result = gitRun(root, ["rev-parse", "--verify", "--quiet", `${sha}^{commit}`]);
+  if (result.status !== 0) return null;
+  const id = result.stdout.trim();
+  // A local branch or tag whose name happens to be hexadecimal is mutable and not the commit id the record names.
+  return id && id.startsWith(sha.toLowerCase()) ? id : null;
+}
+
+/** Whether `sha` is an ancestor of `branch`; throws when git cannot answer. */
+export function isAncestorOf(root: string, sha: string, branch: string): boolean {
+  const result = gitRun(root, ["merge-base", "--is-ancestor", sha, branch]);
+  if (result.status === 0) return true;
+  if (result.status === 1) return false;
+  throw new Error(`git merge-base --is-ancestor ${sha} ${branch} failed: ${result.stderr.trim()}`);
+}
+
+function mergeBase(root: string, a: string, b: string): string | null {
+  const result = gitRun(root, ["merge-base", a, b]);
+  return result.status === 0 && result.stdout.trim() ? result.stdout.trim() : null;
+}
+
+/** Stable patch id of a commit's diff, or null when the commit has no textual diff. */
+export function commitPatchId(root: string, sha: string): string | null {
+  const diff = gitRun(root, ["show", "--pretty=format:", "--patch", "--no-color", "--no-ext-diff", "--no-renames", "--no-textconv", sha]);
+  if (diff.status !== 0) throw new Error(`git show ${sha} failed: ${diff.stderr.trim()}`);
+  if (!diff.stdout.trim()) return null;
+  const hashed = gitRun(root, ["patch-id", "--stable"], diff.stdout);
+  if (hashed.status !== 0) throw new Error(`git patch-id --stable failed: ${hashed.stderr.trim()}`);
+  const id = hashed.stdout.trim().split(/\s+/)[0];
+  return id && id !== "0000000000000000000000000000000000000000" ? id : null;
+}
+
+/** Subject line of a commit. */
+export function commitSubject(root: string, sha: string): string {
+  const result = gitRun(root, ["show", "-s", "--format=%s", sha]);
+  if (result.status !== 0) throw new Error(`git show -s ${sha} failed: ${result.stderr.trim()}`);
+  return result.stdout.trim();
+}
+
+export interface RangeCommit {
+  sha: string;
+  subject: string;
+}
+
+/** Non-merge commits on `branch` after its merge base with `original`, newest first, capped for a bounded search. */
+export function commitsSinceMergeBase(root: string, original: string, branch: string, limit = 1000): RangeCommit[] {
+  const base = mergeBase(root, original, branch);
+  const range = base ? `${base}..${branch}` : branch;
+  const result = gitRun(root, ["log", "--no-merges", `--max-count=${limit}`, "--format=%H%x1f%s", range]);
+  if (result.status !== 0) throw new Error(`git log ${range} failed: ${result.stderr.trim()}`);
+  return result.stdout.split("\n").filter(Boolean).flatMap((line) => {
+    const at = line.indexOf("\x1f");
+    return at < 0 ? [] : [{ sha: line.slice(0, at), subject: line.slice(at + 1) }];
+  });
+}
