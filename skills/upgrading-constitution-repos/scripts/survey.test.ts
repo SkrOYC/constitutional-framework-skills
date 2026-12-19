@@ -78,6 +78,21 @@ describe("survey layout section", () => {
     expect(output).toContain("ERROR TSK-010");
   });
 
+  test("a structured legacy repo whose migrate-layout dry run refused blocks planning", () => {
+    const root = heldRepo();
+    writeFileSync(join(root, ".constitution/reports/2026-09-01-interview-product.md"), "# Interview: Product\n");
+    git(root, "add", ".constitution/reports/2026-09-01-interview-product.md");
+    git(root, "commit", "-qm", "Add conflicting interview report");
+    const s = survey(root);
+    expect(s.layout.migrate_layout_dry_run_failed).toBe(true);
+    expect(s.validate.content_checks).toBe("skipped: migrate-layout --dry-run failed");
+    expect(s.validate.post_move_findings).toBeNull();
+    const output = verdict(root);
+    expect(output).toContain("BLOCKED. migrate-layout --dry-run refused, so content checks could not run; resolve it and re-survey.");
+    expect(output).toContain("- validate content checks: skipped: migrate-layout --dry-run failed");
+    expect(output).not.toContain("not run (skipped:");
+  });
+
   test("a fast-lane commit settling prd/ is reported as pending", () => {
     const root = repo("legacy-prd");
     git(root, "commit", "--allow-empty", "-qm", "Settle a capability\n\nConstitution-Lane: fast\nSettles: prd/capabilities.yaml#CAP-001\nEvidence: AGENTS.md");

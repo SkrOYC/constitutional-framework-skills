@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { checkAcceptance } from "./acceptance.ts";
 import { matchesAny, overlaps } from "./glob.ts";
-import { STAGE_DIRS, exists, isStageId, readText, recordProblem, repositoryPath, sidecarTarget, walkRepo, type Finding, type Model, type Severity } from "./model.ts";
+import { RECONCILIATION_REPORT_RE, STAGE_DIRS, exists, isReconciliationReport, isStageId, readText, recordProblem, repositoryPath, sidecarTarget, walkRepo, type Finding, type Model, type Severity } from "./model.ts";
 import { deriveObligations } from "./obligations.ts";
 import { checkCloseoutMeasuredEvidence, checkCloseoutTicketLists } from "./closeout.ts";
 import { TIME_RE, checkTicketDurations, upstreamRecords } from "./durations.ts";
@@ -53,7 +53,6 @@ const schemaCheck: Check = (m, { schemas }) => {
 export const INTERVIEW_TARGETS = ["product", "architecture", "techspec", "tech-spec", "tasks", "realign"];
 const INTERVIEW_NAME = /^\d{4}-\d{2}-\d{2}-interview-(.+)\.md$/;
 export const isInterviewRecord = (name: string): boolean => INTERVIEW_TARGETS.includes(INTERVIEW_NAME.exec(name)?.[1].toLowerCase() ?? "");
-const RECONCILIATION_REPORT_RE = /^\d{4}-\d{2}-\d{2}-reconciliation(-[1-9][0-9]*)?\.yaml$/;
 const REPORT_PATTERNS = [
   /^open-decisions\.yaml$/,
   /^audit-\d{4}-\d{2}-\d{2}-\d{6}-[a-z0-9-]+\.md$/,
@@ -88,7 +87,7 @@ const structureCheck: Check = (m) => {
   // A reconciliation report is live: its stage enum routes work into the next stage pass, so a legacy prd value means
   // a missed layout migration. Schema version 1 trees stop at STR-008 before any check runs.
   if (m.constitution?.data?.schema_version === 2) for (const r of m.reports) {
-    if (!RECONCILIATION_REPORT_RE.test(r)) continue;
+    if (!isReconciliationReport(r)) continue;
     let data: unknown;
     try { data = loadYamlFile(join(m.cdir, "reports", r)); } catch { continue; }
     for (const hit of legacyStageEnums(data)) out.push(f("STR-009", "error", `.constitution/reports/${r}`, `reconciliation report carries ${hit.field}: prd; under schema version 2 Stage 1 is product`, hit.pointer));

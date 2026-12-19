@@ -19,6 +19,12 @@ export function isStageId(v: string): v is StageId {
   return false;
 }
 
+/** Reconciliation report file names are `<date>-reconciliation.yaml`, then `-2`, `-3`, and so on for later runs the same day. */
+export const RECONCILIATION_REPORT_RE = /^(\d{4}-\d{2}-\d{2})-reconciliation(?:-([1-9][0-9]*))?\.yaml$/;
+
+/** Whether `name` is a reconciliation report file name. Only `.yaml` is a report name here, matching the reconciliation schema and validate's STR-002. */
+export const isReconciliationReport = (name: string): boolean => RECONCILIATION_REPORT_RE.test(name);
+
 export interface Model {
   root: string;
   cdir: string;

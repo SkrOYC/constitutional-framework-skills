@@ -1,7 +1,7 @@
 // migrate-layout: the prd -> product layout conversion. It rewrites live machine and operational references,
 // renames the interview report, and leaves history byte-for-byte.
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { validate } from "./cli.ts";
@@ -29,7 +29,8 @@ function snapshot(dir: string, base: string = dir): Record<string, string> {
   const out: Record<string, string> = {};
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
-    if (e.isDirectory()) Object.assign(out, snapshot(p, base));
+    if (e.isSymbolicLink()) out[relative(base, p)] = `link:${readlinkSync(p)}`;
+    else if (e.isDirectory()) Object.assign(out, snapshot(p, base));
     else out[relative(base, p)] = readFileSync(p).toString("base64");
   }
   return out;
@@ -334,6 +335,43 @@ describe("--dry-run and --json", () => {
     expect(human.stdout.toString()).toContain("post-move validate findings");
     expect(human.stdout.toString()).toContain("TSK-010");
     expect(snapshot(root)).toEqual(before);
+  });
+
+  test("--dry-run with .constitution as a symlink migrates only a scratch copy", () => {
+    const base = mkdtempSync(join(SCRATCH, "migrate-layout-symlink-"));
+    dirs.push(base);
+    const root = join(base, "repo");
+    const store = join(base, "constitution-store");
+    cpSync(`${FIX}/legacy-prd`, root, { recursive: true });
+    renameSync(join(root, ".constitution"), store);
+    symlinkSync("../constitution-store", join(root, ".constitution"));
+    const repoBefore = snapshot(root);
+    const storeBefore = snapshot(store);
+    const dry = run(["migrate-layout", "--dry-run"], root);
+    expect(dry.exitCode).toBe(0);
+    expect(dry.stdout.toString()).toContain("dry run");
+    expect(dry.stdout.toString()).toContain("post-move validate findings");
+    expect(snapshot(root)).toEqual(repoBefore);
+    expect(snapshot(store)).toEqual(storeBefore);
+    expect(existsSync(join(store, "prd"))).toBe(true);
+    expect(existsSync(join(store, "product"))).toBe(false);
+  });
+
+  test("--dry-run refuses a nested symlink inside .constitution and writes nothing", () => {
+    const root = copyOf("legacy-prd");
+    const base = mkdtempSync(join(SCRATCH, "migrate-layout-outside-"));
+    dirs.push(base);
+    const outside = join(base, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "secret.yaml"), "stage: prd\n");
+    symlinkSync(outside, join(root, ".constitution/extra"));
+    const repoBefore = snapshot(root);
+    const outsideBefore = snapshot(outside);
+    const dry = run(["migrate-layout", "--dry-run"], root);
+    expect(dry.exitCode).toBe(2);
+    expect(dry.stderr.toString()).toMatch(/symlink/);
+    expect(snapshot(root)).toEqual(repoBefore);
+    expect(snapshot(outside)).toEqual(outsideBefore);
   });
 
   test("never creates a commit", () => {

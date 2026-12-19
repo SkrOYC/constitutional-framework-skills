@@ -8,13 +8,12 @@
 //   - operational prose (exact `.constitution/prd/` and `prd/<file>` paths) is rewritten in current stage files only;
 //   - historical records (completed epics' prose, evidence, interview contents, changelog prose, spikes, research) are
 //     left byte-for-byte and listed, so the owner can see what still says `prd` and why.
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { runChecks } from "./checks.ts";
 import { migrateLinkDestination, protectLinks } from "./migrate-layout-links.ts";
-import { detectStage1Layout, loadModel, type Finding } from "./model.ts";
-import { isReconciliationReport } from "./reconcile.ts";
+import { detectStage1Layout, isReconciliationReport, loadModel, type Finding } from "./model.ts";
 import { SchemaSet } from "./schema.ts";
 
 export class LayoutMigrationError extends Error {}
@@ -349,8 +348,47 @@ function validateMigratedTree(root: string, cdir: string): Finding[] {
     .sort((a, b) => order[a.severity] - order[b.severity] || a.id.localeCompare(b.id) || a.file.localeCompare(b.file));
 }
 
+const within = (root: string, path: string): boolean => {
+  const rel = relative(root, path);
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+};
+
+function nearestExisting(path: string): string {
+  try { lstatSync(path); return path; }
+  catch (error: unknown) {
+    if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT" || dirname(path) === path) throw error;
+    return nearestExisting(dirname(path));
+  }
+}
+
+function firstSymlink(dir: string, base: string = dir): string | null {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isSymbolicLink()) return posix(relative(base, p));
+    if (e.isDirectory()) {
+      const hit = firstSymlink(p, base);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+/** Refuses a scratch edit or rename target outside the scratch copy, including through a symlink in an existing ancestor. */
+function assertScratchTarget(scratchRoot: string, path: string): void {
+  const label = posix(relative(scratchRoot, path));
+  if (!within(scratchRoot, resolve(path))) throw new LayoutMigrationError(`dry run refused: ${label} resolves outside the scratch copy`);
+  if (!within(scratchRoot, realpathSync(nearestExisting(path)))) throw new LayoutMigrationError(`dry run refused: ${label} resolves outside the scratch copy`);
+}
+
 /** Writes the planned edits, renames the interview reports, then renames `prd/` last so an interruption is resumable. */
-function applyMigration(cdir: string, edits: { at: string; text: string }[], renames: { from: string; to: string }[]): void {
+function applyMigration(cdir: string, edits: { at: string; text: string }[], renames: { from: string; to: string }[], guard?: (path: string) => void): void {
+  const targets = [
+    ...edits.map((e) => join(cdir, e.at)),
+    ...renames.flatMap((r) => [join(cdir, r.from), join(cdir, r.to)]),
+    join(cdir, "prd"),
+    join(cdir, "product"),
+  ];
+  if (guard) for (const target of targets) guard(target);
   for (const e of edits) writeFileSync(join(cdir, e.at), e.text);
   for (const r of renames) {
     const to = join(cdir, r.to);
@@ -431,11 +469,19 @@ export function migrateLayout(root: string, opts: { dryRun?: boolean } = {}): La
     applyMigration(cdir, edits, renames);
     if (structured) result.post_move_validation = validateMigratedTree(absRoot, cdir);
   } else if (structured) {
+    const source = realpathSync(cdir);
+    const link = firstSymlink(source);
+    if (link) throw new LayoutMigrationError(`.constitution contains a symlink (${link}); migrate-layout --dry-run refuses to copy or write through symlinks; resolve or remove it and rerun`);
     const scratch = mkdtempSync(join(tmpdir(), "constitution-migrate-layout-"));
     try {
+      const scratchRoot = realpathSync(scratch);
       const migrated = join(scratch, ".constitution");
-      cpSync(cdir, migrated, { recursive: true });
-      applyMigration(migrated, edits, renames);
+      cpSync(source, migrated, { recursive: true, dereference: false });
+      const st = lstatSync(migrated);
+      if (st.isSymbolicLink() || !st.isDirectory() || !within(scratchRoot, realpathSync(migrated))) {
+        throw new LayoutMigrationError("dry run refused: the scratch .constitution is not a real directory inside the scratch copy");
+      }
+      applyMigration(migrated, edits, renames, (path) => assertScratchTarget(scratchRoot, path));
       result.post_move_validation = validateMigratedTree(absRoot, migrated);
     } finally {
       rmSync(scratch, { recursive: true, force: true });
