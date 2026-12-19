@@ -96,6 +96,28 @@ function followUpSource(epic: string, text: string): string {
   return `EPIC-${epic}#follow-up:${createHash("sha256").update(text, "utf8").digest("hex").slice(0, 12)}`;
 }
 
+function commitPresent(m: Model, version: string, cache: Map<string, boolean>): boolean {
+  let present = cache.get(version);
+  if (present === undefined) {
+    present = git(m, ["cat-file", "-e", `${version}^{commit}`]).ok;
+    cache.set(version, present);
+  }
+  return present;
+}
+
+function pathAtCommit(m: Model, version: string, ref: string, cache: Map<string, boolean>): boolean {
+  const relative = ref.trim().replace(/^(?:\.\/)+/, "");
+  const prefix = git(m, ["rev-parse", "--show-prefix"]).out;
+  const path = prefix && relative ? prefix + relative : relative;
+  const key = `${version}\u0000${path}`;
+  let present = cache.get(key);
+  if (present === undefined) {
+    present = git(m, ["cat-file", "-e", `${version}:${path}`]).ok;
+    cache.set(key, present);
+  }
+  return present;
+}
+
 function historicalRepositoryProof(m: Model, proof: ObligationEvidence, cache: Map<string, boolean>): boolean {
   if (proof.kind !== "repository" || !proof.version || !COMMIT_ID.test(proof.version)) return false;
   const key = `${proof.version}\u0000${proof.ref}`;
@@ -183,6 +205,8 @@ export function deriveObligations(m: Model, context: ObligationContext = {}): Ob
   const resolutions = new Map<string, Resolution[]>();
   const invalidSources = new Set<string>();
   const historicalArtifacts = new Map<string, boolean>();
+  const localCommits = new Map<string, boolean>();
+  const localPaths = new Map<string, boolean>();
   const abbreviatedRevisions = new Map<string, string | null>();
   const report = (doc: EpicDoc, pointer: string, message: string, severity: "error" | "warning" = "error") => {
     if (!findings.some((item) => item.file === doc.path && item.pointer === pointer && item.message === message)) findings.push({ id: "TSK-020", severity, file: doc.path, pointer, message });
@@ -247,6 +271,9 @@ export function deriveObligations(m: Model, context: ObligationContext = {}): Ob
       if (!missing) {
         const abbreviated = abbreviatedRevisionNote(m, proof, abbreviatedRevisions);
         if (abbreviated) report(doc, pointer, item.source + ": " + item.outcome + " repository evidence " + proof.ref + " " + abbreviated, "warning");
+        else if (proof.kind === "repository" && proof.version && COMMIT_ID.test(proof.version) && commitPresent(m, proof.version, localCommits) && !pathAtCommit(m, proof.version, proof.ref, localPaths)) {
+          report(doc, pointer, `${item.source}: ${item.outcome} evidence cites commit ${proof.version}, where ${proof.ref} does not exist; the cited revision predates the artifact`, "warning");
+        }
       }
       const proofState = !missing ? "available" : historicalRepositoryProof(m, proof, historicalArtifacts) ? "historical" : (doc.active || context.closingEpicIds?.has(epicId)) ? "missing" : "unverified_historical";
       const claims = resolutions.get(item.source) ?? [];

@@ -251,3 +251,17 @@ test("an evidence ref naming the validated root never reads as an existing artif
     expect(warnings[0]?.message).not.toContain(" exists (");
   }
 }));
+
+test("warns when a full-commit evidence ref does not exist at the cited commit", () => withRepository((root, full) => {
+  writeFileSync(join(root, "added-later.txt"), "Added after the cited commit.\n");
+  git(root, "add", ".");
+  git(root, "commit", "-q", "-m", "Add the later artifact");
+  recordResolution(root, full, "added-later.txt");
+  const warnings = validate(root).findings.filter((finding) => finding.id === "TSK-020" && finding.severity === "warning");
+  expect(warnings).toHaveLength(1);
+  expect(warnings[0]?.message).toContain("added-later.txt");
+  expect(warnings[0]?.message).toContain(full);
+  expect(warnings[0]?.message).toContain("does not exist");
+  recordResolution(root, full, "previous.txt");
+  expect(validate(root).findings.filter((finding) => finding.id === "TSK-020")).toEqual([]);
+}));

@@ -9,6 +9,21 @@
     "date": { "$ref": "common.schema.json#/$defs/date" },
     "commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
     "epics": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/epicId" } },
+    "commit_mappings": {
+      "description": "Closeout commit references that were not ancestors of the default branch and the default-branch commits reconcile recorded instead, matched by stable patch id or exact subject",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["record", "from", "to", "method"],
+        "properties": {
+          "record": { "type": "string", "minLength": 1, "description": "The closeout record and field that cited the original commit" },
+          "from": { "type": "string", "pattern": "^[0-9a-f]{7,64}$", "description": "The full commit id the closeout originally cited" },
+          "to": { "type": "string", "pattern": "^[0-9a-f]{7,64}$", "description": "The full default-branch commit id reconcile recorded instead" },
+          "method": { "type": "string", "enum": ["patch-id", "subject"] }
+        }
+      }
+    },
     "routed": {
       "type": "array",
       "items": {
