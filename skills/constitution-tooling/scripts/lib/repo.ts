@@ -250,9 +250,9 @@ export function commitParents(root: string, sha: string): string[] {
   return result.stdout.trim().split(/\s+/).slice(1);
 }
 
-/** Local branch, remote-tracking branch, and HEAD commit ids whose history contains `sha`, without repeats. */
+/** Local branch, remote-tracking branch, tag, and HEAD commit ids whose history contains `sha`, without repeats. */
 export function refTipsContaining(root: string, sha: string): string[] {
-  const refs = gitRun(root, ["for-each-ref", "--contains", sha, "--format=%(objectname)", "refs/heads", "refs/remotes"]);
+  const refs = gitRun(root, ["for-each-ref", "--contains", sha, "--format=%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)", "refs/heads", "refs/remotes", "refs/tags"]);
   if (refs.status !== 0) throw new Error(`git for-each-ref --contains ${sha} failed: ${refs.stderr.trim()}`);
   const tips = refs.stdout.split("\n").map((line) => line.trim()).filter(Boolean);
   const head = gitRun(root, ["rev-parse", "--verify", "--quiet", "HEAD"]);

@@ -179,9 +179,9 @@ const SQUASH_SEARCH_LIMIT = 1000;
  * stable patch id over the complete post-merge-base range and then by exact subject, and the mapping is reported.
  * A commit collapsed by a squash merge maps to the single non-merge default-branch commit that introduced its epic's
  * closeout only when the original is a non-merge commit with changed paths, that commit changes every path the
- * original changed, and a local commit descending from the original has the same tree as the closeout commit on the
- * paths that commit changed. A commit missing locally or without a unique counterpart refuses reconciliation before
- * anything is written.
+ * original changed, and a local commit descending from the original has the same tree as the default-branch commit that
+ * introduced the epic's closeout on the paths it changed. A commit missing locally or without a unique counterpart
+ * refuses reconciliation before anything is written.
  */
 class CommitRecorder {
   private readonly known = new Map<string, { mapped: string; method: "ancestor" | ReconcileCommitMapping["method"] }>();
@@ -307,7 +307,7 @@ class CommitRecorder {
     }
     const patchSummary = patchMatches === 0 ? "no stable patch-id match" : patchMatches === 1 ? "1 stable patch-id match" : "multiple stable patch-id matches";
     const subjectSummary = subjectMatches.length === 0 ? "no exact subject match" : subjectMatches.length === 1 ? "1 exact subject match" : "multiple exact subject matches";
-    throw new Error(`cannot record ${record}: commit ${written} is not an ancestor of ${this.branch} and has no unique counterpart on ${this.branch} (${patchSummary}, ${subjectSummary}); if the lane was squash-merged, fetch its branch so the squashed lane state can be verified; nothing was committed`);
+    throw new Error(`cannot record ${record}: commit ${written} is not an ancestor of ${this.branch} and has no unique counterpart on ${this.branch} (${patchSummary}, ${subjectSummary}); if the lane was squash-merged, fetch the lane branch or a tag containing it so the squashed lane state can be verified; nothing was committed`);
   }
 }
 
