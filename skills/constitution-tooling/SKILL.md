@@ -18,7 +18,7 @@ One CLI, run from the skills directory against any repository, so it never enter
 bun run {% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/scripts/cli.ts <command> --root <repo> [--json]
 ```
 
-Run `--help` or `-h` with no command to print the command list, or after a command to print that command's usage and accepted flags; either exits 0 without running anything. An unknown flag, including a misspelled one, or a value-taking flag given no value prints an error naming the flag and that command's usage and exits 2 before doing work.
+Run `--help` or `-h` with no command to print the command list, or after a command to print that command's usage and accepted flags; either exits 0 without running anything. An unknown flag, including a single-dash typo such as `-dryrun`, or a value-taking flag given no value prints an error naming the flag and that command's usage and exits 2 before doing work. An unknown command prints `unknown command` and the command list and exits 2, even with `--help`.
 
 Facts that something reads mechanically live in YAML files validated by the schemas under `assets/schemas/`; prose lives in markdown, with front matter where one fact must be read. `references/layout.md` lists every file, its schema, and its writer; `references/checks.md` lists every check id `validate` can print. Stage skills hand the relevant schema to the agent writing a file as its output contract.
 

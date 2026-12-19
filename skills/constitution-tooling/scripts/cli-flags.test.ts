@@ -90,6 +90,38 @@ describe("CLI help and unknown flags", () => {
     });
   }
 
+  const SINGLE_DASH_TYPOS: { command: string; fixture: string; args: (root: string) => string[]; flag: string; usage: string }[] = [
+    { command: "migrate-layout", fixture: "legacy-prd", args: (root) => ["migrate-layout", "--root", root], flag: "-dryrun", usage: "usage: cli.ts migrate-layout" },
+    { command: "format", fixture: "valid", args: (root) => ["format", "--all", "--root", root], flag: "-check", usage: "usage: cli.ts format" },
+    { command: "derive --write", fixture: "valid", args: (root) => ["derive", "--write", "--root", root], flag: "-write", usage: "usage: cli.ts derive" },
+  ];
+
+  for (const c of SINGLE_DASH_TYPOS) {
+    test(`${c.command} rejects the single-dash typo ${c.flag} and leaves the tree unchanged`, () => {
+      withRoot(c.fixture, (root) => {
+        const before = snapshot(root);
+        const r = spawnCli([...c.args(root), c.flag]);
+        expect(r.exitCode).toBe(2);
+        expect(r.stdout.toString()).toBe("");
+        const err = r.stderr.toString();
+        expect(err).toContain(`unknown flag ${c.flag}`);
+        expect(err).toContain(c.usage);
+        expect(snapshot(root)).toEqual(before);
+      });
+    });
+  }
+
+  test("an unknown command exits 2 even with --help", () => {
+    for (const args of [["bogus"], ["bogus", "--help"], ["bogus", "-h"]]) {
+      const r = spawnCli(args);
+      expect(r.exitCode).toBe(2);
+      expect(r.stdout.toString()).toBe("");
+      const err = r.stderr.toString();
+      expect(err).toContain("unknown command bogus");
+      expect(err).toContain("usage: cli.ts <validate|init|render|migrate|migrate-layout|reconcile|derive|format|check-plan>");
+    }
+  });
+
   test("a value-taking flag without a value exits 2, names the flag and usage, and leaves the tree unchanged", () => {
     const cases: { args: (root: string) => string[]; message: string; usage: string }[] = [
       { args: (root) => ["derive", "--write", "--root", root, "--date"], message: "derive: --date needs a value", usage: "usage: cli.ts derive" },
@@ -97,6 +129,7 @@ describe("CLI help and unknown flags", () => {
       { args: (root) => ["migrate", "--root", root, "--date"], message: "migrate: --date needs a value", usage: "usage: cli.ts migrate" },
       { args: (root) => ["init", "--root", root, "--stage"], message: "init: --stage needs a value", usage: "usage: cli.ts init" },
       { args: () => ["render", "--root"], message: "render: --root needs a value", usage: "usage: cli.ts render" },
+      { args: (root) => ["derive", "--write", "--root", root, "--date", "-2026-01-01"], message: "derive: --date needs a value", usage: "usage: cli.ts derive" },
     ];
     withRoot("valid", (root) => {
       const before = snapshot(root);
