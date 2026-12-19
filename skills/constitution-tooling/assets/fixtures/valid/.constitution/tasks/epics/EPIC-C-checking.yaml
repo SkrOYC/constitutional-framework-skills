@@ -30,7 +30,7 @@ tickets:
     effort: 2
     depends_on: [FIX-C001]
     scope: { in: [package.json, scripts] }
-    verification: { command: bun test tests/render.test.ts, expected: exit 0 }
+    verification: { command: bun run bench, expected: exit 0 }
     description: Add the bench verification command guidelines.md names as not existing yet.
     acceptance:
       mode: benchmark

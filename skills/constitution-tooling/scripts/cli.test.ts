@@ -384,6 +384,8 @@ closeout:
       cpSync(`${FIX}/valid`, dir, { recursive: true });
       const guidelines = `${dir}/.constitution/tech-spec/guidelines.md`;
       writeFileSync(guidelines, readFileSync(guidelines, "utf8").replace("command: bun run bench,", `command: '${benchCommand}',`));
+      const epicPath = `${dir}/.constitution/tasks/epics/EPIC-C-checking.yaml`;
+      writeFileSync(epicPath, readFileSync(epicPath, "utf8").replace("command: bun run bench,", `command: '${benchCommand}',`));
       writeFileSync(`${dir}/docs/check-report.schema.json`, "{}\n");
       for (const script of ["doctor", "drive-check", "clean"]) writeFileSync(`${dir}/scripts/${script}.sh`, script === "drive-check" ? "#!/usr/bin/env sh\nprintf 'missing: target.md\\n'\n" : "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
       writeFileSync(`${dir}/package.json`, readFileSync(`${dir}/package.json`, "utf8").replace('"test": "bun test",', '"test": "bun test",\n    "build": "bun build src/cli/parse.ts --outdir dist",'));
@@ -392,7 +394,6 @@ closeout:
       writeFileSync(`${dir}/scripts/bench.sh`, "#!/usr/bin/env bash\nexit 0\n"); writeFileSync(`${dir}/package.json`, readFileSync(`${dir}/package.json`, "utf8").replace('"typecheck": "tsc --noEmit"', '"typecheck": "tsc --noEmit",\n    "bench": "./scripts/bench.sh"')); g("add", "."); g("commit", "-q", "-m", "FIX-C002 bench command");
       recordLiveProbe(dir, g("rev-parse", "HEAD").trim());
       recordBenchmark(dir, g("rev-parse", "HEAD").trim());
-      const epicPath = `${dir}/.constitution/tasks/epics/EPIC-C-checking.yaml`;
       writeFileSync(epicPath, readFileSync(epicPath, "utf8").replace(/status: planned/g, "status: done") + `closeout:
   tickets_completed: [FIX-C001, FIX-C002]
   tickets_deferred: []
