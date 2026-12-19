@@ -1,9 +1,13 @@
 // TSK-010: any time unit in a ticket's title, description, acceptance evidence, or stop conditions, or in a spike,
 // is reported as a delivery estimate or schedule commitment. The only exception is structural: a number+unit match
-// inside a quoted span of acceptance.evidence is excused when that span is, or contains as a whole phrase, the
-// `literal` of a declared `acceptance.product_durations` entry whose upstream product record exists and states the
-// same duration (same number, unit, and qualifier). Nothing about the surrounding wording is interpreted.
+// inside a quoted span of acceptance.evidence or a spike report body is excused when that span is, or contains as a
+// whole phrase, the `literal` of a declared `acceptance.product_durations` entry (or a spike front matter
+// `product_durations` entry) whose upstream product record exists and states the same duration (same number, unit,
+// and qualifier). In a spike, the raw file is scanned as on master; only a match inside a valid declaration's
+// single-line `literal:` scalar or a quoted span of a valid declaration in the body is excused. Nothing about the
+// surrounding wording is interpreted.
 
+import { parseYaml } from "./yaml.ts";
 /** Case-insensitive spelling of a word for a regex compiled without the `i` flag. */
 const ci = (word: string) => word.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
 // Every unit word, `mo` and `mos` included, matches in any letter case, as on master, so "3 MOS" is reported.
@@ -146,33 +150,82 @@ type Ticket = { title?: unknown; description?: unknown; acceptance?: { evidence?
 
 interface DeclarationCheck {
   /** Literals of valid declarations, with the duration keys each one may excuse. */
-  valid: { literal: string; keys: Set<string>; statement: string }[];
+  valid: { index: number; literal: string; keys: Set<string>; statement: string }[];
   problems: string[];
 }
 
-function checkDeclarations(t: Ticket, ctx: DurationContext): DeclarationCheck {
+interface DeclarationOptions {
+  /** Report malformed declaration entries as problems; tickets leave their shape to the epic schema. */
+  reportShape?: boolean;
+  /** False when the entry's raw `literal:` is a block scalar or spans lines, which only a spike's raw front matter shows. */
+  singleLine?: (index: number) => boolean;
+}
+
+function checkDeclarations(list: unknown, evidence: string, label: string, where: string, ctx: DurationContext, opts: DeclarationOptions = {}): DeclarationCheck {
+  const { reportShape = false, singleLine } = opts;
   const valid: DeclarationCheck["valid"] = [];
   const problems: string[] = [];
-  const list = t.acceptance?.product_durations;
-  if (!Array.isArray(list)) return { valid, problems };
-  const spans = quotedSpans(str(t.acceptance?.evidence));
-  list.forEach((d: Declared, i: number) => {
-    if (!d || typeof d.literal !== "string" || typeof d.source !== "string") return; // schema reports the shape
-    const label = `acceptance.product_durations[${i}]`;
+  if (list === undefined) return { valid, problems };
+  if (!Array.isArray(list)) {
+    if (reportShape) problems.push(`${label} must be a list of { literal, source } entries`);
+    return { valid, problems };
+  }
+  const spans = quotedSpans(evidence);
+  list.forEach((entry: unknown, i: number) => {
+    const labelAt = `${label}[${i}]`;
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      if (reportShape) problems.push(`${labelAt} must be an object with string "literal" and "source"`);
+      return; // the epic schema reports the shape for tickets
+    }
+    const record = entry as Record<string, unknown>;
+    const unknown = Object.keys(record).filter((k) => k !== "literal" && k !== "source");
+    if (reportShape && unknown.length) {
+      problems.push(`${labelAt} has unknown ${unknown.length === 1 ? "key" : "keys"} ${unknown.map((k) => `"${k}"`).join(", ")}; entries accept only "literal" and "source"`);
+    }
+    if (typeof record.literal !== "string" || typeof record.source !== "string") {
+      if (reportShape) problems.push(`${labelAt} must be an object with string "literal" and "source"`);
+      return; // the epic schema reports the shape for tickets
+    }
+    const d: Declared = { literal: record.literal, source: record.source };
+    if (singleLine && !singleLine(i)) { problems.push(`${labelAt} literal must be a single-line scalar`); return; }
     const units = durationsIn(d.literal);
-    if (!units.length) { problems.push(`${label} literal "${d.literal}" states no duration`); return; }
+    if (!units.length) { problems.push(`${labelAt} literal "${d.literal}" states no duration`); return; }
     const rest = d.literal.replace(NUM_UNIT_G, " ").replace(/[^\p{L}]+/gu, " ").trim();
-    if (rest.split(/\s+/).filter(Boolean).length < 2) { problems.push(`${label} literal "${d.literal}" is not a fixture phrase; declare the product text that carries the duration, not the duration alone`); return; }
+    if (rest.split(/\s+/).filter(Boolean).length < 2) { problems.push(`${labelAt} literal "${d.literal}" is not a fixture phrase; declare the product text that carries the duration, not the duration alone`); return; }
     const up = ctx.upstream.get(d.source);
-    if (up === undefined) { problems.push(`${label} references ${d.source}, which is not an upstream constraint, capability, or job`); return; }
+    if (up === undefined) { problems.push(`${labelAt} references ${d.source}, which is not an upstream constraint, capability, or job`); return; }
     const sprints = units.filter((u) => u.family === "sprint");
-    if (sprints.length) { problems.push(`${label} literal "${d.literal}" states a sprint count, which is a delivery cadence that no upstream record can state as a product duration`); return; }
+    if (sprints.length) { problems.push(`${labelAt} literal "${d.literal}" states a sprint count, which is a delivery cadence that no upstream record can state as a product duration`); return; }
     const missing = units.filter((u) => !states(up, u));
-    if (missing.length) { problems.push(`${label} literal "${d.literal}" states ${missing.map((u) => `"${u.number} ${u.qualifier ? `${u.qualifier} ` : ""}${u.family}${u.number === 1 ? "" : "s"}"`).join(", ")}, which ${d.source} does not state in its statement${d.source.startsWith("NFC-") ? " or thresholds" : ""}`); return; }
-    if (!spans.some((s) => s.inner === d.literal || phraseRanges(s.inner, d.literal).length > 0)) { problems.push(`${label} literal "${d.literal}" does not appear quoted in acceptance.evidence`); return; }
-    valid.push({ literal: d.literal, keys: new Set(units.map(durationKey)), statement: up.statement });
+    if (missing.length) { problems.push(`${labelAt} literal "${d.literal}" states ${missing.map((u) => `"${u.number} ${u.qualifier ? `${u.qualifier} ` : ""}${u.family}${u.number === 1 ? "" : "s"}"`).join(", ")}, which ${d.source} does not state in its statement${d.source.startsWith("NFC-") ? " or thresholds" : ""}`); return; }
+    if (!spans.some((s) => s.inner === d.literal || phraseRanges(s.inner, d.literal).length > 0)) { problems.push(`${labelAt} literal "${d.literal}" does not appear quoted in ${where}`); return; }
+    valid.push({ index: i, literal: d.literal, keys: new Set(units.map(durationKey)), statement: up.statement });
   });
   return { valid, problems };
+}
+
+/** First time unit in `text` not excused by a valid declared product-duration fixture. */
+function scanDeclaredDurations(text: string, valid: DeclarationCheck["valid"]): string | null {
+  const spans = quotedSpans(text);
+  const re = new RegExp(TIME_RE.source, "g");
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const at = m.index, end = at + m[0].length;
+    const d = NUM_UNIT_RE.test(m[0]) ? parseDuration(m[0]) : null;
+    const span = spans.find((s) => at >= s.innerStart && end <= s.innerStart + s.inner.length);
+    const within = (v: { literal: string }) => !!span && phraseRanges(span.inner, v.literal).some(([a, b]) => at - span.innerStart >= a && end - span.innerStart <= b);
+    let excused = false;
+    if (d) {
+      excused = !rangeTail(text, at) && valid.some((v) => v.keys.has(durationKey(d)) && within(v));
+    } else {
+      // A no-number phrase ("due date", "by end of", "calendar week") is excused only inside a valid declared
+      // literal whose source statement contains the same phrase.
+      const phrase = m[0].toLowerCase().replace(/\s+/g, " ");
+      excused = valid.some((v) => within(v) && new RegExp(String.raw`\b${phrase}\b`, "i").test(v.statement));
+    }
+    if (!excused) return m[0];
+  }
+  return null;
 }
 
 /**
@@ -185,31 +238,373 @@ function checkDeclarations(t: Ticket, ctx: DurationContext): DeclarationCheck {
  * lists invalid declarations.
  */
 export function checkTicketDurations(t: Ticket, ctx: DurationContext): { match: string | null; problems: string[] } {
-  const { valid, problems } = checkDeclarations(t, ctx);
-  for (const field of [t.title, t.description]) { const tm = TIME_RE.exec(str(field)); if (tm) return { match: tm[0], problems }; }
   const evidence = str(t.acceptance?.evidence);
-  const spans = quotedSpans(evidence);
-  const re = new RegExp(TIME_RE.source, "g");
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(evidence))) {
-    const at = m.index, end = at + m[0].length;
-    const d = NUM_UNIT_RE.test(m[0]) ? parseDuration(m[0]) : null;
-    const span = spans.find((s) => at >= s.innerStart && end <= s.innerStart + s.inner.length);
-    const within = (v: { literal: string }) => !!span && phraseRanges(span.inner, v.literal).some(([a, b]) => at - span.innerStart >= a && end - span.innerStart <= b);
-    let excused = false;
-    if (d) {
-      excused = !rangeTail(evidence, at) && valid.some((v) => v.keys.has(durationKey(d)) && within(v));
-    } else {
-      // A no-number phrase ("due date", "by end of", "calendar week") is excused only inside a valid declared
-      // literal whose source statement contains the same phrase.
-      const phrase = m[0].toLowerCase().replace(/\s+/g, " ");
-      excused = valid.some((v) => within(v) && new RegExp(String.raw`\b${phrase}\b`, "i").test(v.statement));
-    }
-    if (!excused) return { match: m[0], problems };
-  }
+  const { valid, problems } = checkDeclarations(t.acceptance?.product_durations, evidence, "acceptance.product_durations", "acceptance.evidence", ctx);
+  for (const field of [t.title, t.description]) { const tm = TIME_RE.exec(str(field)); if (tm) return { match: tm[0], problems }; }
+  const evidenceMatch = scanDeclaredDurations(evidence, valid);
+  if (evidenceMatch) return { match: evidenceMatch, problems };
   // Scan each stop condition as written, so a duration at the start of a line inside an item is not hidden behind
   // the escaped newline that JSON.stringify produces.
   const stops = Array.isArray(t.stop_conditions) ? t.stop_conditions : t.stop_conditions === undefined ? [] : [t.stop_conditions];
   for (const sc of stops) { const ts = TIME_RE.exec(str(sc)); if (ts) return { match: ts[0], problems }; }
   return { match: null, problems };
+}
+
+type OffsetSpan = [number, number];
+
+interface SpikeFrontMatter {
+  data: Record<string, unknown> | null;
+  content: string;
+  contentStart: number;
+  bodyStart: number;
+}
+
+/** Recognizes a leading YAML front matter block only when it closes with a `---` line and parses as a mapping. */
+function splitSpikeFrontMatter(text: string, path: string): SpikeFrontMatter | null {
+  if (!text.startsWith("---\n")) return null;
+  const fence = /^---[ \t]*$/gm;
+  fence.lastIndex = 4;
+  const close = fence.exec(text);
+  if (!close) return null;
+  const content = text.slice(4, close.index);
+  let bodyStart = close.index + close[0].length;
+  if (text[bodyStart] === "\n") bodyStart++;
+  let data: Record<string, unknown> | null = null;
+  try {
+    const parsed = parseYaml(content, path);
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed as Record<string, unknown>;
+  } catch {
+    // Spikes have no front matter schema; malformed or non-mapping front matter declares nothing, and the raw scan
+    // still covers every time unit it contains.
+  }
+  return { data, content, contentStart: 4, bodyStart };
+}
+
+function leadingIndent(line: string): number {
+  return line.length - line.trimStart().length;
+}
+
+function quoteEnd(text: string, pos: number, limit: number): number {
+  const q = text[pos];
+  let i = pos + 1;
+  while (i < limit) {
+    if (q === '"' && text[i] === "\\") i += 2;
+    else if (text[i] === q) {
+      if (q === "'" && text[i + 1] === "'") i += 2;
+      else return i + 1;
+    } else i++;
+  }
+  return limit;
+}
+
+function flowCollectionEnd(content: string, start: number, end: number): number {
+  let depth = 0;
+  let i = start;
+  while (i < end) {
+    const c = content[i];
+    if (c === '"' || c === "'") { i = quoteEnd(content, i, end); continue; }
+    if (c === "#" && (i === start || /\s/.test(content[i - 1]))) {
+      const nl = content.indexOf("\n", i);
+      i = nl === -1 || nl >= end ? end : nl + 1;
+      continue;
+    }
+    if (c === "{" || c === "[") depth++;
+    else if (c === "}" || c === "]") { depth--; if (depth <= 0) return i + 1; }
+    i++;
+  }
+  return end;
+}
+
+/** Content span of a single-line scalar `literal:` value, or null when the literal is a block scalar or spans lines. */
+interface LiteralForm {
+  span: OffsetSpan | null;
+  /** Raw scalar text that decodes to the value, set only with `span`. */
+  raw: string | null;
+}
+
+const NOT_SINGLE_LINE: LiteralForm = { span: null, raw: null };
+
+function flowLiteralForm(content: string, start: number, end: number): { form: LiteralForm; next: number } {
+  let p = start;
+  while (p < end && /[ \t]/.test(content[p])) p++;
+  if (p >= end) return { form: NOT_SINGLE_LINE, next: end };
+  const c = content[p];
+  if (c === '"' || c === "'") {
+    const close = quoteEnd(content, p, end);
+    const raw = content.slice(p, close);
+    if (raw.includes("\n")) return { form: NOT_SINGLE_LINE, next: close };
+    return { form: { span: [p + 1, close - 1], raw }, next: close };
+  }
+  let q = p;
+  while (q < end) {
+    const d = content[q];
+    if (d === "," || d === "}" || d === "]" || d === "\n") break;
+    if (d === "#" && q > p && /[ \t]/.test(content[q - 1])) break;
+    q++;
+  }
+  const raw = content.slice(p, q).replace(/[ \t]+$/, "");
+  if (!raw) return { form: NOT_SINGLE_LINE, next: q };
+  return { form: { span: [p, p + raw.length], raw }, next: q };
+}
+
+function flowLiteralForms(content: string, start: number, end: number): LiteralForm[] {
+  const forms: LiteralForm[] = [];
+  let i = start;
+  let expectKey = false;
+  while (i < end) {
+    const c = content[i];
+    if (c === "#" && (i === start || /\s/.test(content[i - 1]))) {
+      const nl = content.indexOf("\n", i);
+      i = nl === -1 || nl >= end ? end : nl + 1;
+      continue;
+    }
+    if (c === "{") { expectKey = true; i++; continue; }
+    if (c === "[" || c === "}" || c === "]") { expectKey = false; i++; continue; }
+    if (c === ",") { expectKey = true; i++; continue; }
+    if (!expectKey) {
+      if (c === '"' || c === "'") { i = quoteEnd(content, i, end); continue; }
+      i++;
+      continue;
+    }
+    if (/\s/.test(c)) { i++; continue; }
+    let keyEnd: number;
+    let key: string;
+    if (c === '"' || c === "'") {
+      keyEnd = quoteEnd(content, i, end);
+      key = content.slice(i + 1, Math.max(i + 1, keyEnd - 1));
+    } else {
+      let p = i;
+      while (p < end && !/[\s:,{}\[\]]/.test(content[p])) p++;
+      keyEnd = p;
+      key = content.slice(i, p);
+    }
+    let p = keyEnd;
+    while (p < end && /[ \t]/.test(content[p])) p++;
+    if (p >= end || content[p] !== ":") {
+      i = Math.max(keyEnd, i + 1);
+      expectKey = false;
+      continue;
+    }
+    p++;
+    while (p < end && /[ \t]/.test(content[p])) p++;
+    if (key === "literal") {
+      const { form, next } = flowLiteralForm(content, p, end);
+      forms.push(form);
+      i = next;
+    } else i = p;
+    expectKey = false;
+  }
+  return forms;
+}
+
+interface FrontMatterRegion { inline: string; inlineStart: number; blockStart: number; end: number }
+
+function productDurationsRegion(content: string): FrontMatterRegion | null {
+  const key = /^(?:product_durations|"product_durations"|'product_durations')[ \t]*:/m.exec(content);
+  if (!key) return null;
+  const keyLineEnd = content.indexOf("\n", key.index);
+  const keyEnd = keyLineEnd === -1 ? content.length : keyLineEnd;
+  let valueStart = key.index + key[0].length;
+  while (valueStart < keyEnd && (content[valueStart] === " " || content[valueStart] === "\t")) valueStart++;
+  const inline = content.slice(valueStart, keyEnd);
+  let end = content.length;
+  let pos = keyLineEnd === -1 ? content.length : keyLineEnd + 1;
+  while (pos < content.length) {
+    const nl = content.indexOf("\n", pos);
+    const lineEnd = nl === -1 ? content.length : nl;
+    const line = content.slice(pos, lineEnd);
+    if (line.length && !/^\s/.test(line) && !line.startsWith("#") && !/^-(?:\s|$)/.test(line)) { end = pos; break; }
+    if (nl === -1) break;
+    pos = nl + 1;
+  }
+  return { inline, inlineStart: valueStart, blockStart: keyLineEnd === -1 ? content.length : keyLineEnd + 1, end };
+}
+
+function lineStartAfter(content: string, offset: number, end: number): number {
+  const nl = content.indexOf("\n", offset);
+  return nl === -1 || nl >= end ? end : nl + 1;
+}
+
+/** Offset of the first line after `from` that is neither blank nor indented deeper than `keyIndent`; the body of a
+ * block scalar or a plain continuation, which holds no keys. */
+function skipIndentedBody(content: string, from: number, end: number, keyIndent: number): number {
+  let pos = from;
+  while (pos < end) {
+    const nl = content.indexOf("\n", pos);
+    const lineEnd = nl === -1 || nl >= end ? end : nl;
+    const text = content.slice(pos, lineEnd);
+    if (text.trim() && leadingIndent(text) <= keyIndent) return pos;
+    if (lineEnd === end) return end;
+    pos = lineEnd + 1;
+  }
+  return end;
+}
+
+/** True when a plain scalar on the `literal:` line folds onto a following, more-indented line. */
+function plainContinues(content: string, from: number, end: number, keyIndent: number): boolean {
+  let pos = from;
+  while (pos < end) {
+    const nl = content.indexOf("\n", pos);
+    const lineEnd = nl === -1 || nl >= end ? end : nl;
+    const text = content.slice(pos, lineEnd);
+    if (text.trim()) return leadingIndent(text) > keyIndent;
+    if (lineEnd === end) return false;
+    pos = lineEnd + 1;
+  }
+  return false;
+}
+
+function blockLiteralForms(content: string, start: number, end: number): LiteralForm[] {
+  const forms: LiteralForm[] = [];
+  const KEY_LINE = /^(?:"([^"]*)"|'([^']*)'|([^\s:#][^:]*?))[ \t]*:[ \t]*(.*)$/;
+  let pos = start;
+  while (pos < end) {
+    const lineStart = pos;
+    const nl = content.indexOf("\n", pos);
+    const lineEnd = nl === -1 || nl >= end ? end : nl;
+    const nextLine = lineEnd === end ? end : lineEnd + 1;
+    const text = content.slice(lineStart, lineEnd);
+    const indent = leadingIndent(text);
+    let body = text.slice(indent);
+    let bodyStart = lineStart + indent;
+    pos = nextLine;
+    if (!body.trim() || body.startsWith("#")) continue;
+    const dash = /^-(?:\s+|$)/.exec(body);
+    if (dash) {
+      bodyStart += dash[0].length;
+      body = body.slice(dash[0].length);
+      if (body.startsWith("{")) {
+        const collectionEnd = flowCollectionEnd(content, bodyStart, end);
+        forms.push(...flowLiteralForms(content, bodyStart, collectionEnd));
+        pos = lineStartAfter(content, collectionEnd, end);
+        continue;
+      }
+    }
+    const m = KEY_LINE.exec(body);
+    if (!m) continue;
+    const key = m[1] ?? m[2] ?? m[3] ?? "";
+    if (key !== "literal") continue;
+    const value = m[4] ?? "";
+    const valueStart = bodyStart + (m[0].length - value.length);
+    const keyIndent = bodyStart - lineStart;
+    if (/^[|>]/.test(value)) {
+      forms.push(NOT_SINGLE_LINE);
+      pos = skipIndentedBody(content, nextLine, end, keyIndent);
+      continue;
+    }
+    if (value.startsWith('"') || value.startsWith("'")) {
+      const close = quoteEnd(content, valueStart, end);
+      if (close > lineEnd) {
+        forms.push(NOT_SINGLE_LINE);
+        pos = lineStartAfter(content, close, end);
+        continue;
+      }
+      forms.push({ span: [valueStart + 1, close - 1], raw: content.slice(valueStart, close) });
+      continue;
+    }
+    const commentAt = value.search(/[ \t]#/);
+    const plain = (commentAt === -1 ? value : value.slice(0, commentAt)).replace(/[ \t]+$/, "");
+    if (!plain || plainContinues(content, nextLine, end, keyIndent)) {
+      forms.push(NOT_SINGLE_LINE);
+      pos = skipIndentedBody(content, nextLine, end, keyIndent);
+      continue;
+    }
+    forms.push({ span: [valueStart, valueStart + plain.length], raw: plain });
+  }
+  return forms;
+}
+
+/** Forms of every `literal:` value in the `product_durations` front matter region, in document order. */
+function literalForms(content: string): LiteralForm[] {
+  const region = productDurationsRegion(content);
+  if (!region) return [];
+  const trimmed = region.inline.trim();
+  if (trimmed && !trimmed.startsWith("#")) {
+    const first = trimmed[0];
+    return first === "[" || first === "{" ? flowLiteralForms(content, region.inlineStart, region.end) : [];
+  }
+  return blockLiteralForms(content, region.blockStart, region.end);
+}
+
+function decodeRawLiteral(raw: string): string | null {
+  try {
+    const parsed = parseYaml(`v: ${raw}`, "spike front matter");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const v = (parsed as Record<string, unknown>).v;
+      return typeof v === "string" ? v : null;
+    }
+  } catch {
+    // Fall through: a value that cannot be decoded is not excused.
+  }
+  return null;
+}
+
+interface SpikeLiteralSpans {
+  /** Whether declaration entry `index` writes its `literal` as a single-line scalar on the `literal:` line. */
+  isSingleLine(index: number): boolean;
+  /** Content span of that scalar, or null when the entry is not single-line. */
+  span(index: number): OffsetSpan | null;
+}
+
+/**
+ * Pairs each front matter declaration with its raw `literal:` form, so a block scalar or a literal spanning lines is
+ * rejected and only a single-line scalar's own content can excuse a duration. Forms are paired by position when the
+ * counts agree and by decoded value otherwise; a form whose raw text does not decode to the declared literal is not a
+ * single-line scalar for that entry.
+ */
+function spikeLiterals(content: string, declarations: unknown[]): SpikeLiteralSpans {
+  const forms = literalForms(content);
+  const spans: (OffsetSpan | null)[] = declarations.map(() => null);
+  const byPosition = forms.length === declarations.length;
+  const used = new Set<number>();
+  declarations.forEach((entry, i) => {
+    const record = entry && typeof entry === "object" && !Array.isArray(entry) ? (entry as Record<string, unknown>) : null;
+    const literal = record && typeof record.literal === "string" ? record.literal : null;
+    if (literal === null) return;
+    const at = byPosition ? i : forms.findIndex((f, j) => !used.has(j) && f.raw !== null && decodeRawLiteral(f.raw) === literal);
+    if (at === -1) return;
+    used.add(at);
+    const form = forms[at];
+    if (form.span && form.raw !== null && decodeRawLiteral(form.raw) === literal) spans[i] = form.span;
+  });
+  return { isSingleLine: (i) => spans[i] !== null, span: (i) => spans[i] };
+}
+
+/** First time unit in raw spike text outside the excused spans. */
+function scanRawSpikeText(text: string, excused: OffsetSpan[]): string | null {
+  const re = new RegExp(TIME_RE.source, "g");
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const at = m.index, end = at + m[0].length;
+    if (!excused.some(([a, b]) => at >= a && end <= b)) return m[0];
+  }
+  return null;
+}
+
+/**
+ * Checks one spike report for TSK-010. The whole raw file is scanned as on master, CRLF normalized to LF. Front matter
+ * is recognized only when it opens and closes with `---` and parses as a mapping; a leading thematic break or other
+ * untyped front matter declares nothing and reports no shape error. A valid `product_durations` entry uses the ticket
+ * declaration rules and accepts only `literal` and `source`, written as a single-line scalar on the `literal:` line:
+ * a block scalar (`|`, `>`) or a literal spanning lines is a declaration error and excuses nothing. A match is excused
+ * only inside a valid declaration's single-line `literal:` scalar in the front matter, or inside a quoted span of the
+ * body that matches a valid declared literal.
+ */
+export function checkSpikeDurations(raw: string, path: string, ctx: DurationContext): { match: string | null; problems: string[] } {
+  const text = raw.replace(/\r\n/g, "\n");
+  const fm = splitSpikeFrontMatter(text, path);
+  const body = fm ? text.slice(fm.bodyStart) : text;
+  const frontMatter = fm?.data ?? null;
+  const declarations = frontMatter && Object.prototype.hasOwnProperty.call(frontMatter, "product_durations") ? frontMatter.product_durations : undefined;
+  const literals = fm && Array.isArray(declarations) ? spikeLiterals(fm.content, declarations) : null;
+  const declared = checkDeclarations(declarations, body, "product_durations", "the spike report", ctx, { reportShape: true, singleLine: (i) => literals?.isSingleLine(i) ?? false });
+  const problems = [...declared.problems];
+  if (!fm) return { match: scanDeclaredDurations(body, declared.valid), problems };
+  const excused: OffsetSpan[] = declared.valid
+    .map((v) => literals?.span(v.index) ?? null)
+    .filter((s): s is OffsetSpan => s !== null)
+    .map(([a, b]) => [a + fm.contentStart, b + fm.contentStart]);
+  const prefixMatch = scanRawSpikeText(text.slice(0, fm.bodyStart), excused);
+  const match = prefixMatch ?? scanDeclaredDurations(body, declared.valid);
+  return { match, problems };
 }
