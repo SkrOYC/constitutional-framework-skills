@@ -14,13 +14,13 @@ A legacy `prd/` layout moves first, per the section below. Then the survey class
 
 ## Stage 1 layout: `prd/` to `product/` (Phase 0, before everything below)
 
-Run before any artifact move. `migrate-layout` classifies each `prd` reference by the file it sits in rather than replacing the string, and the dry run lists every class. Decide each against this table and record the ruling in the plan.
+Run before any artifact move. `migrate-layout` classifies each `prd` reference by the file it sits in rather than replacing the string, and the dry run lists every class. For a structured constitution it also runs full `validate` against the would-be migrated tree and lists its findings other than STR-008 separately from the migration classes; errors there predate the layout change, block the upgrade plan until the owning stage fixes them, and reappear when `validate` runs after the move. Decide each migration class against this table and record the ruling in the plan.
 
 | Reference class | Where it lives | Default | Ask the user when |
 | :--- | :--- | :--- | :--- |
 | Directory | `.constitution/prd/` | Renamed to `product/` | Never; refused when `product/` exists too |
 | `schema_version` | `constitution.yaml` | `1` becomes `2` | Never |
-| Schema enums | `stage: prd`, `directory: prd` in current YAML, completed-epic closeouts, and reconciliation reports | Rewritten to `product` | Never |
+| Schema enums | `stage: prd`, `directory: prd` in current YAML, completed-epic closeouts, and reconciliation reports (`<date>-reconciliation.yaml` and numbered later runs) | Rewritten to `product` | Never |
 | Changelog `upstream` keys | `upstream.prd` in the stage changelogs | Rewritten to `upstream.product` | Never |
 | Machine paths | `record:` in closeouts, open-decision `blocks`, and other whole-value `prd/...` paths in live YAML | Rewritten to `product/...` | A path the dry run lists as other: confirm it is live |
 | Interview reports | `reports/*-interview-prd.md` | Renamed to `*-interview-product.md`; contents untouched | Never; refused when the target name exists |

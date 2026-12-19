@@ -1,0 +1,8 @@
+date: "2026-09-02"
+commit: "0000000"
+epics: [B]
+routed:
+  - { stage: prd, item: CAP-002 acceptance evidence still names the old layout, from: B }
+  - { stage: architecture, item: BND-001 boundary note still names the old layout, from: B }
+proposed_decisions: []
+candidate_terms: []

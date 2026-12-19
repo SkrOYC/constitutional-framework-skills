@@ -24,7 +24,7 @@ const USAGE = `usage: cli.ts <validate|init|render|migrate|migrate-layout|reconc
   init       scaffold Stage 1 files, or add one stage with --stage product|architecture|tech-spec|tasks
   render     regenerate derived files (critical-path.md) from the data files; needs tasks/
   migrate    convert a markdown constitution to the structured layout; --repair-estimates instead marks back-filled estimates on a structured one
-  migrate-layout  rename the pre-v0.1.0 .constitution/prd/ to product/ (schema_version 1 -> 2, interview report names, current YAML and prose references); history is preserved and listed, outside references are only reported; --dry-run changes nothing, --json prints the summary; never commits
+  migrate-layout  rename the pre-v0.1.0 .constitution/prd/ to product/ (schema_version 1 -> 2, interview report names, current YAML and prose references); history is preserved and listed, outside references are only reported, and post-move validate findings other than STR-008 are listed separately; --dry-run changes nothing, --json prints the summary; never commits
   reconcile  apply closeout deltas after merge, on the default branch
   derive     compare stack pins and layout flags with the repository; exit 1 on drift, --write to apply
   format     re-emit the four stage changelogs (or --all: every YAML data file) in the canonical block style; --check reports without writing and exits 1 when a file would change

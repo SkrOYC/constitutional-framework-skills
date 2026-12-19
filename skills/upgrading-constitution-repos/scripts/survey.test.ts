@@ -36,6 +36,8 @@ describe("survey layout section", () => {
     expect(s.layout.legacy_references.machine_by_class["stage/directory values"]).toBeGreaterThan(0);
     expect(s.layout.interview_reports.legacy.length).toBe(1);
     expect(s.layout.prd_references_outside_constitution.files).toContain("AGENTS.md");
+    expect(s.validate.content_checks).toBe("ran on the post-move tree");
+    expect(s.validate.post_move_findings).toEqual(expect.any(Array));
     expect(s.validate.errors).toBe(0);
   });
 
@@ -44,6 +46,9 @@ describe("survey layout section", () => {
     expect(s.layout.stage1).toBe("legacy");
     expect(s.layout.format).toBe("markdown-only");
     expect(s.layout.schema_version).toBeNull();
+    expect(s.validate.content_checks).toBe("skipped: STR-008 legacy layout, markdown-only constitution");
+    expect(s.validate.post_move_findings).toBeNull();
+    expect(s.validate.errors).toBe(0);
   });
 
   test("current repo: product layout, schema 2, nothing to migrate", () => {
@@ -52,6 +57,25 @@ describe("survey layout section", () => {
     expect(s.layout.schema_version).toBe(2);
     expect(s.layout.legacy_references).toBeNull();
     expect(s.layout.fast_lane_after_watermark.settles_referencing_prd).toEqual([]);
+    expect(s.validate.content_checks).toBe("ran");
+    expect(s.validate.post_move_findings).toBeNull();
+  });
+
+  test("a structured legacy repo blocks planning on content errors only the post-move tree shows", () => {
+    const root = heldRepo();
+    const spike = join(root, ".constitution/spikes/SPK-FIX-B001.md");
+    writeFileSync(spike, readFileSync(spike, "utf8") + "\nThe fix should take 3 days.\n");
+    git(root, "commit", "-qam", "Add an estimate");
+    const s = survey(root);
+    expect(s.validate.content_checks).toBe("ran on the post-move tree");
+    expect(s.validate.errors).toBeGreaterThan(0);
+    expect(s.validate.post_move_findings).toContainEqual(expect.objectContaining({ id: "TSK-010", severity: "error" }));
+    expect(s.validate.counts["error TSK-010"]).toBeGreaterThan(0);
+    const output = verdict(root);
+    expect(output).toContain("BLOCKED");
+    expect(output).toContain("pre-existing");
+    expect(output).toContain("## Post-move validation findings");
+    expect(output).toContain("ERROR TSK-010");
   });
 
   test("a fast-lane commit settling prd/ is reported as pending", () => {

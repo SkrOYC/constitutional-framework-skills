@@ -93,6 +93,15 @@ describe("migrate-layout on the structured fixture", () => {
     expect(read(root, ".constitution/reports/2026-09-02-reconciliation.yaml")).toContain("{ stage: product, item: CAP-001 wording");
   });
 
+  test("rewrites the stage enum in a numbered reconciliation report and preserves its item text", () => {
+    const file = ".constitution/reports/2026-09-02-reconciliation-2.yaml";
+    const now = read(root, file);
+    expect(now).toContain("{ stage: product, item: CAP-002 acceptance evidence still names the old layout, from: B }");
+    expect(now).toContain("{ stage: architecture, item: BND-001 boundary note still names the old layout, from: B }");
+    expect(now).not.toMatch(/stage: prd/);
+    expect(result.preserved_historical_references.filter((i) => i.path === file)).toEqual([]);
+  });
+
   test("rewrites live path references in an active epic", () => {
     expect(read(root, ".constitution/tasks/epics/EPIC-D-toc.yaml")).toContain("serves product/capabilities.yaml#CAP-002.");
   });
@@ -151,12 +160,37 @@ describe("migrate-layout on the markdown-only fixture", () => {
     expect(existsSync(`${root}/.constitution/reports/2026-08-29-interview-product.md`)).toBe(true);
     expect(result.renamed_files.map((i) => i.after)).toContain(".constitution/reports/2026-08-29-interview-product.md");
     expect(result.rewritten_machine_references).toEqual([]);
+    expect(result.post_move_validation).toEqual([]);
     expect(existsSync(`${root}/.constitution/constitution.yaml`)).toBe(false);
     const r = migrate(root, { date: "2026-09-10" });
     expect(r.written.length).toBeGreaterThan(0);
     expect(existsSync(`${root}/.constitution/constitution.yaml`)).toBe(true);
     expect(existsSync(`${root}/.constitution/product/capabilities.yaml`)).toBe(true);
     expect(existsSync(`${root}/.constitution/prd`)).toBe(false);
+  });
+});
+
+describe("STR-009 on reconciliation reports", () => {
+  const report = (entry: string) => `date: "2026-09-02"\ncommit: "0000000"\nepics: [B]\nrouted:\n  - { ${entry} item: CAP-001 wording, from: B }\nproposed_decisions: []\ncandidate_terms: []\n`;
+
+  for (const [label, entry, pointer] of [
+    ["stage: prd", "stage: prd,", "/routed/0/stage"],
+    ["directory: prd", "stage: architecture, directory: prd,", "/routed/0/directory"],
+  ] as const) {
+    test(`rejects ${label} in a numbered reconciliation report under schema version 2`, () => {
+      const root = copyOf("valid");
+      const file = ".constitution/reports/2026-09-02-reconciliation-2.yaml";
+      writeFileSync(join(root, file), report(entry));
+      const findings = validate(root).filter((f) => f.id === "STR-009");
+      expect(findings).toHaveLength(1);
+      expect(findings[0]).toMatchObject({ severity: "error", file, pointer, message: expect.stringContaining(label) });
+    });
+  }
+
+  test("does not fire on a schema version 1 layout, which stops at STR-008", () => {
+    const root = copyOf("legacy-prd");
+    renameSync(`${root}/.constitution/prd`, `${root}/.constitution/product`);
+    expect(validate(root).some((f) => f.id === "STR-009")).toBe(false);
   });
 });
 
@@ -270,7 +304,7 @@ describe("--dry-run and --json", () => {
     expect(existsSync(`${root}/.constitution/prd`)).toBe(true);
   });
 
-  test("--json prints the five arrays, each item with a path", () => {
+  test("--json prints the five layout arrays and post-move validation findings", () => {
     const root = copyOf("legacy-prd");
     const r = run(["migrate-layout", "--json"], root);
     const summary = JSON.parse(r.stdout.toString());
@@ -281,7 +315,25 @@ describe("--dry-run and --json", () => {
     }
     expect(summary.rewritten_machine_references[0]).toMatchObject({ line: expect.any(Number), field: expect.any(String), before: expect.any(String), after: expect.any(String) });
     expect(summary.external_references[0]).toMatchObject({ path: "AGENTS.md", line: 5 });
+    expect(Array.isArray(summary.post_move_validation)).toBe(true);
     expect(r.stderr.toString()).toBe("");
+  });
+
+  test("--dry-run validates the would-be migrated tree, reports its findings separately, and touches nothing", () => {
+    const root = copyOf("legacy-prd");
+    const spike = ".constitution/spikes/SPK-FIX-B001.md";
+    writeFileSync(join(root, spike), read(root, spike) + "\nThe fix should take 3 days.\n");
+    const before = snapshot(root);
+    const dry = run(["migrate-layout", "--dry-run", "--json"], root);
+    expect(dry.exitCode).toBe(0);
+    expect(snapshot(root)).toEqual(before);
+    const plan = JSON.parse(dry.stdout.toString());
+    expect(plan.post_move_validation).toContainEqual(expect.objectContaining({ id: "TSK-010", severity: "error" }));
+    const human = run(["migrate-layout", "--dry-run"], root);
+    expect(human.exitCode).toBe(0);
+    expect(human.stdout.toString()).toContain("post-move validate findings");
+    expect(human.stdout.toString()).toContain("TSK-010");
+    expect(snapshot(root)).toEqual(before);
   });
 
   test("never creates a commit", () => {

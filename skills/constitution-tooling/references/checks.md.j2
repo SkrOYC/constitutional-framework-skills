@@ -22,6 +22,7 @@ Every finding `validate` prints carries one of these ids. Severity is fixed per 
 | STR-006 | error / warning | A research file is not markdown (error) or has no front matter owner (warning). `research/README.md` is exempt from both |
 | STR-007 | error | An active epic uses the reserved id `OD`, which names spikes owned by a register entry |
 | STR-008 | error | The Stage 1 layout is legacy or ambiguous: `.constitution/` has only the pre-v0.1.0 `prd/` directory (legacy), or both `prd/` and `product/` (ambiguous). `validate` stops at this one finding and returns nothing else, so the missing-file and unknown-record errors a stale layout would cascade into never appear; it checks nothing further until the layout is current. For a legacy layout the message gives the exact `migrate-layout --root <repo>` command to run; an ambiguous layout has to be resolved by hand first, because `migrate-layout` refuses while both exist. `render`, `derive`, `reconcile`, `init`, `migrate`, `format`, and `check-plan` refuse with the same message and exit 2 rather than read the tree |
+| STR-009 | error | Under `schema_version: 2`, a reconciliation report (`<date>-reconciliation.yaml`, or `<date>-reconciliation-<N>.yaml` for a later run the same day) carries `stage: prd` or `directory: prd`. These reports are live: their routed stage enum sends work to the next stage pass, so a legacy `prd` value means a layout migration missed the file. The pointer names the field. A schema version 1 layout stops at STR-008 before any content check runs |
 
 ## Versions
 
