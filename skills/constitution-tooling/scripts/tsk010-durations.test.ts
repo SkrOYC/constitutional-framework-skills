@@ -690,4 +690,64 @@ describe("TSK-010 declared product durations in spikes", () => {
       expect(findings.some((x) => x.id === "TSK-010" && x.message.includes("carries a time unit"))).toBe(true);
     });
   }
+
+  // Seventh review F1: quoted, tagged, anchored, aliased, and explicit keys can override a decoded key that Bun YAML
+  // keeps last while the raw scanner sees the first, so front matter declaring product_durations must use plain keys,
+  // each once, and any violation excuses nothing.
+  const HIDDEN = LITERAL.replace("30 months", "30\\u0020months");
+  const KEY_ERROR = "front matter that declares product_durations must use plain keys, each once";
+  const expectKeyErrorAndBodyMatch = (content: string) => {
+    const findings = rawSpikeFindings(content);
+    expect(findings.some((x) => x.id === "TSK-010" && x.message.includes(KEY_ERROR))).toBe(true);
+    expect(findings.some((x) => x.id === "TSK-010" && x.message.includes('spike carries a time unit ("30 months")'))).toBe(true);
+  };
+  const blockEntry = (indent: string) => `${indent}- literal: "${HIDDEN}"\n${indent}  source: NFC-02\n`;
+  const flowEntry = `[{ literal: "${HIDDEN}", source: NFC-02 }]`;
+
+  test("an escaped duplicate literal key is a declaration error and excuses nothing", () => {
+    expectKeyErrorAndBodyMatch(`---\nproduct_durations:\n${blockEntry("  ")}    "lit\\u0065ral": "released within the 30 \\\n      months before the Release"\n---\n\n${REPORT}`);
+  });
+
+  test("a tagged duplicate literal key is a declaration error and excuses nothing", () => {
+    expectKeyErrorAndBodyMatch(`---\nproduct_durations:\n${blockEntry("  ")}    !!str literal: "released within the 30 \\\n      months before the Release"\n---\n\n${REPORT}`);
+  });
+
+  test("an anchored duplicate literal key is a declaration error and excuses nothing", () => {
+    expectKeyErrorAndBodyMatch(`---\nproduct_durations:\n${blockEntry("  ")}    &k literal: "released within the 30 \\\n      months before the Release"\n---\n\n${REPORT}`);
+  });
+
+  const DUPLICATE_PRODUCT_KEYS: [string, string][] = [
+    ["tagged", `!!str product_durations:\n${blockEntry("  ")}`],
+    ["anchored", `&k product_durations:\n${blockEntry("  ")}`],
+    ["escaped quoted", `"product\\u005fdurations":\n${blockEntry("  ")}`],
+    ["tagged flow", `!!str product_durations: ${flowEntry}\n`],
+    ["anchored flow", `&k product_durations: ${flowEntry}\n`],
+    ["escaped quoted flow", `"product\\u005fdurations": ${flowEntry}\n`],
+  ];
+  for (const [label, second] of DUPLICATE_PRODUCT_KEYS) {
+    test(`a duplicate product_durations key through a ${label} spelling is a declaration error and excuses nothing`, () => {
+      expectKeyErrorAndBodyMatch(`---\nproduct_durations:\n${blockEntry("  ")}${second}---\n\n${REPORT}`);
+    });
+  }
+
+  const MULTILINE_FLOW_VALUE = `"released within the 30 \\\n      months before the Release"`;
+  const FLOW_KEY_PROBES: [string, string][] = [
+    ["escaped duplicate literal key", `product_durations: [{ literal: "${HIDDEN}", source: NFC-02, "lit\\u0065ral": "${HIDDEN}" }]`],
+    ["tagged duplicate literal key", `product_durations: [{ literal: "${HIDDEN}", source: NFC-02, !!str literal: "${HIDDEN}" }]`],
+    ["multiline quoted duplicate literal key", `product_durations: [{ literal: "${HIDDEN}", source: NFC-02, "lit\\u0065ral": ${MULTILINE_FLOW_VALUE} }]`],
+    ["block first, flow quoted override", `product_durations:\n${blockEntry("  ")}"product\\u005fdurations": ${flowEntry}`],
+    ["flow first, block quoted override", `product_durations: ${flowEntry}\n"product\\u005fdurations":\n${blockEntry("  ")}`],
+    ["block first, flow multiline quoted override", `product_durations:\n${blockEntry("  ")}"product\\u005fdurations": [{ literal: ${MULTILINE_FLOW_VALUE}, source: NFC-02 }]`],
+    ["flow escaped key, tagged escaped override", `product_durations: [{ literal: "${HIDDEN}", source: NFC-02, !!str "lit\\u0065ral": ${MULTILINE_FLOW_VALUE} }]`],
+  ];
+  for (const [label, declaration] of FLOW_KEY_PROBES) {
+    test(`flow/block mix with ${label} is a declaration error and excuses nothing`, () => {
+      expectKeyErrorAndBodyMatch(`---\n${declaration}\n---\n\n${REPORT}`);
+    });
+  }
+
+  test("valid declarations with one plain literal and source per entry still pass", () => {
+    expect(rawSpikeFindings(`---\nproduct_durations:\n${blockEntry("  ")}${blockEntry("  ")}---\n\n${REPORT}`)).toEqual([]);
+    expect(rawSpikeFindings(`---\nproduct_durations: [{ literal: "${LITERAL}", source: NFC-02 }, { literal: "${LITERAL}", source: NFC-02 }]\n---\n\n${REPORT}`)).toEqual([]);
+  });
 });
