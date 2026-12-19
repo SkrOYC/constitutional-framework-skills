@@ -632,6 +632,35 @@ describe("TSK-010 declared product durations in spikes", () => {
     expect(rawSpikeFindings(line(LITERAL))).toEqual([]);
   });
 
+  test("single-line quoted and plain flow literals pass", () => {
+    const line = (value: string) => `---\nproduct_durations: [{ literal: ${value}, source: NFC-02 }]\n---\n\n${REPORT}`;
+    expect(rawSpikeFindings(line(JSON.stringify(LITERAL)))).toEqual([]);
+    expect(rawSpikeFindings(line(`'${LITERAL}'`))).toEqual([]);
+    expect(rawSpikeFindings(line(LITERAL))).toEqual([]);
+  });
+
+  // Sixth review P2: a node property or alias on a literal value is a declaration error and excuses nothing.
+  const PROPERTY_VALUES: { label: string; value: string; unit: string }[] = [
+    { label: "tag", value: `!3weeks ${LITERAL}`, unit: "3weeks" },
+    { label: "anchor", value: `&3weeks ${LITERAL}`, unit: "3weeks" },
+    { label: "tag and anchor", value: `!x &3weeks ${LITERAL}`, unit: "3weeks" },
+    { label: "standard tag", value: `!!str ${LITERAL}`, unit: "30 months" },
+    { label: "tagged quoted scalar", value: `!3weeks ${JSON.stringify(LITERAL)}`, unit: "3weeks" },
+  ];
+  const LITERAL_FRONTS: [string, (value: string) => string][] = [
+    ["block", (value) => `---\nproduct_durations:\n  - literal: ${value}\n    source: NFC-02\n---\n\n${REPORT}`],
+    ["flow", (value) => `---\nproduct_durations: [{ literal: ${value}, source: NFC-02 }]\n---\n\n${REPORT}`],
+  ];
+  for (const [style, front] of LITERAL_FRONTS) {
+    for (const { label, value, unit } of PROPERTY_VALUES) {
+      test(`a ${style} literal with a ${label} is a declaration error and reports the time unit`, () => {
+        const findings = rawSpikeFindings(front(value));
+        expect(findings.some((x) => x.id === "TSK-010" && x.message.includes("literal must be a plain or quoted single-line scalar without tags or anchors"))).toBe(true);
+        expect(findings.some((x) => x.id === "TSK-010" && x.message.includes(`spike carries a time unit ("${unit}")`))).toBe(true);
+      });
+    }
+  }
+
   test("a trailing comment after a quoted literal is reported", () => {
     const content = `---\nproduct_durations:\n  - literal: ${JSON.stringify(LITERAL)} # the follow-up needs 3 weeks\n    source: NFC-02\n---\n\n${REPORT}`;
     const findings = rawSpikeFindings(content);

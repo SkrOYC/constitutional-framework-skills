@@ -157,12 +157,12 @@ interface DeclarationCheck {
 interface DeclarationOptions {
   /** Report malformed declaration entries as problems; tickets leave their shape to the epic schema. */
   reportShape?: boolean;
-  /** False when the entry's raw `literal:` is a block scalar or spans lines, which only a spike's raw front matter shows. */
-  singleLine?: (index: number) => boolean;
+  /** Declaration error for the entry's raw `literal:` form, or null when it is a usable plain or quoted single-line scalar. */
+  literalProblem?: (index: number) => string | null;
 }
 
 function checkDeclarations(list: unknown, evidence: string, label: string, where: string, ctx: DurationContext, opts: DeclarationOptions = {}): DeclarationCheck {
-  const { reportShape = false, singleLine } = opts;
+  const { reportShape = false, literalProblem } = opts;
   const valid: DeclarationCheck["valid"] = [];
   const problems: string[] = [];
   if (list === undefined) return { valid, problems };
@@ -187,7 +187,8 @@ function checkDeclarations(list: unknown, evidence: string, label: string, where
       return; // the epic schema reports the shape for tickets
     }
     const d: Declared = { literal: record.literal, source: record.source };
-    if (singleLine && !singleLine(i)) { problems.push(`${labelAt} literal must be a single-line scalar`); return; }
+    const literalError = literalProblem ? literalProblem(i) : null;
+    if (literalError) { problems.push(`${labelAt} ${literalError}`); return; }
     const units = durationsIn(d.literal);
     if (!units.length) { problems.push(`${labelAt} literal "${d.literal}" states no duration`); return; }
     const rest = d.literal.replace(NUM_UNIT_G, " ").replace(/[^\p{L}]+/gu, " ").trim();
@@ -315,25 +316,55 @@ function flowCollectionEnd(content: string, start: number, end: number): number 
   return end;
 }
 
-/** Content span of a single-line scalar `literal:` value, or null when the literal is a block scalar or spans lines. */
-interface LiteralForm {
-  span: OffsetSpan | null;
-  /** Raw scalar text that decodes to the value, set only with `span`. */
-  raw: string | null;
-}
+/** A `literal:` value: a plain or quoted single-line scalar, a block or multi-line value, or a node property or alias. */
+type LiteralForm =
+  | { kind: "scalar"; span: OffsetSpan; value: string }
+  | { kind: "multiline" }
+  | { kind: "property" };
 
-const NOT_SINGLE_LINE: LiteralForm = { span: null, raw: null };
+const NOT_SINGLE_LINE: LiteralForm = { kind: "multiline" };
+const NODE_PROPERTY: LiteralForm = { kind: "property" };
+const startsWithNodeProperty = (first: string) => first === "!" || first === "&" || first === "*";
+
+/** Offset of the first flow separator after a `literal:` value that carries node properties or an alias. */
+function flowPropertyEnd(content: string, start: number, end: number): number {
+  let p = start;
+  while (p < end) {
+    while (p < end && /[ \t]/.test(content[p])) p++;
+    if (p >= end) return end;
+    const c = content[p];
+    if (startsWithNodeProperty(c)) {
+      p++;
+      while (p < end && !/[\s,[\]{}]/.test(content[p])) p++;
+      continue;
+    }
+    if (c === "#") return p;
+    if (c === '"' || c === "'") return quoteEnd(content, p, end);
+    let q = p;
+    while (q < end) {
+      const d = content[q];
+      if (d === "," || d === "}" || d === "]" || d === "\n") break;
+      if (d === "#" && q > p && /[ \t]/.test(content[q - 1])) break;
+      q++;
+    }
+    return q;
+  }
+  return end;
+}
 
 function flowLiteralForm(content: string, start: number, end: number): { form: LiteralForm; next: number } {
   let p = start;
   while (p < end && /[ \t]/.test(content[p])) p++;
   if (p >= end) return { form: NOT_SINGLE_LINE, next: end };
   const c = content[p];
+  if (startsWithNodeProperty(c)) return { form: NODE_PROPERTY, next: flowPropertyEnd(content, p, end) };
   if (c === '"' || c === "'") {
     const close = quoteEnd(content, p, end);
     const raw = content.slice(p, close);
     if (raw.includes("\n")) return { form: NOT_SINGLE_LINE, next: close };
-    return { form: { span: [p + 1, close - 1], raw }, next: close };
+    const value = decodeRawLiteral(raw);
+    if (value === null) return { form: NOT_SINGLE_LINE, next: close };
+    return { form: { kind: "scalar", span: [p + 1, close - 1], value }, next: close };
   }
   let q = p;
   while (q < end) {
@@ -344,7 +375,7 @@ function flowLiteralForm(content: string, start: number, end: number): { form: L
   }
   const raw = content.slice(p, q).replace(/[ \t]+$/, "");
   if (!raw) return { form: NOT_SINGLE_LINE, next: q };
-  return { form: { span: [p, p + raw.length], raw }, next: q };
+  return { form: { kind: "scalar", span: [p, p + raw.length], value: raw }, next: q };
 }
 
 function flowLiteralForms(content: string, start: number, end: number): LiteralForm[] {
@@ -487,6 +518,11 @@ function blockLiteralForms(content: string, start: number, end: number): Literal
     const value = m[4] ?? "";
     const valueStart = bodyStart + (m[0].length - value.length);
     const keyIndent = bodyStart - lineStart;
+    if (startsWithNodeProperty(value[0] ?? "")) {
+      forms.push(NODE_PROPERTY);
+      if (plainContinues(content, nextLine, end, keyIndent)) pos = skipIndentedBody(content, nextLine, end, keyIndent);
+      continue;
+    }
     if (/^[|>]/.test(value)) {
       forms.push(NOT_SINGLE_LINE);
       pos = skipIndentedBody(content, nextLine, end, keyIndent);
@@ -499,7 +535,8 @@ function blockLiteralForms(content: string, start: number, end: number): Literal
         pos = lineStartAfter(content, close, end);
         continue;
       }
-      forms.push({ span: [valueStart + 1, close - 1], raw: content.slice(valueStart, close) });
+      const valueDecoded = decodeRawLiteral(content.slice(valueStart, close));
+      forms.push(valueDecoded === null ? NOT_SINGLE_LINE : { kind: "scalar", span: [valueStart + 1, close - 1], value: valueDecoded });
       continue;
     }
     const commentAt = value.search(/[ \t]#/);
@@ -509,7 +546,7 @@ function blockLiteralForms(content: string, start: number, end: number): Literal
       pos = skipIndentedBody(content, nextLine, end, keyIndent);
       continue;
     }
-    forms.push({ span: [valueStart, valueStart + plain.length], raw: plain });
+    forms.push({ kind: "scalar", span: [valueStart, valueStart + plain.length], value: plain });
   }
   return forms;
 }
@@ -540,34 +577,37 @@ function decodeRawLiteral(raw: string): string | null {
 }
 
 interface SpikeLiteralSpans {
-  /** Whether declaration entry `index` writes its `literal` as a single-line scalar on the `literal:` line. */
-  isSingleLine(index: number): boolean;
-  /** Content span of that scalar, or null when the entry is not single-line. */
+  /** Content span of declaration entry `index`'s scalar, or null when it cannot excuse a duration. */
   span(index: number): OffsetSpan | null;
+  /** Declaration error for entry `index`'s raw `literal:` form, or null when it is a usable single-line scalar. */
+  problem(index: number): string | null;
 }
 
 /**
- * Pairs each front matter declaration with its raw `literal:` form, so a block scalar or a literal spanning lines is
- * rejected and only a single-line scalar's own content can excuse a duration. Forms are paired by position when the
- * counts agree and by decoded value otherwise; a form whose raw text does not decode to the declared literal is not a
- * single-line scalar for that entry.
+ * Pairs each front matter declaration with its raw `literal:` form, so a block scalar, a literal spanning lines, or a
+ * value carrying a node property or alias is rejected and only a plain or quoted single-line scalar whose own raw text
+ * equals the declared literal can excuse a duration. Forms are paired by position when the counts agree and by scalar
+ * value otherwise.
  */
 function spikeLiterals(content: string, declarations: unknown[]): SpikeLiteralSpans {
   const forms = literalForms(content);
   const spans: (OffsetSpan | null)[] = declarations.map(() => null);
+  const problems: (string | null)[] = declarations.map(() => null);
   const byPosition = forms.length === declarations.length;
   const used = new Set<number>();
   declarations.forEach((entry, i) => {
     const record = entry && typeof entry === "object" && !Array.isArray(entry) ? (entry as Record<string, unknown>) : null;
     const literal = record && typeof record.literal === "string" ? record.literal : null;
     if (literal === null) return;
-    const at = byPosition ? i : forms.findIndex((f, j) => !used.has(j) && f.raw !== null && decodeRawLiteral(f.raw) === literal);
-    if (at === -1) return;
+    const at = byPosition ? i : forms.findIndex((f, j) => !used.has(j) && f.kind === "scalar" && f.value === literal);
+    if (at === -1) { problems[i] = "literal must be a single-line scalar"; return; }
     used.add(at);
     const form = forms[at];
-    if (form.span && form.raw !== null && decodeRawLiteral(form.raw) === literal) spans[i] = form.span;
+    if (form.kind === "property") { problems[i] = "literal must be a plain or quoted single-line scalar without tags or anchors"; return; }
+    if (form.kind === "multiline" || form.value !== literal) { problems[i] = "literal must be a single-line scalar"; return; }
+    spans[i] = form.span;
   });
-  return { isSingleLine: (i) => spans[i] !== null, span: (i) => spans[i] };
+  return { problem: (i) => problems[i] ?? null, span: (i) => spans[i] ?? null };
 }
 
 /** First time unit in raw spike text outside the excused spans. */
@@ -585,10 +625,12 @@ function scanRawSpikeText(text: string, excused: OffsetSpan[]): string | null {
  * Checks one spike report for TSK-010. The whole raw file is scanned as on master, CRLF normalized to LF. Front matter
  * is recognized only when it opens and closes with `---` and parses as a mapping; a leading thematic break or other
  * untyped front matter declares nothing and reports no shape error. A valid `product_durations` entry uses the ticket
- * declaration rules and accepts only `literal` and `source`, written as a single-line scalar on the `literal:` line:
- * a block scalar (`|`, `>`) or a literal spanning lines is a declaration error and excuses nothing. A match is excused
- * only inside a valid declaration's single-line `literal:` scalar in the front matter, or inside a quoted span of the
- * body that matches a valid declared literal.
+ * declaration rules and accepts only `literal` and `source`, written as a plain or quoted single-line scalar on the
+ * `literal:` line with nothing else in the raw value: a block scalar (`|`, `>`), a literal spanning lines, or a value
+ * carrying a node property or alias (`!tag`, `&anchor`, `!!str`, `*alias`) is a declaration error and excuses nothing.
+ * A match is excused only inside a valid declaration's `literal:` scalar in the front matter, when the scalar's own
+ * raw text equals the declared literal (escapes decoded only for comparison when quoted), or inside a quoted span of
+ * the body that matches a valid declared literal.
  */
 export function checkSpikeDurations(raw: string, path: string, ctx: DurationContext): { match: string | null; problems: string[] } {
   const text = raw.replace(/\r\n/g, "\n");
@@ -597,7 +639,7 @@ export function checkSpikeDurations(raw: string, path: string, ctx: DurationCont
   const frontMatter = fm?.data ?? null;
   const declarations = frontMatter && Object.prototype.hasOwnProperty.call(frontMatter, "product_durations") ? frontMatter.product_durations : undefined;
   const literals = fm && Array.isArray(declarations) ? spikeLiterals(fm.content, declarations) : null;
-  const declared = checkDeclarations(declarations, body, "product_durations", "the spike report", ctx, { reportShape: true, singleLine: (i) => literals?.isSingleLine(i) ?? false });
+  const declared = checkDeclarations(declarations, body, "product_durations", "the spike report", ctx, { reportShape: true, literalProblem: (i) => literals?.problem(i) ?? null });
   const problems = [...declared.problems];
   if (!fm) return { match: scanDeclaredDurations(body, declared.valid), problems };
   const excused: OffsetSpan[] = declared.valid
