@@ -5,4 +5,4 @@ metadata:
   family: 'ai-project-development-framework'
   stage: 'execution'
   artifact: 'review findings returned to the epic lead'
-  version: '0.2.0'
+  version: '0.3.0'
