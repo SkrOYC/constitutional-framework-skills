@@ -12,7 +12,7 @@ import { LayoutMigrationError, formatLayoutMigration, migrateLayout } from "./li
 import { reconcile } from "./lib/reconcile.ts";
 import { derive, formatDerive } from "./lib/derive.ts";
 import { checkPlan } from "./lib/plan.ts";
-import { nextEpicIds, usedEpicIds } from "./lib/epic-id.ts";
+import { nextEpicIds, takenEpicIds } from "./lib/epic-id.ts";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { formatYamlFile } from "./lib/yaml.ts";
 
@@ -278,7 +278,7 @@ if (import.meta.main) {
           if (!/^[1-9][0-9]*$/.test(raw)) { console.error("next-epic-id: --count must be a positive integer"); process.exit(2); }
           count = Number(raw);
         }
-        const ids = nextEpicIds(usedEpicIds(loadModel(root).epics), count);
+        const ids = nextEpicIds(takenEpicIds(loadModel(root)), count);
         console.log(json ? JSON.stringify(ids, null, 2) : ids.join("\n"));
         process.exit(0);
       } catch (error: unknown) {
