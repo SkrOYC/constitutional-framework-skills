@@ -6,4 +6,4 @@ metadata:
   stage: 'execution'
   artifact: 'an epic plan file when standalone | milestone commits | the epic file''s status, deviations, decisions, and closeout | a review-clean pull request'
   upstream: '.constitution/tasks/ | .constitution/tech-spec/ | .constitution/architecture/ | .constitution/product/ | an epic plan file'
-  version: '0.3.0'
+  version: '0.4.0'

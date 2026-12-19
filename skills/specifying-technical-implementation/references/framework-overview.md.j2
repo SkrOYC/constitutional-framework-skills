@@ -185,7 +185,7 @@ A change that alters no product scope and no logical boundary may take the **pat
 
 ## Epics, tickets, and waves
 
-Epics are the dependency nodes. Each declares what it depends on, the paths it owns, and the tech-spec files it may propose patches to. Tickets depend only on tickets in the same epic; a cross-epic need is an epic dependency. Waves are not written: `render` derives them as the layers of the epic graph, split wherever two epics in a layer overlap in scope, and a wave of one is a serial segment. Split an epic when the parts are scope-disjoint and the split widens a wave or shortens the longest chain; the rendered file prints both numbers.
+Epics are the dependency nodes. Each declares what it depends on, the coarse ownership areas it owns (`scope.paths` at the granularity concurrency needs, not an exhaustive file inventory), and the tech-spec files it may propose patches to. Tickets depend only on tickets in the same epic; a cross-epic need is an epic dependency, and ticket `scope.in` paths are optional advisory hints for the worker, not contracts. Waves are not written: `render` derives them as the layers of the epic graph, split wherever two epics in a layer overlap in scope, and a wave of one is a serial segment. Split an epic when the parts are scope-disjoint and the split widens a wave or shortens the longest chain; the rendered file prints both numbers.
 
 An active out-of-band prerequisite blocks dependent in-band epics and their transitive dependents from scheduled waves. Missing, cyclic, or conflicting prerequisites also block affected work. Valid out-of-band dependencies remain in longest-chain analysis; invalid chains are excluded and reported.
 

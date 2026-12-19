@@ -508,10 +508,11 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
       if (acr && d.id && !new RegExp(`^${acr}-${d.id}[0-9]{3}$`).test(String(t.id))) out.push(f("TSK-001", "error", e.path, `${t.id} must be ${acr}-${d.id}NNN`, p));
       tgraph.set(t.id, t.depends_on ?? []);
       (t.depends_on ?? []).forEach((dep: string) => { if (!ids.has(dep)) out.push(f("TSK-002", "error", e.path, `${t.id} depends on ${dep}, which is not in this epic; cross-epic needs are epic dependencies`, `${p}/depends_on`)); });
-      const inScope: string[] = t.scope?.in ?? [];
+      const inScope: string[] = Array.isArray(t.scope?.in) ? t.scope.in.filter((x: unknown): x is string => typeof x === "string") : [];
+      const epicPaths: string[] = Array.isArray(d.scope?.paths) ? d.scope.paths.filter((x: unknown): x is string => typeof x === "string") : [];
       for (const s of inScope) {
-        const okPath = (d.scope?.paths ?? []).some((root: string) => overlaps(s, root)) || (t.type === "Spike" && s.startsWith(".constitution/spikes"));
-        if (!okPath) out.push(f("TSK-004", "error", e.path, `${t.id} scope ${s} is outside the epic's declared paths`, `${p}/scope/in`));
+        const okPath = epicPaths.some((root: string) => overlaps(s, root)) || (t.type === "Spike" && s.startsWith(".constitution/spikes"));
+        if (!okPath) out.push(f("TSK-004", "info", e.path, `${t.id} advisory scope.in path ${s} is outside the epic's declared paths`, `${p}/scope/in`));
       }
       if (t.verification?.command && guidelinesCmds.size && !guidelinesCmds.has(t.verification.command)) out.push(f("TSK-005", "error", e.path, `${t.id} verification command "${t.verification.command}" is not quoted from guidelines`, `${p}/verification`));
       if (t.type === "Spike") {

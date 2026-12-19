@@ -45,7 +45,7 @@ For ticket acceptance, read its declared mode and evidence body; Gherkin is one 
 
 Before filing findings, read deferred scope, accepted tradeoffs, existing obligation owners, and reasoned dismissals, and do not re-file an accepted preference as a defect. If a deferral leaves a concrete correctness or acceptance defect, explain the affected behavior and why the accepted ruling does not cover it.
 
-Compare the cumulative change with ticket scope, owned paths, contracts, and authorized deviations. Routine implementation adaptations within the approved envelope need no new wave amendment; flag real scope expansion or out-of-authority changes with their consequence instead of treating every incidental file as a blocker.
+Compare the cumulative change with the epic's owned areas, concurrent sibling areas, contracts, and recorded deviations. Editing files an outcome needs inside the epic's declared ownership area is ordinary work and needs no deviation, even if ticket `scope.in` was omitted or partial; touching an area no concurrent epic owns is recorded in `deviations`, not blocked. Flag touching another concurrent epic's owned area, real capability/contract expansion, or out-of-authority changes with their consequence instead of treating incidental files as blockers.
 
 ## Investigate applicable categories
 

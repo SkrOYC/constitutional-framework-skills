@@ -85,7 +85,7 @@ Every finding `validate` prints carries one of these ids. Severity is fixed per 
 | TSK-001 | error | A ticket id is not `<ACRONYM>-<EPIC><NNN>` for its epic |
 | TSK-002 | error | A ticket depends on a ticket outside its epic, or ticket dependencies form a cycle |
 | TSK-003 | error | An epic depends on an unknown epic, cites an unknown capability, or epic dependencies form a cycle |
-| TSK-004 | error | A ticket's in-scope path is outside its epic's declared paths |
+| TSK-004 | info | Advisory notice: a ticket's optional `scope.in` hint path is outside its epic's declared `scope.paths`. Ticket `scope` and `scope.in` are optional hints, not contracts; epic `scope.paths` carries area-level concurrency ownership (TSK-009). |
 | TSK-005 | error | A ticket's verification command is not quoted from guidelines |
 | TSK-006 | error / warning | Spike ticket without a spike id or with a missing spike file, a non-spike with a spike id, a ticket carrying a decision-owned (`OD`) spike id, or an unknown closed decision. A missing spike file is an error for active and newly closing epics and a warning for previously archived ones. |
 | TSK-007 | error | A ticket cites an unknown flow |

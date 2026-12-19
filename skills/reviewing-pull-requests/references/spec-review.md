@@ -27,7 +27,7 @@ Decide the load-bearing assumptions with the router's change-type proof and evid
 
 Treat milestone evidence as scoped implementation proof, and independently examine cumulative interactions, integration with the captured base, compatibility, and final PR claims.
 
-Compare requested outcomes with actual changes, flagging unauthorized capability or contract expansion, missing acceptance behavior, and boundary changes. Routine execution regrouping or incidental corrections inside the approved envelope need no wave amendment; review recorded scope deviations in context.
+Compare requested outcomes with actual changes, flagging unauthorized capability or contract expansion, concurrent-epic area collisions, missing acceptance behavior, and boundary changes. Editing files an outcome needs inside the epic's declared ownership area needs no deviation, and edits in an area no concurrent epic owns are recorded in `deviations` rather than blocked; review recorded deviations in context.
 
 Read accepted decisions, deferred obligations and their owners, and prior dismissals, and do not re-file an accepted preference. If a known gap causes a concrete defect outside the accepted ruling, explain the trigger and violated requirement.
 
