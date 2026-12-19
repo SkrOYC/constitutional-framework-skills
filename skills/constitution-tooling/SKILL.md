@@ -18,6 +18,8 @@ One CLI, run from the skills directory against any repository, so it never enter
 bun run {% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/scripts/cli.ts <command> --root <repo> [--json]
 ```
 
+Run `--help` or `-h` with no command to print the command list, or after a command to print that command's usage and accepted flags; either exits 0 without running anything. An unknown flag, including a misspelled one, or a value-taking flag given no value prints an error naming the flag and that command's usage and exits 2 before doing work.
+
 Facts that something reads mechanically live in YAML files validated by the schemas under `assets/schemas/`; prose lives in markdown, with front matter where one fact must be read. `references/layout.md` lists every file, its schema, and its writer; `references/checks.md` lists every check id `validate` can print. Stage skills hand the relevant schema to the agent writing a file as its output contract.
 
 {% if harness.id == "codex" %}For communication with Claude in any role, read [Coordinate Codex and Claude](references/codex-claude-bridge.md); the bundled `scripts/ccbridge.ts` provides the persistent inbox, explicit-address sends, one-hour blocking waits, and read acknowledgments. Keep sending and receiving active together throughout an exchange. Never poll the outer wrapper; keep both tool layers blocked for the pending receive window.
@@ -94,7 +96,7 @@ A project may downgrade a check to info by listing it under `exceptions` in `con
 
 ## Migrating the pre-v0.1.0 Stage 1 layout
 
-A repository with `.constitution/prd/` (schema v1) is a legacy layout: every command but `migrate-layout` stops with STR-008. Run `migrate-layout --root <repo> --dry-run`, read the classification, run it without `--dry-run`, then `validate` (a markdown-only constitution runs `migrate` next, as a separate step). The command never commits; the layout change belongs in its own constitution-only commit, and the references it only reports outside `.constitution/` belong in separate commits. [references/layout.md](references/layout.md) lists what it rewrites and what it preserves.
+A repository with `.constitution/prd/` (schema v1) is a legacy layout: every command but `migrate-layout` stops with STR-008. Run `migrate-layout --root <repo> --dry-run` (add `--help` to print its usage without touching the tree), read the classification, run it without `--dry-run`, then `validate` (a markdown-only constitution runs `migrate` next, as a separate step). The command never commits; the layout change belongs in its own constitution-only commit, and the references it only reports outside `.constitution/` belong in separate commits. [references/layout.md](references/layout.md) lists what it rewrites and what it preserves.
 
 ## Migrating an existing constitution
 
