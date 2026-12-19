@@ -154,7 +154,7 @@ describe("reconcile decision rulings", () => {
     const found = validate(root).filter((finding) => finding.id === "YAML-002");
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ severity: "error", file: ".constitution/tasks/epics/EPIC-C-checking.yaml" });
-    expect(found[0].message).toContain('"Approved in (PR"');
+    expect(found[0].message).toContain('"ref: Approved in (PR #166)"');
     expect(found[0].message).toMatch(/line \d+/);
     initialize(root);
     const before = snapshot(root);
@@ -171,6 +171,16 @@ describe("reconcile decision rulings", () => {
     expect(accepted.exitCode).toBe(0);
     expect(readDecisions(root).find((entry) => entry.id === decision.id)?.ruling).toEqual(ruling);
     expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+  }));
+
+  test("refuses a written value that does not round-trip and leaves tree, index, and history unchanged", () => withFixture((root, decision) => {
+    const ruling = { ref: "PR #123", date: DATE, summary: "Local targets only.", chosen: "Local only" };
+    closeout(root, "C", [{ ...ruled(decision), ruling }]);
+    initialize(root);
+    const before = snapshot(root);
+    const serializeYaml = (value: unknown) => toBlockYaml(value).replaceAll('"PR #123"', "PR #123");
+    expect(() => reconcile(root, { date: DATE, serializeYaml })).toThrow(/round-trip mismatch in \.constitution\/reports\/open-decisions\.yaml: at \/decisions\/\d+\/ruling\/ref wrote "PR #123", read back "PR"/);
+    expect(snapshot(root)).toEqual(before);
   }));
 
   test("reports a new ruled decision as closed rather than proposed", () => withFixture((root, decision) => {

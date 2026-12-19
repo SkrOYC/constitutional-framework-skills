@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { validate } from "./cli.ts";
 import { toBlockYaml } from "./lib/yaml.ts";
 
@@ -1730,7 +1731,8 @@ describe("plain scalar truncation by numeric comments", () => {
       expect(dataFindings).toHaveLength(1);
       expect(dataFindings[0]).toMatchObject({ severity: "error", file: ".constitution/tasks/epics/EPIC-C-checking.yaml" });
       expect(dataFindings[0].message).toMatch(/^line 2: /);
-      expect(dataFindings[0].message).toContain('"Link checking (PR"');
+      expect(dataFindings[0].message).toContain('"name: Link checking (PR #166)"');
+      expect(dataFindings[0].message).toContain("Quote the value");
       writeFileSync(epicPath, epic.replace(name!, 'name: "Link checking (PR #166)"'));
       expect(validate(dir).some((x) => x.id === "YAML-002")).toBe(false);
       writeFileSync(epicPath, epic);
@@ -1742,7 +1744,7 @@ describe("plain scalar truncation by numeric comments", () => {
       const frontMatterFindings = validate(dir).filter((x) => x.id === "YAML-002");
       expect(frontMatterFindings).toHaveLength(1);
       expect(frontMatterFindings[0]).toMatchObject({ severity: "error", file: ".constitution/tech-spec/guidelines.md" });
-      expect(frontMatterFindings[0].message).toContain('"Approved in (PR"');
+      expect(frontMatterFindings[0].message).toContain('"commit_convention: Approved in (PR #166)"');
       expect(frontMatterFindings[0].message).toMatch(/^line \d+: /);
       writeFileSync(guidelinesPath, guidelines.replace(convention!, 'commit_convention: "Approved in (PR #166)"'));
       expect(validate(dir).some((x) => x.id === "YAML-002")).toBe(false);
@@ -1798,6 +1800,23 @@ describe("plain scalar truncation by numeric comments", () => {
       { line: 4, value: "follow up in", comment: "#45" },
       { line: 7, value: "plain text", comment: "#12" },
     ]);
+  });
+
+  test("treats plain mapping keys containing # as keys, not scalar values", async () => {
+    const { cpSync } = await import("node:fs");
+    const { findPlainScalarDigitComments } = await import("./lib/yaml.ts");
+    expect(findPlainScalarDigitComments('issue#1: "see #12"')).toEqual([]);
+    expect(findPlainScalarDigitComments("issue#1: plain value")).toEqual([]);
+    expect(findPlainScalarDigitComments("issue#1: Approved (PR #166)")).toEqual([
+      { line: 1, value: "Approved (PR", comment: "#166)" },
+    ]);
+    expect(findPlainScalarDigitComments("summary: long text\n  continued #12")).toEqual([]);
+    const dir = mkdtempSync(`${tmpdir()}/constitution-yaml-key-hash-`);
+    try {
+      cpSync(`${FIX}/valid`, dir, { recursive: true });
+      writeFileSync(`${dir}/.constitution/research/notes.md`, "---\nowner: FIX-C001\nissue#1: \"see #12\"\n---\n# Notes\n");
+      expect(validate(dir).filter((x) => x.id === "YAML-002")).toEqual([]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
 
@@ -1875,15 +1894,74 @@ describe("YAML writer plain scalars", () => {
     expect(toBlockYaml({ ref: "(PR #166)", summary: "Approved in #123" })).toBe('ref: "(PR #166)"\nsummary: "Approved in #123"');
   });
 
-  test("round-trips multi-line text and quotes it where a literal block would not", async () => {
+  test("round-trips multi-line text with literal blocks", async () => {
     const { toBlockYaml, parseYaml } = await import("./lib/yaml.ts");
     const values = ["line1\nline2", "line1\nline2\n", "line1\n\nline2\n", "  indented first\nsecond\n", "trailing \nsecond\n", "line1\nline2\n\n", "\n"];
     for (const value of values) {
       const input = { value, entries: [{ value }] };
-      expect(parseYaml(toBlockYaml(input), "round-trip")).toEqual(input);
+      expect(parseYaml(toBlockYaml(input) + "\n", "round-trip")).toEqual(input);
     }
     expect(toBlockYaml({ value: "line1\nline2" })).toBe("value: |-\n  line1\n  line2");
     expect(toBlockYaml({ value: "line1\nline2\n" })).toBe("value: |\n  line1\n  line2");
+    expect(toBlockYaml({ value: "line1\nline2\n\n" })).toBe("value: |+\n  line1\n  line2\n  ");
+    expect(toBlockYaml({ value: "line1\n\nline2\n" })).toBe("value: |\n  line1\n  \n  line2");
+    expect(toBlockYaml({ value: "  indented first\nsecond\n" })).toBe("value: |2\n    indented first\n  second");
+  });
+
+  const baseToBlockYaml = (value: unknown, indent = 0): string => {
+    const pad = "  ".repeat(indent);
+    if (Array.isArray(value)) {
+      if (value.length === 0) return "[]";
+      return value.map((item) => {
+        if (item === null || ["string", "number", "boolean"].includes(typeof item)) return `${pad}- ${String(item)}`;
+        const entries = Object.entries(item as Record<string, unknown>);
+        if (entries.length === 0) return `${pad}- {}`;
+        const [firstKey, firstVal] = entries[0];
+        const first = baseRenderEntry(firstKey, firstVal, indent + 1).replace(/^\s*/, "");
+        const rest = entries.slice(1).map(([k, v]) => baseRenderEntry(k, v, indent + 1)).join("\n");
+        return `${pad}- ${first}${rest ? "\n" + rest : ""}`;
+      }).join("\n");
+    }
+    if (value && typeof value === "object") {
+      const entries = Object.entries(value as Record<string, unknown>);
+      if (entries.length === 0) return "{}";
+      return entries.map(([k, v]) => baseRenderEntry(k, v, indent)).join("\n");
+    }
+    return pad + String(value);
+  };
+
+  const baseRenderEntry = (key: string, val: unknown, indent: number): string => {
+    const pad = "  ".repeat(indent);
+    const k = /^[A-Za-z_][A-Za-z0-9_-]*$/.test(key) ? key : JSON.stringify(key);
+    if (typeof val === "string" && val.includes("\n")) {
+      const lines = val.replace(/\n$/, "").split("\n").map((l) => `${pad}  ${l}`).join("\n");
+      return `${pad}${k}: |\n${lines}`;
+    }
+    return `${pad}${k}: ${String(val)}`;
+  };
+
+  test("matches the base emitter wherever base round-tripped and round-trips the rest", async () => {
+    const { toBlockYaml, parseYaml } = await import("./lib/yaml.ts");
+    const corpus = new Set<string>([
+      "line1\nline2", "line1\nline2\n", "line1\nline2\n\n", "line1\nline2\n\n\n", "line1\n\nline2\n",
+      "\n", "\n\n", "\nline2\n", "  indented first\nsecond\n", "\ttab first\nsecond\n",
+      "trailing \nsecond\n", "line1\n\tsecond\n", "line1\n\n\nline2\n", "line1\n\nline2\n\n", "a\n  b\nc\n",
+    ]);
+    for (const a of ["", "plain", "  indented", "trailing ", "\ttab", "a # b"]) {
+      for (const b of ["", "second", "  more", "trailing ", "\ttab"]) {
+        for (const ending of ["", "\n", "\n\n"]) corpus.add(`${a}\n${b}${ending}`);
+      }
+    }
+    for (const value of corpus) {
+      for (const input of [{ value }, { entries: [{ value }] }]) {
+        const base = baseToBlockYaml(input);
+        const next = toBlockYaml(input);
+        expect(parseYaml(next + "\n", "round-trip")).toEqual(input);
+        let baseValue: unknown;
+        try { baseValue = Bun.YAML.parse(base + "\n"); } catch { baseValue = undefined; }
+        if (isDeepStrictEqual(baseValue, input)) expect(next).toBe(base);
+      }
+    }
   });
 
   test("reports where a written value did not round-trip", async () => {
