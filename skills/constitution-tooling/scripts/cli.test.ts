@@ -1810,7 +1810,12 @@ describe("plain scalar truncation by numeric comments", () => {
     expect(findPlainScalarDigitComments("issue#1: Approved (PR #166)")).toEqual([
       { line: 1, value: "Approved (PR", comment: "#166)" },
     ]);
-    expect(findPlainScalarDigitComments("summary: long text\n  continued #12")).toEqual([]);
+    expect(findPlainScalarDigitComments("summary: long text\n  continued #12")).toEqual([
+      { line: 2, value: "continued", comment: "#12" },
+    ]);
+    expect(findPlainScalarDigitComments("key:\n  - first line\n    continued #12")).toEqual([
+      { line: 3, value: "continued", comment: "#12" },
+    ]);
     const dir = mkdtempSync(`${tmpdir()}/constitution-yaml-key-hash-`);
     try {
       cpSync(`${FIX}/valid`, dir, { recursive: true });
