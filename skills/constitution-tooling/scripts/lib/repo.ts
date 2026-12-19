@@ -99,10 +99,22 @@ export function bunKeyHint(m: Model, name: string, ecosystem: string, pin: strin
 }
 
 const COMMIT_ID = /^[0-9a-f]{7,64}$/i;
+const FULL_COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
+const OBJECT_PREFIX = /^[0-9a-f]{4,64}$/i;
 
 /** True when a value has the shape of a commit id (7 to 64 hexadecimal characters), in any letter case. */
 export function looksLikeCommitId(value: unknown): value is string {
   return typeof value === "string" && COMMIT_ID.test(value);
+}
+
+/** True when a value is a full object id: 40 hexadecimal characters (SHA-1) or 64 (SHA-256). */
+export function looksLikeFullCommitId(value: unknown): value is string {
+  return typeof value === "string" && FULL_COMMIT_ID.test(value);
+}
+
+/** True when a value could be an abbreviated commit object id (4 to 64 hexadecimal characters). */
+export function looksLikeObjectPrefix(value: unknown): value is string {
+  return typeof value === "string" && OBJECT_PREFIX.test(value);
 }
 
 interface GitRun {
@@ -133,6 +145,27 @@ export function resolveCommitId(root: string, sha: string): string | null {
   return id && id.startsWith(sha.toLowerCase()) ? id : null;
 }
 
+/**
+ * Full id of the local commit object `sha` names as an object prefix, or null when no unique commit object matches or
+ * the name resolves only through a mutable local branch or tag. Missing objects, including in a shallow or partial
+ * clone, are never fetched and return null.
+ */
+export function resolveCommitObject(root: string, sha: string): string | null {
+  if (!looksLikeObjectPrefix(sha)) return null;
+  const lower = sha.toLowerCase();
+  const names = [...new Set([sha, lower])];
+  const refs = gitRun(root, ["for-each-ref", "--format=%(refname)", ...names.flatMap((name) => [`refs/heads/${name}`, `refs/tags/${name}`])]);
+  if (refs.status === 0 && refs.stdout.trim()) return null;
+  const matches = gitRun(root, ["rev-parse", "--disambiguate=" + lower]);
+  if (matches.status !== 0) return null;
+  const ids = matches.stdout.trim().split("\n").filter(Boolean);
+  if (ids.length !== 1) return null;
+  const id = ids[0]!;
+  if (!id.startsWith(lower)) return null;
+  const type = gitRun(root, ["cat-file", "-t", id]);
+  return type.status === 0 && type.stdout.trim() === "commit" ? id : null;
+}
+
 /** Whether `sha` is an ancestor of `branch`; throws when git cannot answer. */
 export function isAncestorOf(root: string, sha: string, branch: string): boolean {
   const result = gitRun(root, ["merge-base", "--is-ancestor", sha, branch]);
@@ -141,7 +174,8 @@ export function isAncestorOf(root: string, sha: string, branch: string): boolean
   throw new Error(`git merge-base --is-ancestor ${sha} ${branch} failed: ${result.stderr.trim()}`);
 }
 
-function mergeBase(root: string, a: string, b: string): string | null {
+/** Merge base of two revisions, or null when they share no ancestor. */
+export function mergeBaseCommit(root: string, a: string, b: string): string | null {
   const result = gitRun(root, ["merge-base", a, b]);
   return result.status === 0 && result.stdout.trim() ? result.stdout.trim() : null;
 }
@@ -167,16 +201,45 @@ export function commitSubject(root: string, sha: string): string {
 export interface RangeCommit {
   sha: string;
   subject: string;
+  patchId: string | null;
 }
 
-/** Non-merge commits on `branch` after its merge base with `original`, newest first, capped for a bounded search. */
-export function commitsSinceMergeBase(root: string, original: string, branch: string, limit = 1000): RangeCommit[] {
-  const base = mergeBase(root, original, branch);
+const ZERO_PATCH_ID = "0000000000000000000000000000000000000000";
+
+/** Stable patch ids for every non-merge commit in `range`, computed in one batch. Commits without a textual diff are absent. */
+function rangePatchIds(root: string, range: string): Map<string, string | null> {
+  const log = gitRun(root, ["log", "--no-merges", "-p", "--format=commit %H", "--no-color", "--no-ext-diff", "--no-renames", "--no-textconv", range]);
+  if (log.status !== 0) throw new Error(`git log ${range} failed: ${log.stderr.trim()}`);
+  if (!log.stdout.trim()) return new Map();
+  const hashed = gitRun(root, ["patch-id", "--stable"], log.stdout);
+  if (hashed.status !== 0) throw new Error(`git patch-id --stable failed: ${hashed.stderr.trim()}`);
+  const patchIds = new Map<string, string | null>();
+  for (const line of hashed.stdout.split("\n")) {
+    const [id, sha] = line.trim().split(/\s+/);
+    if (!id || !sha) continue;
+    patchIds.set(sha, id === ZERO_PATCH_ID ? null : id);
+  }
+  return patchIds;
+}
+
+/** Non-merge commits on `branch` after its merge base with `original`, newest first, with their stable patch ids. */
+export function commitsSinceMergeBase(root: string, original: string, branch: string): RangeCommit[] {
+  const base = mergeBaseCommit(root, original, branch);
   const range = base ? `${base}..${branch}` : branch;
-  const result = gitRun(root, ["log", "--no-merges", `--max-count=${limit}`, "--format=%H%x1f%s", range]);
+  const result = gitRun(root, ["log", "--no-merges", "--format=%H%x1f%s", range]);
   if (result.status !== 0) throw new Error(`git log ${range} failed: ${result.stderr.trim()}`);
+  const patchIds = rangePatchIds(root, range);
   return result.stdout.split("\n").filter(Boolean).flatMap((line) => {
     const at = line.indexOf("\x1f");
-    return at < 0 ? [] : [{ sha: line.slice(0, at), subject: line.slice(at + 1) }];
+    if (at < 0) return [];
+    const sha = line.slice(0, at);
+    return [{ sha, subject: line.slice(at + 1), patchId: patchIds.get(sha) ?? null }];
   });
+}
+
+/** Repository-root-relative paths changed by a commit. */
+export function commitFiles(root: string, sha: string): string[] {
+  const result = gitRun(root, ["diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "--no-renames", sha]);
+  if (result.status !== 0) throw new Error(`git diff-tree ${sha} failed: ${result.stderr.trim()}`);
+  return result.stdout.split("\n").map((line) => line.trim()).filter(Boolean);
 }

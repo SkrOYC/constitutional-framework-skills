@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { posix } from "node:path";
 import { exists, type EpicDoc, type Finding, type Model } from "./model.ts";
 
 interface ObligationEvidence {
@@ -105,10 +106,16 @@ function commitPresent(m: Model, version: string, cache: Map<string, boolean>): 
   return present;
 }
 
+function normalizeEvidenceRef(ref: string): string {
+  const normalized = posix.normalize(ref.trim().replace(/\\/g, "/")).replace(/\/+$/, "");
+  return normalized === "." ? "" : normalized;
+}
+
 function pathAtCommit(m: Model, version: string, ref: string, cache: Map<string, boolean>): boolean {
-  const relative = ref.trim().replace(/^(?:\.\/)+/, "");
+  const relative = normalizeEvidenceRef(ref);
+  if (relative === "") return true;
   const prefix = git(m, ["rev-parse", "--show-prefix"]).out;
-  const path = prefix && relative ? prefix + relative : relative;
+  const path = posix.normalize(prefix + relative);
   const key = `${version}\u0000${path}`;
   let present = cache.get(key);
   if (present === undefined) {
@@ -180,9 +187,9 @@ function abbreviatedRevisionNote(m: Model, proof: ObligationEvidence, cache: Map
         else {
           // ls-tree reads only tree objects, so a blob missing from a partial clone still counts as existing; a missing
           // tree means the answer is not known locally.
-          const relative = proof.ref.trim().replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
+          const relative = normalizeEvidenceRef(proof.ref);
           let state: string;
-          if (relative === "" || relative === ".") state = " names the validated root, not an artifact, so its existence there says nothing";
+          if (relative === "") state = " names the validated root, not an artifact, so its existence there says nothing";
           else {
             const listing = git(m, ["ls-tree", "--name-only", full, "--", "./" + relative]);
             state = !listing.ok ? " is not present locally (the clone lacks that commit's tree; missing history is not fetched)" : listing.out ? " exists" : " does not exist";
