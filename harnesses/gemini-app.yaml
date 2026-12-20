@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://tuvren.github.io/skillprism/schema/v1/harness.json
+# Gemini App (Google) harness definition.
+#
+# `gemini-app` is not a skillprism built-in, so this file supplies its id,
+# capability flags, and directories. User skills are stored in Gemini's managed
+# skills database and installed with `skills:save_skill` / `skills:update_skill`
+# rather than `skillprism add --target user`. Bundled references, assets, and
+# scripts are read via `get_skill_resources` and materialized into a workspace
+# `<skills-root>` (such as `.gemini-app/skills/`) when CLI scripts run under Bun.
+id: gemini-app
+name: Gemini App
+capabilities:
+  supports_subagent: true
+  requires_sidecar: false
+  requires_manifest: false
+  name_max_length: 64
+  # Gemini skills:save_skill enforces a 1024-character description cap.
+  description_max_length: 1024
+paths:
+  project_scope_path: ".gemini-app/skills"
+  user_scope_path: ".gemini-app/skills"
+  skill_filename: SKILL.md
+skill_ref_pattern: "user:{name}"

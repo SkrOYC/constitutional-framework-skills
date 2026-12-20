@@ -7,5 +7,6 @@ dist/
 .grok/
 .agents/
 .devin/
+.gemini-app/
 .factory/
 .pi/
