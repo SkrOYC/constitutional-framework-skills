@@ -2,4 +2,4 @@ skillprism: '1'
 name: reviewing-pull-requests
 description: 'Review a GitHub PR using gh or a complete offline snapshot. Assess the full candidate and integration claims with risk-driven evidence and structured findings. Defaults to full review; supports standards, spec, documents, and scoped verification from a since commit. Not for implementation or repo-wide audits.'
 metadata:
-  version: '0.3.1'
+  version: '0.3.2'

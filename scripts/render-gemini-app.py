@@ -3,16 +3,17 @@
 
 Gemini App's Linux sandbox ships Debian 12 (GLIBC 2.36), which cannot execute
 the prebuilt skillprism v0.6.0 Linux binary (linked against GLIBC 2.38/2.39).
-This script renders the exact same skillprism templates using Python's jinja2
-and validates name/description limits and rendered output so Gemini App can
-install each directory under dist/gemini-app/<skill>/ via skills:save_skill.
+The default output preserves the development tree for independent checkouts.
+Use --package to stage managed uploads under dist/gemini-app-install/.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -36,7 +37,44 @@ def yaml_str(val: object) -> str:
     return f"'{s}'"
 
 
+def install_frontmatter(rendered: str, revision: str) -> str:
+    """Adapt the two literal fields read by the managed skill importer."""
+    _, header, body = rendered.split("---\n", 2)
+    fields = yaml.safe_load(header)
+    # A colon followed by a space would start another YAML mapping.
+    fields["description"] = fields["description"].replace(": ", " — ")
+    lines = header.splitlines()
+    for index, line in enumerate(lines):
+        key = line.partition(":")[0]
+        if key in ("name", "description"):
+            lines[index] = f"{key}: {fields[key]}"
+    plain = "\n".join(lines)
+    if yaml.safe_load(plain) != fields or len(fields["description"]) > 1024:
+        raise ValueError(f"Unsafe plain frontmatter for {fields['name']}")
+    pin = (
+        f"Framework commit `{revision}`. Before delegating, retrieve "
+        "`references/gemini-app.md` from `user:constitution-tooling` with "
+        "`get_skill_resources` and supply the pinned checkout procedure."
+    )
+    return f"---\n{plain}\n---\n\n{pin}\n{body}"
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--package", action="store_true",
+        help="Stage managed uploads in dist/gemini-app-install from a clean Git revision.",
+    )
+    args = parser.parse_args()
+    output = OUT_DIR
+    if args.package:
+        output = OUT_DIR.with_name("gemini-app-install")
+        git = ["git", "-C", str(REPO_ROOT)]
+        inputs = ["skills", "scripts/render-gemini-app.py"]
+        if subprocess.check_output(git + ["status", "--porcelain", "--", *inputs]):
+            sys.exit("Commit skill and renderer changes before packaging so agents can fetch the same revision.")
+        revision = subprocess.check_output(git + ["rev-parse", "HEAD"], text=True).strip()
+
     env = jinja2.Environment(
         keep_trailing_newline=True,
         undefined=jinja2.StrictUndefined,
@@ -44,9 +82,9 @@ def main() -> int:
     env.filters["yaml_str"] = yaml_str
     env.filters["tojson"] = json.dumps
 
-    if OUT_DIR.exists():
-        shutil.rmtree(OUT_DIR)
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    if output.exists():
+        shutil.rmtree(output)
+    output.mkdir(parents=True, exist_ok=True)
 
     skill_dirs = sorted(p for p in SKILLS_DIR.iterdir() if p.is_dir())
     rendered_count = 0
@@ -78,7 +116,7 @@ def main() -> int:
             "metadata": meta.get("metadata", {}),
         }
 
-        dest_skill_dir = OUT_DIR / name
+        dest_skill_dir = output / name
         dest_skill_dir.mkdir(parents=True, exist_ok=True)
 
         for root, _, files in os.walk(skill_dir):
@@ -89,6 +127,10 @@ def main() -> int:
                 src = root_path / fn
                 rel = src.relative_to(skill_dir)
 
+                if args.package and (
+                    rel.parts[:2] == ("assets", "fixtures") or fn.removesuffix(".j2").endswith(".test.ts")
+                ):
+                    continue
                 if fn == "SKILL.md" or fn.endswith(".j2"):
                     raw = src.read_text(encoding="utf-8")
                     rendered = env.from_string(raw).render(**ctx)
@@ -100,6 +142,8 @@ def main() -> int:
                             file=sys.stderr,
                         )
                         return 1
+                    if args.package and rel == Path("SKILL.md"):
+                        rendered = install_frontmatter(rendered, revision)
                     out_rel = Path(str(rel)[:-3]) if fn.endswith(".j2") else rel
                     dst = dest_skill_dir / out_rel
                     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -115,9 +159,11 @@ def main() -> int:
         if not (dest_skill_dir / "SKILL.md").is_file():
             print(f"ERROR: missing rendered SKILL.md for {name}", file=sys.stderr)
             return 1
+        if args.package and sum(1 for _ in dest_skill_dir.rglob("*")) > 100:
+            sys.exit(f"{name} exceeds the Gemini App limit of 100 archive entries")
         rendered_count += 1
 
-    print(f"Rendered {rendered_count} gemini-app skills into {OUT_DIR}")
+    print(f"Rendered {rendered_count} gemini-app skills into {output}")
     return 0
 
 

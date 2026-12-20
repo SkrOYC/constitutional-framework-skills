@@ -10,7 +10,7 @@ metadata:
 
 {% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}`<skills-root>` is the parent directory of this invoked skill’s `Base directory: <dir>`.
 
-{% elif harness.id == "gemini-app" %}`<skills-root>` is the workspace directory where `user:*` skill files are materialized from `get_skill_resources` (for example `.gemini-app/skills/`, or a rendered `dist/gemini-app/` checkout); read markdown references directly via `get_skill_resources(name="user:<skill>", filenames=[...])` and materialize `constitution-tooling` scripts and schemas once per conversation before running `bun`.
+{% elif harness.id == "gemini-app" %}In a rendered checkout, use the absolute `dist/gemini-app/` directory as `<skills-root>` and read local files directly. For managed skills, use `skills/user/` in the assigned workspace. List resources with `lookup_skills` and fetch missing references with `get_skill_resources(name="user:<skill>", filenames=[...])`. For Bun, request the listed `constitution-tooling` CLI, `scripts/lib/*.ts` modules and `assets/schemas/*.schema.json` files by exact name in one batch. Reuse the files written to disk even if inline output truncates.
 
 {% endif %}# Reviewing milestone commits
 
@@ -25,7 +25,7 @@ This review assesses local implementation and milestone acceptance; PR review se
 
 {% elif harness.id == "devin-cli" %}Return the review in your final message, or the requested structured output; a subagent cannot message its caller mid-run, so an urgent escalation goes first in that final message.
 
-{% elif harness.id == "gemini-app" %}Return the review in your final message; a subagent cannot message its caller mid-run or spawn nested subagents, so an urgent escalation goes first in that final message. Preserve read-only review scope.
+{% elif harness.id == "gemini-app" %}For delegated review, use the independently rendered framework and your own target checkout. Verify the requested revisions before review. Report inaccessible evidence and mismatches as gaps. Return findings in your final reply, with urgent escalations first. Keep the target read-only and never delegate further.
 
 {% endif %}## Inputs and stance
 

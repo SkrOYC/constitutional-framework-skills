@@ -1,0 +1,20 @@
+{% if harness.id == "gemini-app" %}# Gemini App cloud delegation
+
+The main conversation owns plans, project changes, commits, authorized pushes, PRs, merges and user-facing deliverables. Perform implementation, planning edits, fixes and spec patches as separate bounded passes there. Use fresh generalists for independent reviews, exploration, research, design proposals and disposable spikes. They can run commands and keep scratch work in their own workspace. They return concise text and cannot publish changes, mutate external data or delegate further.
+
+## Prepare the assignment
+
+Use `invoke_subagent` with profile `generalist`. There is no model override. Give the outcome, authority, scope, evidence required, relevant plan excerpts, and the exact framework repository, full commit SHA and skill to read. Use the framework commit stamped in the installed instructions or the verified source checkout that rendered them. Resolve a missing pin before delegation. For repository work also supply the target repository, fetchable ref, exact target SHA and any base SHA. Use repository-relative paths. Never depend on a parent path, sibling workspace, forwarded user skill, Canvas artifact or sandbox file reference.
+
+Include the following setup in the brief. Only the main conversation can read the installed skills.
+
+1. In your assigned workspace, clone `SkrOYC/constitutional-framework-skills` with `gh repo clone SkrOYC/constitutional-framework-skills framework`. In that checkout run `git checkout --detach <framework-sha>`, verify `git rev-parse HEAD` matches, and run `python3 scripts/render-gemini-app.py`. Use the absolute `framework/dist/gemini-app/` directory as `<skills-root>`. Read the assigned skill's `SKILL.md` and its required references there.
+2. For repository work, clone the target into a separate checkout. Fetch the specified ref and base, check out the assigned head detached, and verify the exact SHAs and requested range before inspecting it. Run checks there using the rendered tooling. Leave the target unchanged. Report missing access, mismatched revisions or unavailable evidence explicitly.
+3. Return the revisions, findings, evidence, commands, outcomes and limitations in the final reply. Do not push, upload, post comments or produce external deliverables.
+
+## Review and continuation
+
+Before each milestone or repair review, the main conversation pushes the candidate through the authorized workflow and confirms the remote branch points to that commit. For existing PRs confirm the base and head. If permission, publication or fetch fails, record the blocker and hold dependent work and merge. Never substitute self-review. Use fresh reviewers for new milestones. An independent reviewer may verify its own findings on a new, explicitly supplied repair range.
+
+Wait for completion notifications without polling. Record the returned `conversation_id` with the assignment. Resume unfinished work with `send_message(conversation_id=...)`. Verify both checkouts again, fetching changed targets and restoring missing files before reuse. Keep plans and evidence in authorized durable locations when needed across sessions. Report any unpushed work before the cloud workspace expires.
+{% endif %}

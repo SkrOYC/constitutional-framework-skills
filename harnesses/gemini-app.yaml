@@ -6,7 +6,7 @@
 # skills database and installed with `skills:save_skill` / `skills:update_skill`
 # rather than `skillprism add --target user`. Bundled references, assets, and
 # scripts are read via `get_skill_resources` and materialized into a workspace
-# `<skills-root>` (such as `.gemini-app/skills/`) when CLI scripts run under Bun.
+# `<skills-root>` (`skills/user/`) when CLI scripts run under Bun.
 id: gemini-app
 name: Gemini App
 capabilities:
