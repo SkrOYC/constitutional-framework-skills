@@ -6,4 +6,4 @@ metadata:
   stage: '3'
   artifact: '.constitution/tech-spec/'
   upstream: '.constitution/architecture/ | .constitution/product/'
-  version: '0.3.3'
+  version: '0.3.4'
