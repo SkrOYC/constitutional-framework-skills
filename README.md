@@ -89,15 +89,21 @@ Under the Devin CLI the interactive session is the epic lead and dispatches leaf
 
 ## Install into Gemini App
 
-Gemini App stores user skills in a managed database (`user:<skill-name>`) rather than a `~/.` directory, and its Debian 12 (GLIBC 2.36) Linux sandbox cannot execute the prebuilt `skillprism` v0.6.0 Linux binary (linked against GLIBC 2.38/2.39). From a checkout inside Gemini App, render all 14 skills with:
+Gemini App runs in the cloud. From a clean checkout of a published framework commit **inside the assigned workspace**, stage the managed skills with Python 3, Jinja2 and PyYAML. This also works on the tested Debian 12 image where the Skillprism binary requires a newer GLIBC.
 
-```bash
-python3 scripts/render-gemini-app.py
+```sh
+python3 scripts/render-gemini-app.py --package
 ```
 
-That writes `dist/gemini-app/<skill-name>/` for all 14 skills (on a host with GLIBC >= 2.39 or macOS, `SKILLPRISM_VERSION=0.6.0 bunx skillprism@0.6.0 build --force` produces the same directory). Then install each rendered directory with `skills:save_skill(skill_dir="<abs-path>/dist/gemini-app/<skill-name>")` (or update existing ones with `skills:update_skill(name="<skill-name>", skill_dir=...)`). Delete `dist/` when done.
+Install each of the 14 directories with `skills:save_skill(skill_dir="<absolute-workspace-path>/dist/gemini-app-install/<skill-name>")`. For requested updates use `skills:update_skill(name="<skill-name>", skill_dir=...)`. Clean up the staging directory after installation. Packaging omits fixtures and tests, checks the 100-entry archive limit, emits plain names and descriptions for the managed importer, and records the framework commit in each skill. Running the renderer without `--package` produces the complete development tree under `dist/gemini-app/`.
 
-Under Gemini App, `lookup_skills(skill_names=["user:<skill-name>"])` returns `SKILL.md` only; bundled `references/`, `assets/`, and `scripts/` are read via `get_skill_resources(name="user:<skill-name>", filenames=[...])` and materialized once per conversation into `<skills-root>` (such as `.gemini-app/skills/`) before running Bun CLI scripts. Plans live outside `.constitution/` at the project path or `.gemini-app/plans/`, with no separate plan mode, and one-time approval uses `ask_question`. Fresh-context roles use `invoke_subagent` (profile `generalist`, no per-call model override, forwarding user skills with `skills: ["user:<name>"]`), reporting automatically on completion without polling and resumed via `send_message(conversation_id=...)`. Subagents cannot spawn nested subagents, message siblings, commit, push, or produce final deliverables; the main conversation owns all commits, pushes, PRs, merges, and multi-epic reviewer dispatch. Because each conversation's sandbox workspace is ephemeral, push branches to GitHub before ending.
+### Running in the cloud
+
+The main conversation uses `lookup_skills(skill_names=["user:constitution-tooling"])` to list resources. Request the CLI, library modules and schemas together with `get_skill_resources`. Read the files materialized under `skills/user/` even when inline output truncates. Run `bun run skills/user/constitution-tooling/scripts/cli.ts` directly. Plans live at the project path or `.gemini-app/plans/` outside `.constitution/`. Use `ask_question` for the single plan approval.
+
+The main conversation implements each lane, fixes findings, and owns all project commits, pushes, PRs and merges. Generalists can explore, research, run disposable spikes and review in parallel. They return text. User skill forwarding failed in cloud tests, and sandbox paths and Canvas artifacts provide no supported handoff. Follow the [cloud delegation procedure](skills/constitution-tooling/references/gemini-app.md.j2) to provision each generalist independently at the packaged framework SHA. Resume the same assignment with `send_message(conversation_id=...)` after checking its revisions.
+
+Before independent review, publish the candidate through the authorized workflow and verify its remote SHA. Reviewers fetch the exact target in their own checkout. If the remote revision or required review is unavailable, hold dependent work and merge. Preserve authorized work before the ephemeral workspace expires.
 
 ## Project structure
 

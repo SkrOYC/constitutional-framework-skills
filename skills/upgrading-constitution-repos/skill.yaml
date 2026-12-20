@@ -4,4 +4,4 @@ description: 'Upgrade a project''s .constitution/ between waves: survey read-onl
 metadata:
   family: 'ai-project-development-framework'
   companion: 'true'
-  version: '0.3.1'
+  version: '0.3.2'
