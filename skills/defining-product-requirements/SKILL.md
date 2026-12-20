@@ -11,13 +11,15 @@ metadata:
 
 {% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}`<skills-root>` is the parent directory of this invoked skill’s `Base directory: <dir>`.
 
+{% elif harness.id == "gemini-app" %}`<skills-root>` is the workspace directory where `user:*` skill files are materialized from `get_skill_resources` (for example `.gemini-app/skills/`, or a rendered `dist/gemini-app/` checkout); read markdown references directly via `get_skill_resources(name="user:<skill>", filenames=[...])` and materialize `constitution-tooling` scripts and schemas once per conversation before running `bun`.
+
 {% endif %}# Defining product requirements
 
 Stage 1 of the four-stage documentation pipeline. Read `references/framework-overview.md` before any stage work; it covers the shared rules for modes, precedence, certainty, versioning, and vocabulary.
 
 Stage 1 settles what to build, why it matters, whom it serves, which capabilities are required, and what is out of scope, as technology-agnostic files under `.constitution/product/` plus the product archetype in `.constitution/constitution.yaml`.
 
-The data files are the upstream contract Stages 2 through 4 read. Read each file's schema in `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/assets/schemas/` before writing it, and run `validate` before declaring the pass complete.
+The data files are the upstream contract Stages 2 through 4 read. Read each file's schema in `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/assets/schemas/` before writing it, and run `validate` before declaring the pass complete.
 
 ## Inputs
 
@@ -52,7 +54,7 @@ The data files are the upstream contract Stages 2 through 4 read. Read each file
 On a repository with no constitution, run `init` first; it writes the Stage 1 files, and later stages add theirs in their own passes or with `init --stage architecture` and the later stage names. On an interview-only tree, run `init --stage product` instead. A repository that still has the pre-v0.1.0 `.constitution/prd/` layout stops every command with STR-008 until you run `migrate-layout` (preview with `--dry-run`); it only renames and rewrites, so run it before editing Stage 1 files and commit its result on its own.
 
 ```bash
-bun run {% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/scripts/cli.ts init --root . --acronym ABC --archetype "CLI/Tooling"
+bun run {% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/scripts/cli.ts init --root . --acronym ABC --archetype "CLI/Tooling"
 ```
 
 Then produce or revise the files below. Re-read each file before writing so user edits made between turns survive, and integrate each change rather than appending disconnected fragments.

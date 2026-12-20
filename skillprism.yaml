@@ -6,4 +6,5 @@ harnesses:
   - antigravity
   - devin-cloud
   - devin-cli
+  - gemini-app
 skills_dir: skills

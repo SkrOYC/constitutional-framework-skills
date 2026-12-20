@@ -7,6 +7,8 @@ metadata:
 
 {% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}`<skills-root>` is the parent directory of this invoked skill’s `Base directory: <dir>`.
 
+{% elif harness.id == "gemini-app" %}`<skills-root>` is the workspace directory where `user:*` skill files are materialized from `get_skill_resources` (for example `.gemini-app/skills/`, or a rendered `dist/gemini-app/` checkout); read markdown references directly via `get_skill_resources(name="user:<skill>", filenames=[...])` and materialize `constitution-tooling` scripts and schemas once per conversation before running `bun`.
+
 {% endif %}# Reviewing pull requests
 
 Review a complete, revision-bound PR candidate in the requested mode. Use the matching workflow:
@@ -23,6 +25,8 @@ Run that workflow's checks with the shared rules below. An axis review covers on
 {% elif harness.id == "devin-cloud" %}Return the review in your final message, or the requested structured output; a subagent cannot message its caller mid-run, so an urgent escalation goes first in that final message.
 
 {% elif harness.id == "devin-cli" %}Return the review in your final message, or the requested structured output; a subagent cannot message its caller mid-run, so an urgent escalation goes first in that final message.
+
+{% elif harness.id == "gemini-app" %}Return the review in your final message; a subagent cannot message its caller mid-run or spawn nested subagents, so an urgent escalation goes first in that final message. Preserve read-only review scope.
 
 {% endif %}## Evidence and review judgment
 

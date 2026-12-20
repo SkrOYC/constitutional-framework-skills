@@ -11,11 +11,13 @@ metadata:
 
 {% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}`<skills-root>` is the parent directory of this invoked skill’s `Base directory: <dir>`.
 
+{% elif harness.id == "gemini-app" %}`<skills-root>` is the workspace directory where `user:*` skill files are materialized from `get_skill_resources` (for example `.gemini-app/skills/`, or a rendered `dist/gemini-app/` checkout); read markdown references directly via `get_skill_resources(name="user:<skill>", filenames=[...])` and materialize `constitution-tooling` scripts and schemas once per conversation before running `bun`.
+
 {% endif %}# Designing solution architecture
 
 Stage 2 of the four-stage documentation pipeline. It reads the product requirements under `.constitution/product/` and writes the logical system design under `.constitution/architecture/`, which binds Stages 3 and 4.
 
-Read `references/framework-overview.md` before you start, and read the archetype block in `constitution.yaml` and the meters in `product/constraints.yaml` before choosing diagram types or resilience tactics; don't assume a web container topology. Schemas live in `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/assets/schemas/`; run `validate` before declaring the pass complete.
+Read `references/framework-overview.md` before you start, and read the archetype block in `constitution.yaml` and the meters in `product/constraints.yaml` before choosing diagram types or resilience tactics; don't assume a web container topology. Schemas live in `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/assets/schemas/`; run `validate` before declaring the pass complete.
 
 ## Inputs
 

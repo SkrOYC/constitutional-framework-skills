@@ -10,6 +10,8 @@ metadata:
 
 {% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}`<skills-root>` is the parent directory of this invoked skill’s `Base directory: <dir>`.
 
+{% elif harness.id == "gemini-app" %}`<skills-root>` is the workspace directory where `user:*` skill files are materialized from `get_skill_resources` (for example `.gemini-app/skills/`, or a rendered `dist/gemini-app/` checkout); read markdown references directly via `get_skill_resources(name="user:<skill>", filenames=[...])` and materialize `constitution-tooling` scripts and schemas once per conversation before running `bun`.
+
 {% endif %}# Reviewing milestone commits
 
 {% if harness.id == "codex" %}Independently review one committed, coherent milestone. An initial review covers the explicit commit, base/head range, or coherent commit set and its interactions. A repair verification from a prior reviewed head (`since`) covers only the repair delta and affected interactions, carrying forward unaffected coverage and dispositions. Do not group separate milestones or infer a larger range; new context alone does not restart a complete milestone review.
@@ -23,13 +25,15 @@ This review assesses local implementation and milestone acceptance; PR review se
 
 {% elif harness.id == "devin-cli" %}Return the review in your final message, or the requested structured output; a subagent cannot message its caller mid-run, so an urgent escalation goes first in that final message.
 
+{% elif harness.id == "gemini-app" %}Return the review in your final message; a subagent cannot message its caller mid-run or spawn nested subagents, so an urgent escalation goes first in that final message. Preserve read-only review scope.
+
 {% endif %}## Inputs and stance
 
 The caller supplies the exact source identity, matching checkout, milestone/ticket ids or lane claim, governing epic or issue, acceptance modes and evidence, relevant plan constraints, and verification references. A spec-patch review also needs its drift report. If source identity is missing or ambiguous, return an incomplete-review report.
 
 {% if harness.id == "codex" %}For repair verification, also obtain the prior reviewed head, findings and dispositions, and the exact repair range or commit set; ask for a precise repair scope if it cannot be established. If independent milestones landed in between, `since` records the earlier coverage baseline without assigning those milestones to this review; inspect their interaction with the repair when relevant, preserving their separate review coverage.
 
-{% elif harness.id == "devin-cloud" %}{% endif %}Read unfamiliar constitution layout from `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/references/layout.md`. In Issue mode, use the issue and passed acceptance criteria. If requirements are unavailable, review the source but state the acceptance limit.
+{% elif harness.id == "devin-cloud" %}{% endif %}Read unfamiliar constitution layout from `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/references/layout.md`. In Issue mode, use the issue and passed acceptance criteria. If requirements are unavailable, review the source but state the acceptance limit.
 
 Treat implementation notes and earlier checks as evidence to inspect, not proof to accept uncritically. Ground findings in the source, affected code paths, acceptance criteria, contracts, or binding conventions, citing and quoting any requirement a finding depends on. A concrete source trace can prove a defect without runtime execution: a source-based finding states the trigger, path, and consequence, and discloses unavailable execution separately.
 
@@ -103,7 +107,7 @@ Inspect recorded command results by candidate and input identity, environment, e
 Inspect a successful framework `validate` result for the committed validation inputs. If none exists and execution is permitted, run:
 
 ```sh
-bun run {% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/scripts/cli.ts validate --root <checkout>
+bun run {% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/scripts/cli.ts validate --root <checkout>
 ```
 
 A validation error on the reviewed tree is a `P1` with its check id. Manifest validation establishes declared file existence and digests; inspect the observations that substantiate behavior without manually repeating every hash.
