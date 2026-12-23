@@ -19,6 +19,6 @@ capabilities:
   description_max_length: 1536
 paths:
   project_scope_path: ".agents/skills"
-  user_scope_path: ".agy-cloud/skills"
+  user_scope_path: ".gemini/config/skills"
   skill_filename: SKILL.md
 skill_ref_pattern: "{name}"
