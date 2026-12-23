@@ -137,7 +137,7 @@ for (const f of activeEpics) {
     else if (t.status && !["planned", "done", "deferred"].includes(t.status)) inProgress.push(`${t.id} (${t.status})`);
   }
 }
-const plansDirs = [".claude", ".codex", ".grok", ".agents", ".devin", ".gemini-app"].map((h) => join(root, h, "plans"));
+const plansDirs = [".claude", ".codex", ".grok", ".agents", ".agy-cloud", ".devin", ".gemini-app"].map((h) => join(root, h, "plans"));
 const plans = plansDirs.flatMap((dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".md")) : []));
 
 // Layout migration facts. The dry run is read-only; it classifies every prd reference under .constitution/, lists

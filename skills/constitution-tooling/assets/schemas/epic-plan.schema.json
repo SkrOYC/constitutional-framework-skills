@@ -141,7 +141,7 @@
     }
   },
   "$defs": {
-    "runtime": { "type": "string", "enum": ["claude", "codex", "grok", "antigravity", "devin", "devin-cloud", "devin-cli", "gemini-app", "pi", "pig"] },
+    "runtime": { "type": "string", "enum": ["claude", "codex", "grok", "antigravity", "agy-cloud", "devin", "devin-cloud", "devin-cli", "gemini-app", "pi", "pig"] },
     "runtimeModel": {
       "type": "object",
       "additionalProperties": false,

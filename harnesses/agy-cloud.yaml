@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://tuvren.github.io/skillprism/schema/v1/harness.json
+# Antigravity Cloud (Google DeepMind remote VM agent) harness definition.
+#
+# `agy-cloud` is not a skillprism built-in, so this file supplies its id,
+# capability flags, and directories. User skills can live in the host's managed
+# skills database (installed with `save_skill` / `update_skill`) or under
+# `~/.gemini/config/skills/`; workspace-scoped skills live under
+# `.agents/skills/` (shared with `antigravity` CLI). Never pass `agy-cloud` to
+# `skillprism add --target user`. Bundled references, assets, and scripts are
+# read directly from `[Skill directory: <dir>]` (or fetched via
+# `get_skill_resources`) or from a rendered `dist/agy-cloud/` checkout.
+id: agy-cloud
+name: Antigravity Cloud
+capabilities:
+  supports_subagent: true
+  requires_sidecar: false
+  requires_manifest: false
+  name_max_length: 64
+  description_max_length: 1536
+paths:
+  project_scope_path: ".agents/skills"
+  user_scope_path: ".agy-cloud/skills"
+  skill_filename: SKILL.md
+skill_ref_pattern: "{name}"
