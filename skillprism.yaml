@@ -2,6 +2,7 @@
 harnesses:
   - claude
   - codex
+  - opencode
   - grok
   - antigravity
   - devin-cloud

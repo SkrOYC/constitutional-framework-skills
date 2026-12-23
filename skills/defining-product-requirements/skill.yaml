@@ -6,4 +6,4 @@ metadata:
   stage: '1'
   artifact: '.constitution/product/ | .constitution/constitution.yaml archetype'
   upstream: 'user-intent | existing-codebase'
-  version: '0.1.8'
+  version: '0.1.9'

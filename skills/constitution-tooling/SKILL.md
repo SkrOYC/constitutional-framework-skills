@@ -14,12 +14,14 @@ metadata:
 
 {% elif harness.id == "agy-cloud" %}`<skills-root>` is the parent directory of this skill’s `[Skill directory: <dir>]` path (`.agents/skills/` for project installs, or `dist/agy-cloud/` in a rendered checkout). List and load managed skills with `lookup_skill` / `lookup_skills`, and fetch missing bundled files with `get_skill_resources(name="<skill>", filenames=[...])`.
 
+{% elif harness.id == "opencode" %}`<skills-root>` is the parent directory of this skill’s installed directory: `~/.config/opencode/skills` for a user install or `.opencode/skills` for a project install. Read bundled references and assets directly from there; load skills by their exact ID with the `skill` tool.
+
 {% endif %}# Constitution tooling
 
 One CLI, run from the skills directory against any repository, so it never enters the project's dependency graph:
 
 ```bash
-bun run {% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/scripts/cli.ts <command> --root <repo> [--json]
+bun run {% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/scripts/cli.ts <command> --root <repo> [--json]
 ```
 
 Facts that something reads mechanically live in YAML files validated by the schemas under `assets/schemas/`; prose lives in markdown, with front matter where one fact must be read. `references/layout.md` lists every file, its schema, and its writer; `references/checks.md` lists every check id `validate` can print. Stage skills hand the relevant schema to the agent writing a file as its output contract.
@@ -27,6 +29,8 @@ Facts that something reads mechanically live in YAML files validated by the sche
 {% if harness.id == "codex" %}For communication with Claude in any role, read [Coordinate Codex and Claude](references/codex-claude-bridge.md); the bundled `scripts/ccbridge.ts` provides the persistent inbox, explicit-address sends, one-hour blocking waits, and read acknowledgments. Keep sending and receiving active together throughout an exchange. Never poll the outer wrapper; keep both tool layers blocked for the pending receive window.
 
 {% elif harness.id == "agy-cloud" %}For exact Antigravity Cloud tool signatures, subagent workspace/model constraints, and host realities, read [Antigravity Cloud host and tool reference](references/agy-cloud.md).
+
+{% elif harness.id == "opencode" %}For OpenCode skill roots and loading, Plan-agent limits, `subagent` continuation and depth, and host realities, read [OpenCode host and tool reference](references/opencode.md).
 
 {% elif harness.id == "devin-cloud" %}{% endif %}{% if harness.id == "claude" or harness.id == "codex" or harness.id == "grok" %}To run a leaf role on headless Devin CLI, read [Run Devin CLI headless](references/devin-cli-headless.md).
 
@@ -130,7 +134,7 @@ Automatic repository text scans skip the reserved `.constitution-migration-sourc
 ## Tests
 
 ```bash
-bun test {% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/scripts/
+bun test {% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/scripts/
 ```
 
 The fixtures under `assets/fixtures/` cover valid, invalid, legacy, and partial constitutions; preserve those checks. For a tooling defect, prefer a focused regression through the CLI or a public operation that demonstrates the failed behavior, and avoid wording tests and proliferating isolated tests. Reuse valid results while the tested inputs and environment are unchanged.

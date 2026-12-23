@@ -15,16 +15,18 @@ metadata:
 
 {% elif harness.id == "agy-cloud" %}`<skills-root>` is the parent directory of this skill’s `[Skill directory: <dir>]` path (`.agents/skills/` for project installs, or `dist/agy-cloud/` in a rendered checkout). List and load managed skills with `lookup_skill` / `lookup_skills`, and fetch missing bundled files with `get_skill_resources(name="<skill>", filenames=[...])`.
 
+{% elif harness.id == "opencode" %}`<skills-root>` is the parent directory of this skill’s installed directory: `~/.config/opencode/skills` for a user install or `.opencode/skills` for a project install. Read bundled references and assets directly from there; load skills by their exact ID with the `skill` tool.
+
 {% endif %}# Designing solution architecture
 
 Stage 2 of the four-stage documentation pipeline. It reads the product requirements under `.constitution/product/` and writes the logical system design under `.constitution/architecture/`, which binds Stages 3 and 4.
 
-Read `references/framework-overview.md` before you start, and read the archetype block in `constitution.yaml` and the meters in `product/constraints.yaml` before choosing diagram types or resilience tactics; don't assume a web container topology. Schemas live in `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/assets/schemas/`; run `validate` before declaring the pass complete.
+Read `references/framework-overview.md` before you start, and read the archetype block in `constitution.yaml` and the meters in `product/constraints.yaml` before choosing diagram types or resilience tactics; don't assume a web container topology. Schemas live in `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/assets/schemas/`; run `validate` before declaring the pass complete.
 
 ## Inputs
 
 1. **Upstream requirements.** Every file in `product/`, plus the archetype. Jobs, capabilities, constraints, and the glossary are binding.
-2. **Codebase reality.** In Brownfield or Evolution mode, inspect the repository and describe what exists, citing paths as `repository` evidence on the boundaries they settle. Delegate the survey of a large repository to read-only subagents, naming the model on each dispatch, and verify every path you cite yourself.
+2. **Codebase reality.** In Brownfield or Evolution mode, inspect the repository and describe what exists, citing paths as `repository` evidence on the boundaries they settle. Delegate the survey of a large repository to read-only subagents, naming the model or harness agent profile on each dispatch, and verify every path you cite yourself.
 3. **Conversation history.** Apply decisions already settled in the session as `ruling` evidence.
 4. **Open decisions.** Read `reports/open-decisions.yaml`; a boundary or flow that depends on an open entry is `certainty: open`.
 5. **Reconciliation routing.** Read every reconciliation report written since this directory's last changelog entry (`reports/<date>-reconciliation[-<n>].yaml`, ordered by date, then run number) for boundary or flow questions execution routed here.

@@ -6,4 +6,4 @@ metadata:
   stage: 'execution'
   artifact: 'epic plan files | epic pull requests | reconciliation commit on the default branch'
   upstream: '.constitution/tasks/critical-path.md | .constitution/constitution.yaml concurrency | the project''s agent instructions'
-  version: '0.3.5'
+  version: '0.3.6'
