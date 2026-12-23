@@ -6,4 +6,4 @@ metadata:
   stage: '2'
   artifact: '.constitution/architecture/'
   upstream: '.constitution/product/'
-  version: '0.1.7'
+  version: '0.1.8'

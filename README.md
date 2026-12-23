@@ -1,6 +1,6 @@
 # Constitutional Framework Skills
 
-One [skillprism](https://tuvren.github.io/skillprism/) source for the AI Project Development Framework skills, compiled to Claude Code, Codex CLI, Grok CLI, Antigravity CLI, Devin Cloud (Cognition’s cloud agent), the local Devin CLI, and Gemini App.
+One [skillprism](https://tuvren.github.io/skillprism/) source for the AI Project Development Framework skills, compiled to Claude Code, Codex CLI, Grok CLI, Antigravity CLI, Antigravity Cloud (`agy-cloud`), Devin Cloud (Cognition’s cloud agent), the local Devin CLI, and Gemini App.
 
 `skills/` is the only source of truth. Each harness gets its own rendered `SKILL.md` carrying that harness's delegation and plan-file mechanics, and its own rendered references where those differ. Editors and agents still read the same framework: a governed, directory-isolated artifact chain under `.constitution/`.
 
@@ -28,11 +28,12 @@ Harness adapters change tool usage, not these policies. Project instructions sup
 | `codex` (Codex CLI) | skillprism built-in | `~/.codex/skills/` | `/skill-name` |
 | `grok` (Grok CLI) | custom, `harnesses/grok.yaml` | `~/.grok/skills/` | `/skill-name` |
 | `antigravity` (Antigravity CLI) | custom, `harnesses/antigravity.yaml` | `~/.gemini/antigravity-cli/skills/` | `/skill-name` |
+| `agy-cloud` (Antigravity Cloud) | custom, `harnesses/agy-cloud.yaml` | managed skills DB (`save_skill`) / `~/.gemini/config/skills/` | `lookup_skill` / `/{name}` |
 | `devin-cloud` (Devin Cloud) | plugin, `platforms: ["cloud"]` | plugin cache | `/skill-name` |
 | `devin-cli` (Devin CLI) | custom, `harnesses/devin-cli.yaml` | `~/.config/devin/skills/` | `/skill-name` |
 | `gemini-app` (Gemini App) | custom, `harnesses/gemini-app.yaml` | managed skills DB (`skills:save_skill`) | `user:skill-name` |
 
-Grok, Antigravity, both Devin harnesses, and Gemini App use custom definitions in `harnesses/` for their ids, capability flags, and directories. Devin Cloud ships only as a packaged plugin (`harnesses/devin-cloud.yaml` is never passed to `skillprism add`), and Gemini App stores user skills in its managed skills database via `skills:save_skill` / `skills:update_skill` (`harnesses/gemini-app.yaml` is never passed to `skillprism add --target user`).
+Grok, Antigravity (CLI and Cloud), both Devin harnesses, and Gemini App use custom definitions in `harnesses/` for their ids, capability flags, and directories. Devin Cloud ships only as a packaged plugin (`harnesses/devin-cloud.yaml` is never passed to `skillprism add`), Gemini App stores user skills via `skills:save_skill` / `skills:update_skill`, and `agy-cloud` stores user skills in its managed DB via `save_skill` / `update_skill` (sharing `.agents/skills/` project scope with `antigravity` CLI), so none of those three is passed to `skillprism add --target user`.
 
 ## Skills
 
@@ -116,6 +117,7 @@ skills/<name>/
   scripts/              # same: *.j2 rendered, the rest copied
 harnesses/grok.yaml     # custom harness for Grok CLI
 harnesses/antigravity.yaml # custom harness for Antigravity CLI
+harnesses/agy-cloud.yaml # custom harness for Antigravity Cloud (remote VM)
 harnesses/devin-cloud.yaml # custom harness for Devin Cloud (plugin only)
 harnesses/devin-cli.yaml  # custom harness for the local Devin CLI
 harnesses/gemini-app.yaml # custom harness for Gemini App (managed skills DB)
@@ -127,16 +129,16 @@ dist/<harness>/         # build output (gitignored)
 
 ## How harness differences are handled
 
-- **Tooling paths** resolve to each existing harness’s user skill root. The Devin harnesses render `<skills-root>/...`, defined as the parent directory of the invoked skill’s `Base directory: <dir>`, so plugin cache locations need not be predictable.
-- **`SKILL.md` conditionals**: delegation, planning, and messaging have explicit `devin-cloud` and `devin-cli` branches alongside existing harness behavior. Devin Cloud uses fresh child sessions on separate VMs created with `devin_session_create`, approved batch-level `devin_mode`, `run_subagent` leaf roles with the lead-performed fallback when it is absent, session-id messaging, and settle notifications without polling. The Devin CLI uses `run_subagent` leaf roles in a shared worktree, headless lane leads launched with `devin -p` and resumed with `devin -r`, and one-time approval through `ask_user_question`. Both write plans at the project path or `.devin/plans/`. Codex-only bridge templates render empty for the other harnesses, so skillprism 0.6.0 omits those files entirely outside Codex.
+- **Tooling paths** resolve to each existing harness’s user skill root. The Devin harnesses render `<skills-root>/...`, defined as the parent directory of the invoked skill’s `Base directory: <dir>`, so plugin cache locations need not be predictable. `agy-cloud` resolves `<skills-root>` as the parent directory of `[Skill directory: <dir>]` (or `.agents/skills/` / `dist/agy-cloud/`).
+- **`SKILL.md` conditionals**: delegation, planning, and messaging have explicit `devin-cloud`, `devin-cli`, `gemini-app`, and `agy-cloud` branches alongside existing harness behavior. Devin Cloud uses fresh child sessions on separate VMs created with `devin_session_create`, approved batch-level `devin_mode`, `run_subagent` leaf roles with the lead-performed fallback when it is absent, session-id messaging, and settle notifications without polling. The Devin CLI uses `run_subagent` leaf roles in a shared worktree, headless lane leads launched with `devin -p` and resumed with `devin -r`, and one-time approval through `ask_user_question`. Both write plans at the project path or `.devin/plans/`. `agy-cloud` uses `define_subagent` (snake_case capability flags) and `invoke_subagent` (`Workspace: "inherit"` only, `Model: "inherit"` default, reactive wakeup, no unprompted `swarm`), `ask_question` for Step-0 approval, plans at `.agy-cloud/plans/`, and worktrees under `.agy-cloud/worktrees/`; full tool signatures and host realities live in `skills/constitution-tooling/references/agy-cloud.md.j2`. Codex-only bridge templates render empty for the other harnesses, so skillprism 0.6.0 omits those files entirely outside Codex.
 - **Templated references**: any file named `*.j2` anywhere in a skill directory renders once per harness with the suffix stripped ([skillprism#46](https://github.com/Tuvren/skillprism/issues/46), fixed in v0.5.0). The harness-sensitive references are `.md.j2` templates and use the same `harness.*` context as `SKILL.md`. Everything else is copied verbatim, so non-templated references, assets, and scripts must stay harness-neutral.
 - **Descriptions are one short string for all harnesses.** Codex rejects a description over 500 bytes (Claude Code allows more, Grok none documented) and caps its initial skills list, so each description stays comfortably under 500 and prioritizes clarity over richness.
-- **Location-independent scripts.** `upgrading-constitution-repos/scripts/survey.ts` derives the `constitution-tooling` CLI from `import.meta.dir` and scans `.claude`, `.codex`, `.grok`, `.agents`, `.devin`, and `.gemini-app` plan directories.
+- **Location-independent scripts.** `upgrading-constitution-repos/scripts/survey.ts` derives the `constitution-tooling` CLI from `import.meta.dir` and scans `.claude`, `.codex`, `.grok`, `.agents`, `.agy-cloud`, `.devin`, and `.gemini-app` plan directories.
 
 ## Notes
 
 - The hand-synced copies this replaces had drifted; the unified source uses the newest canonical content (from the `~/.claude/skills` repository) for every harness, so Codex and Grok pick up checks and wording their copies lacked.
-- `constitution-tooling`'s `epic-plan.schema.json` accepts every runtime (`claude`, `codex`, `grok`, `antigravity`, `devin`, `devin-cloud`, `devin-cli`, `gemini-app`, `pi`, `pig`) so a plan written under one harness validates under the others.
+- `constitution-tooling`'s `epic-plan.schema.json` accepts every runtime (`claude`, `codex`, `grok`, `antigravity`, `agy-cloud`, `devin`, `devin-cloud`, `devin-cli`, `gemini-app`, `pi`, `pig`) so a plan written under one harness validates under the others.
 - Devin CLI `read_config_from` imports (from Claude or Codex) can load duplicate copies of these skills from `~/.claude/skills` and `~/.codex/skills`; disable those imports when the `devin-cli` harness is installed.
 - v0.5.0 is a breaking change for projects that shipped `*.j2` files expecting them to be copied unchanged: those files are now templates.
 

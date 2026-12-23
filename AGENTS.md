@@ -4,11 +4,11 @@ Working notes for this repository. Read this before editing.
 
 ## What this is
 
-A **skillprism v0.6.0** project. `skills/<name>/{skill.yaml,SKILL.md}` is the source of truth; `skillprism build` compiles each skill per harness into `dist/`, and `skillprism add` installs it where an agent reads it. It targets `claude` (Claude Code), `codex` (Codex CLI), `grok` (Grok CLI), `antigravity` (Antigravity CLI), `devin-cloud` (Devin Cloud sessions), `devin-cli` (the local Devin CLI), and `gemini-app` (Gemini App). The 14 skills are the constitutional framework.
+A **skillprism v0.6.0** project. `skills/<name>/{skill.yaml,SKILL.md}` is the source of truth; `skillprism build` compiles each skill per harness into `dist/`, and `skillprism add` installs it where an agent reads it. It targets `claude`, `codex`, `grok`, `antigravity`, `agy-cloud`, `devin-cloud`, `devin-cli`, and `gemini-app`. The 14 skills are the constitutional framework.
 
 ## Status
 
-- ✅ `validate` passes for all 14 skills × 7 harnesses; `build` renders 14 × 7.
+- ✅ `validate` passes for all 14 skills × 8 harnesses; `build` renders 14 × 8.
 - ✅ **References are templated now.** v0.5.0 renders any `*.j2` file anywhere in a skill directory, stripping the suffix. The harness-sensitive references (`framework-overview.md`, `epic-plan.md`, `documents-review.md`, `move-map.md`, `checks.md`) are `.md.j2` templates.
 - ✅ `bun test skills/constitution-tooling/scripts/` passes.
 - ⚠️ **The intentional canonicalization needs one review pass.** The unified source adopts the newest content for each harness, so Codex and Grok gain checks and wording they were missing (Codex `constitution-tooling` gains `format` and newer checks; `commit-push-open-pr` gains autonomous-run handling).
@@ -23,11 +23,12 @@ A **skillprism v0.6.0** project. `skills/<name>/{skill.yaml,SKILL.md}` is the so
 | `codex` (Codex CLI) | skillprism built-in | `~/.codex/skills/` | `/skill-name` |
 | `grok` (Grok CLI) | custom, `harnesses/grok.yaml` | `~/.grok/skills/` | `/skill-name` |
 | `antigravity` (Antigravity CLI) | custom, `harnesses/antigravity.yaml` | `~/.gemini/antigravity-cli/skills/` | `/skill-name` |
+| `agy-cloud` (Antigravity Cloud) | custom, `harnesses/agy-cloud.yaml` | managed DB (`save_skill`) / `~/.gemini/config/skills/` | `lookup_skill` |
 | `devin-cloud` (Devin Cloud) | custom, `harnesses/devin-cloud.yaml`; ships as a plugin with `platforms: ["cloud"]` | plugin cache | `/skill-name` |
 | `devin-cli` (Devin CLI) | custom, `harnesses/devin-cli.yaml` | `~/.config/devin/skills/` | `/skill-name` |
 | `gemini-app` (Gemini App) | custom, `harnesses/gemini-app.yaml`; installed via `skills:save_skill` | managed skills DB | `user:skill-name` |
 
-Grok, Antigravity, both Devin harnesses, and Gemini App use custom harness definitions under `harnesses/` for their ids, capability flags, and directories. `devin-cloud` ships only as the packaged plugin and `gemini-app` installs into Gemini App's managed skills database via `skills:save_skill` / `skills:update_skill`, so neither is passed to `skillprism add --target user`.
+Custom harnesses live under `harnesses/`. `devin-cloud`, `gemini-app`, and `agy-cloud` are never passed to `skillprism add --target user` (plugin / managed skills DBs). For `agy-cloud` tool signatures and host limits (Ubuntu 24.04 / GLIBC 2.39, `bun x`, `Workspace: "inherit"` only, 24 KB rule cap, reactive wakeup, no unprompted `swarm`), see `skills/constitution-tooling/references/agy-cloud.md.j2`.
 
 ## Layout
 
@@ -41,6 +42,7 @@ skills/<name>/
 harnesses/
   grok.yaml             # custom harness for Grok CLI
   antigravity.yaml      # custom harness for Antigravity CLI
+  agy-cloud.yaml        # custom harness for Antigravity Cloud (remote VM)
   devin-cloud.yaml      # custom harness for Devin Cloud (plugin only)
   devin-cli.yaml        # custom harness for the local Devin CLI
   gemini-app.yaml       # custom harness for Gemini App (managed skills DB)
@@ -53,14 +55,14 @@ dist/<harness>/         # build output (gitignored)
 - **Every skill carries its own version as `metadata.version`.** Each `skill.yaml` holds `version: 'X.Y.Z'` under `metadata:`, and each `SKILL.md` frontmatter emits it with `version: {{ metadata.version | yaml_str }}` as the last `metadata` line. Skills version independently of each other and of the framework `VERSION`: bump a skill's version (semver) in the change that alters that skill, and leave the others alone. A new skill starts at `0.1.0` and needs both lines. `bun scripts/check-skill-versions.ts` verifies the version is present and well-formed, that the template emits it, and that every skill whose directory changed since the latest `v*` tag (tracked, uncommitted, or untracked files; `--since REF` overrides the baseline) has a higher version than it had at that tag. A skill added after the tag is exempt.
 - **One short description for every harness, comfortably under Codex's 500-byte cap.** Codex rejects a description over 500 (Claude Code allows more, Grok none documented) and caps its initial skills list, so keep descriptions short and clear rather than rich; check the length yourself, because `validate` does not. `validate` reads the *source* `skill.yaml` description, not the rendered frontmatter, so a per-harness description branch cannot work.
 - **Harness conditionals in `SKILL.md` live only in the nine skills that genuinely differ**: `constitution-tooling`, `execute-epic-end-to-end`, `execute-wave`, `interview`, `pr-review-fix-loop`, `reviewing-milestone-commits`, `reviewing-pull-requests`, `specifying-technical-implementation`, `upgrading-constitution-repos`. Constitution tooling and the review entrypoints add Codex-only bridge references. Use explicit `devin-cloud` and `devin-cli` branches for session delegation and planning, with Grok as the final `else`; Codex-only bridge files are omitted for both Devin harnesses. A skill without delegation branches stays neutral except for tooling paths and the Devin path definition.
-- **Tooling paths** keep existing harness roots unchanged. For the Devin harnesses, render `<skills-root>/...`, where `<skills-root>` is the parent directory of the invoked skill’s `Base directory: <dir>`; for `gemini-app`, `<skills-root>` is the workspace directory where `user:*` skill files are materialized from `get_skill_resources` under `skills/user/` or the rendered `dist/gemini-app/` checkout. Define `<skills-root>` in each `SKILL.md` that uses it.
+- **Tooling paths** keep existing harness roots unchanged. For the Devin harnesses, render `<skills-root>/...`, where `<skills-root>` is the parent directory of the invoked skill’s `Base directory: <dir>`; for `gemini-app`, `<skills-root>` is the workspace directory where `user:*` skill files are materialized from `get_skill_resources` under `skills/user/` or the rendered `dist/gemini-app/` checkout; for `agy-cloud`, `<skills-root>` is the parent of `[Skill directory: <dir>]` (`.agents/skills/` or `dist/agy-cloud/`). Define `<skills-root>` in each `SKILL.md` that uses it.
 - **References can be harness-specific via `.j2`.** A reference that names a path, tool, or model per harness is a `.md.j2` template, not a neutral `.md`. Name a file `foo.md.j2`; `build` writes `foo.md`.
 - **The bridge is Codex-only content.** `constitution-tooling/references/codex-claude-bridge.md.j2` and `scripts/ccbridge*.ts.j2` wrap their entire contents in a Codex conditional. skillprism 0.6.0 omits a template that renders empty for a harness, so the bridge produces no file outside Codex — the earlier zero-byte placeholder workaround is gone. Don't add bridge instructions or code for the other harnesses, or introduce per-harness asset filtering that this version doesn't support.
 - **Never poll the outer wrapper during a bridge receive.** Keep `functions.exec` and its pending `write_stdin` blocked for the receive window. If the wrapper already yielded a cell ID, use one blocking `functions.wait` for the remaining window. Short repeated waits, periodic status checks, and "still waiting" commentary are prohibited during a quiet receive. Preserve this hard rule in the Codex-only bridge reference and its callers.
-- **`references/devin-cli-headless.md.j2` is claude/codex/grok-only.** Its whole contents sit inside one conditional, so it renders empty (and is omitted) for antigravity, devin-cloud, devin-cli, and gemini-app. Headless Devin CLI fills leaf roles only (workers, reviewers, fixers, spec-patch workers, designers, spikes, research, upgrade code-group workers), never epic or wave leads. Callers link it from `framework-overview.md.j2`, `execute-wave`, `execute-epic-end-to-end` (including `epic-plan.md.j2`), `pr-review-fix-loop`, `interview`, `specifying-technical-implementation`, `upgrading-constitution-repos`, and `constitution-tooling`.
+- **`references/devin-cli-headless.md.j2` is claude/codex/grok-only.** Its whole contents sit inside one conditional, so it renders empty (and is omitted) for `antigravity`, `agy-cloud`, `devin-cloud`, `devin-cli`, and `gemini-app`. **`references/agy-cloud.md.j2` is `agy-cloud`-only.** Headless Devin CLI fills leaf roles only, never epic or wave leads.
 - **`references/framework-overview.md.j2` is duplicated into seven skills and must stay byte-identical.** Edit one, copy to the others, verify with `cmp`.
 - Quote every interpolated frontmatter value with the `yaml_str` filter; `yaml_str` and `tojson` work in `.j2` files too.
-- `constitution-tooling/assets/schemas/epic-plan.schema.json` accepts every runtime (`claude`, `codex`, `grok`, `antigravity`, `devin`, `devin-cloud`, `devin-cli`, `gemini-app`, `pi`, `pig`), so a plan written under one harness validates under the others.
+- `constitution-tooling/assets/schemas/epic-plan.schema.json` accepts every runtime (`claude`, `codex`, `grok`, `antigravity`, `agy-cloud`, `devin`, `devin-cloud`, `devin-cli`, `gemini-app`, `pi`, `pig`), so a plan written under one harness validates under the others.
 
 ## skillprism v0.6.0 facts (verified against the binary)
 
@@ -88,15 +90,15 @@ The one intentional neutralization left is a code comment in `constitution-tooli
 
 ## Permanent portability fixes (not workarounds)
 
-- `upgrading-constitution-repos/scripts/survey.ts` derives the `constitution-tooling` CLI from `import.meta.dir` (its own install location) and scans `.claude`, `.codex`, `.grok`, `.agents`, `.devin`, and `.gemini-app` plan dirs. This is correct regardless of templating and should stay.
-- `constitution-tooling/assets/schemas/epic-plan.schema.json` accepts every runtime (`claude`, `codex`, `grok`, `antigravity`, `devin`, `devin-cloud`, `devin-cli`, `gemini-app`, `pi`, `pig`). Correctness fix; keep.
+- `upgrading-constitution-repos/scripts/survey.ts` derives the `constitution-tooling` CLI from `import.meta.dir` (its own install location) and scans `.claude`, `.codex`, `.grok`, `.agents`, `.agy-cloud`, `.devin`, and `.gemini-app` plan dirs. This is correct regardless of templating and should stay.
+- `constitution-tooling/assets/schemas/epic-plan.schema.json` accepts every runtime (`claude`, `codex`, `grok`, `antigravity`, `agy-cloud`, `devin`, `devin-cloud`, `devin-cli`, `gemini-app`, `pi`, `pig`). Correctness fix; keep.
 - Codex’s 500-byte description cap, the existing harness skill roots, and the Devin harnesses’ Base-directory-relative `<skills-root>` convention are permanent.
 
 ## Before calling a change done
 
 ```bash
 export SKILLPRISM_VERSION=0.6.0
-bunx skillprism@0.6.0 validate .          # all 14 skills × 7 harnesses
+bunx skillprism@0.6.0 validate .          # all 14 skills × 8 harnesses
 bunx skillprism@0.6.0 build --force       # dist/<harness>/ (gitignored)
 ```
 
@@ -104,10 +106,10 @@ Then confirm:
 
 - No unrendered Jinja in `dist/`: `grep -rn '{{' dist` is empty.
 - No `.j2` files in `dist/`: every template was rendered and renamed.
-- `dist/claude`, `dist/codex`, `dist/grok`, `dist/antigravity`, `dist/devin-cloud`, `dist/devin-cli`, and `dist/gemini-app` each contain 14 skills.
+- `dist/claude`, `dist/codex`, `dist/grok`, `dist/antigravity`, `dist/agy-cloud`, `dist/devin-cloud`, `dist/devin-cli`, and `dist/gemini-app` each contain 14 skills.
 - Skills differ per harness only in the expected regions: tooling paths, harness-conditional `SKILL.md` or reference text, and frontmatter quoting. A skill with none of those stays byte-identical across harnesses.
 - The seven rendered `references/framework-overview.md` copies are identical within a harness.
-- `references/devin-cli-headless.md` exists only in `dist/claude`, `dist/codex`, and `dist/grok`; it is absent from `dist/antigravity`, `dist/devin-cloud`, `dist/devin-cli`, and `dist/gemini-app`.
+- `references/devin-cli-headless.md` exists only in `dist/claude`, `dist/codex`, and `dist/grok`; `references/agy-cloud.md` exists only in `dist/agy-cloud`.
 - `bun scripts/check-skill-versions.ts` passes: every `skill.yaml` has an `X.Y.Z` `metadata.version` and every `SKILL.md` frontmatter emits it. This includes the bump check against the latest `v*` tag.
 - `bun test skills/constitution-tooling/scripts/` passes. Bun's path filter is a substring match, so with a `dist/` present it also collects the rendered test copies under `dist/`, which can fail on a stale or partial build; to run only the source suite, run it before building or from the skill directory with `cd skills/constitution-tooling && bun test ./scripts`.
 - After changing the bridge, `bun test dist/codex/constitution-tooling/scripts/ccbridge.test.ts` passes. Its source is a template, so the source-directory test command doesn't execute it.

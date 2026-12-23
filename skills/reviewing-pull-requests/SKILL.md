@@ -9,6 +9,8 @@ metadata:
 
 {% elif harness.id == "gemini-app" %}In a rendered checkout, use the absolute `dist/gemini-app/` directory as `<skills-root>` and read local files directly. For managed skills, use `skills/user/` in the assigned workspace. List resources with `lookup_skills` and fetch missing references with `get_skill_resources(name="user:<skill>", filenames=[...])`. For Bun, request the listed `constitution-tooling` CLI, `scripts/lib/*.ts` modules and `assets/schemas/*.schema.json` files by exact name in one batch. Reuse the files written to disk even if inline output truncates.
 
+{% elif harness.id == "agy-cloud" %}`<skills-root>` is the parent directory of this skill’s `[Skill directory: <dir>]` path (`.agents/skills/` for project installs, or `dist/agy-cloud/` in a rendered checkout). List and load managed skills with `lookup_skill` / `lookup_skills`, and fetch missing bundled files with `get_skill_resources(name="<skill>", filenames=[...])`.
+
 {% endif %}# Reviewing pull requests
 
 Review a complete, revision-bound PR candidate in the requested mode. Use the matching workflow:
@@ -27,6 +29,8 @@ Run that workflow's checks with the shared rules below. An axis review covers on
 {% elif harness.id == "devin-cli" %}Return the review in your final message, or the requested structured output; a subagent cannot message its caller mid-run, so an urgent escalation goes first in that final message.
 
 {% elif harness.id == "gemini-app" %}For delegated review, use the independently rendered framework and your own target checkout. Verify the requested revisions before review. Report inaccessible evidence and mismatches as gaps. Return findings in your final reply, with urgent escalations first. Keep the target read-only and never delegate further.
+
+{% elif harness.id == "agy-cloud" %}Return findings in your final reply (or via `send_message` to the caller's `conversationID` when explicitly requested), urgent escalations first. Keep the checkout read-only — no edits, commits, or pushes — and never delegate further.
 
 {% endif %}## Evidence and review judgment
 

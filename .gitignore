@@ -8,5 +8,6 @@ dist/
 .agents/
 .devin/
 .gemini-app/
+.agy-cloud/
 .factory/
 .pi/

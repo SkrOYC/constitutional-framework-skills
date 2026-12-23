@@ -1,0 +1,143 @@
+{% if harness.id == "agy-cloud" %}# Antigravity Cloud (`agy-cloud`) host and tool reference
+
+Antigravity Cloud runs as a dedicated remote Linux VM agent (Ubuntu 24.04.5 LTS, `x86_64`, `GLIBC 2.39`, non-root user `antigravity`, `HOME=/home/antigravity`). This reference documents the exact tool signatures exposed on this host and the operational realities that differ from `antigravity` CLI and other harnesses.
+
+## Host realities
+
+- **Toolchain & `skillprism`.** `bun` (1.2.14) lives at `/usr/local/bun/bin/bun`, and `GLIBC 2.39` runs the prebuilt `skillprism` v0.6.0 Linux binary natively. No `bunx` wrapper binary is on `PATH`: invoke `bun x skillprism@0.6.0` (with `SKILLPRISM_VERSION=0.6.0`) instead of `bunx`. **Important:** the preinstalled Bun 1.2.14 does **not** expose `Bun.YAML` (`typeof Bun.YAML === "undefined"`), which `constitution-tooling` and `upgrading-constitution-repos/scripts/survey.ts` require for YAML parsing/emission; upgrade Bun (or install a newer Bun in user space) before running `validate`, `check-plan`, `reconcile`, `survey.ts`, or the full `bun test ./scripts` suite. Preinstalled tools include `git`, `rg`, `jq`, `tmux`, `python3` (3.12), `node` (22), `npm`, `pnpm`, `yarn`, `go`, `rustc`, `java`, `gcc`/`g++`, `make`, `cmake`, and `docker`.
+- **Workspace & persistence.** Connected GitHub repositories clone under `/home/antigravity/<owner>/<repo>`. User uploads stage under `/home/antigravity/upload/<file_name>`. The VM and its running processes persist while the conversation is paused and return on resume, but nothing is shared across other conversations or with the user's computer.
+- **No direct user `localhost` access.** Servers started on the VM are unreachable from the user's browser. Prefer self-contained `.html` artifacts in `<appDataDir>/brain/<conversation-id>/` (with `ArtifactMetadata.UserFacing: true`). When starting a local server for preview or testing, run `run_command` with `IsDaemon: true` so it survives the turn (a trailing `&` dies when the command finishes), and bookmark `http://localhost:<PORT>`.
+- **Permissions & network.** `antigravity` has `sudo apt-get` for package installs and no other root access. Outside Turbo mode, outbound network access may be restricted to connected plugin hosts and `allowed_hosts`.
+- **Plugins & credentials.** Preinstalled official OAuth plugin CLIs live in `/opt/antigravity/bin` (`gh`, `gdocs`, `gdrive`, `gsheets`, `gslides`, `gcalendar`, `gmail`, all on `PATH`), with plugin skills in `/opt/antigravity/plugins/<plugin>/skills/<skill>/`. Token files under `/opt/antigravity/tokens` hold stand-in values exchanged by the host proxy on egress; never print, copy, or exfiltrate them. Use only connected plugins.
+- **Rules budget.** `AGENTS.md` and `GEMINI.md` are discovered hierarchically up to the repo root, deduplicated by resolved path, capped at **24,000 bytes (24 KB) per file** (truncated on line boundaries when over cap), and share a **20,000-token** aggregate rules budget (`defaultRulesBudget`). Over-budget rules demote to file-path pointers.
+- **Skill discovery & `<skills-root>`.** Skills load progressively from: (1) workspace `.agents/skills/<name>/SKILL.md` (hierarchical walk from CWD to repo root; also `.agent/`, `_agents/`, `_agent/`), (2) declared `.agents/skills.json`, (3) global `~/.gemini/config/`, (4) built-ins mounted by name, and (5) the managed skills DB (`list_skills` / `lookup_skill` / `lookup_skills` / `get_skill_resources`). When loaded via `lookup_skill`, `[Skill directory: <dir>]` gives the skill's directory; its parent is `<skills-root>`. In a rendered checkout use `dist/agy-cloud/`; in project scope use `.agents/skills/`. Never pass `agy-cloud` to `skillprism add --target user`.
+- **Local plans & worktrees.** Store `agy-cloud` plan files at the project path or `.agy-cloud/plans/EPIC-<ID>.md`, and worktrees at `.agy-cloud/worktrees/EPIC-<ID>` (gitignored, distinct from `antigravity` CLI's `.agents/`).
+- **Subagent workspace constraint.** Only `Workspace: "inherit"` is supported in `invoke_subagent`; `"branch"` and `"share"` are **not** supported on this host. Every subagent shares the parent VM's filesystem. Parallel writers and multi-epic leads MUST operate in separate git worktrees (`git worktree add`) with explicit absolute paths passed in briefs and `Cwd` — never `cd`. Leaf roles never commit or push; the lead owns commits.
+- **Subagent model policy.** `invoke_subagent` accepts `Model: "inherit" | "flash_lite" | "flash" | "pro"`. Always pass `"inherit"` unless the user explicitly requests a different model or tier (except built-in `browser`, which defaults to `"flash"`). `define_subagent` has no `model` parameter; model selection happens per `invoke_subagent` call.
+- **Reactive wakeup (never poll).** Background `run_command` tasks and `invoke_subagent` calls wake the parent automatically when they finish or send a message. Never poll `manage_task(Action="status")` or `manage_subagents(Action="list")` in a loop; proceed with independent work or stop calling tools.
+- **Remote browser limitations.** The `browser` subagent runs in a view-only sandbox with no interactive user takeover, no shell, and file access limited to its own `browser_sandbox` (`uploads/` and `references/`). It cannot complete logins, 2FA/SSO, CAPTCHAs, payment pages, or device choosers. Report blocked auth/payment/bot-check walls plainly and recommend an API/CLI/plugin alternative or a local desktop session.
+- **No search/glob built-ins.** There are no dedicated `grep`, `glob`, or `find_files` tools; use `run_command` with `rg`, `find`, `ls`, or `git`.
+- **No `swarm` unprompted.** The `swarm` tool exists on this host but MUST NOT be called unless the user explicitly invokes `/swarm`, a skill explicitly instructs it, or a swarm is already active. Use `invoke_subagent` for normal delegation.
+- **Transcripts & artifacts.** Conversation artifacts live in `<appDataDir>/brain/<conversation-id>/` (scratch files in `scratch/`). Transcripts live at `<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl` (compact) and `transcript_full.jsonl`.
+
+## Built-in subagent types (`invoke_subagent`)
+
+| `TypeName` | Capabilities | Constraints |
+| :--- | :--- | :--- |
+| `self` | Inherits parent's full config, tools, system prompt, and model | Separate conversation context; shares workspace (`inherit`) |
+| `research` | Read-only codebase/file exploration | Read-only sandbox, **no network access**, no shell/writes |
+| `browser` | Built-in sandboxed webview browser for live/JS-rendered pages | No shell; defaults to `Model: "flash"`; no interactive user takeover in remote mode; stage files in `<Artifact Directory Path>/browser_sandbox/{uploads,references}/`; leave idle when done |
+| `teamwork` / `teamwork_preview` | Ultra-light project sentinel (records requests, reports via cron, starts orchestrators) | Does not write code or make technical decisions |
+
+Custom role types are registered per conversation with `define_subagent`. All subagents receive read tools and agent communication tools by default. Setting `enable_write_tools: true` enables **both** file editing and `run_command`; setting `enable_write_tools: false` removes command execution too, so a reviewer that must run `git` or verification checks needs `enable_write_tools: true` with an explicit no-edits/no-commits/no-pushes prompt constraint (or a pre-generated snapshot when read-only isolation is required). Set `enable_subagent_tools: true` only for nested leads that must dispatch workers/reviewers.
+
+## Complete tool signatures
+
+Required parameters are marked `*`. All tools except `update_focus` and `update_steps` also accept `waitForPreviousTools?: boolean` and require `toolSummary*: string` and `toolAction*: string` (omitted from individual lines below for readability). Notice the mixed casing: `define_subagent` uses `snake_case`, while `invoke_subagent` (`Subagents[]`), `send_message`, and `manage_subagents` use `PascalCase`.
+
+### Subagents and messaging
+
+- **`define_subagent`**(`name*: string`, `description*: string`, `system_prompt*: string`, `enable_write_tools?: boolean`, `enable_subagent_tools?: boolean`, `enable_mcp_tools?: boolean`)
+  Registers a reusable subagent type for this conversation. `name` starts with a letter or digit and contains only `[A-Za-z0-9_.-]`.
+- **`invoke_subagent`**(`Subagents*: Array<{ TypeName*: string, Role*: string, Prompt*: string, Model?: "inherit" | "flash_lite" | "flash" | "pro", Workspace?: string }>`)
+  Launches one or more subagents concurrently in the background. Returns a unique `conversationID` per subagent. Pass `Workspace: "inherit"` (or omit it); `"branch"` and `"share"` are unsupported here.
+- **`send_message`**(`Recipient*: string`, `Message*: string`)
+  Sends a message to another agent by `conversationID` (never by display label / `Role`). Never used to message the user.
+- **`manage_subagents`**(`Action*: "list" | "kill" | "kill_all"`, `ConversationIds?: string[]`)
+  `list` returns JSON `{ role, type, conversationId, transcript, state, stateDetail }`; `state` is `running | idle | waiting_for_input | waiting_for_dependents | waiting_for_message | canceling | errored | unspecified`. `kill` requires `ConversationIds` and terminates targets plus descendants.
+- **`swarm`**(`action*: "status" | "models" | "add" | "model" | "kill" | "title"`, `all?: boolean`, `brief?: string`, `fork?: string`, `model?: string`, `n?: integer`, `name?: string`, `tasks?: string[]`, `title?: string`, `workspace?: "inherit" | "share" | "branch"`)
+  Shared-board multi-agent swarm. Only use when the user explicitly invokes `/swarm`, a skill instructs it, or a swarm is already active.
+
+### Shell and background tasks
+
+- **`run_command`**(`CommandLine*: string`, `Cwd*: string`, `WaitMsBeforeAsync*: integer (<= 10000)`, `IsDaemon?: boolean`, `NotificationTimeoutSeconds?: integer`)
+  Runs bash with `PAGER=cat`. Never propose `cd`; pass `Cwd`. Set `IsDaemon: true` for long-running servers/watchers. Use `NotificationTimeoutSeconds` instead of manual polling for terminating long commands.
+- **`manage_task`**(`Action*: "list" | "kill" | "status" | "send_input"`, `TaskId?: string`, `Input?: string`)
+  Manages background tasks created by `run_command`. Do not poll `status` in a loop.
+
+### Files
+
+- **`view_file`**(`AbsolutePath*: string`, `StartLine?: integer`, `EndLine?: integer`, `ContentOffset?: integer`)
+  1-indexed text reader (max 800 lines / 46,080 bytes per call; paginate with `ContentOffset`). Reads binary files (image/pdf/video/audio up to 100 MB) without `StartLine`/`EndLine`.
+- **`write_to_file`**(`TargetFile*: string`, `Overwrite*: boolean`, `CodeContent*: string`, `Description*: string`, `Append?: boolean`, `ArtifactMetadata?: { Summary*: string, UserFacing*: boolean, RequestFeedback*: boolean }`)
+  Creates parent dirs. `Append: true` cannot be combined with `Overwrite: true`. Pass `ArtifactMetadata` only for files inside `<appDataDir>/brain/<conversation-id>/`.
+- **`replace_file_content`**(`TargetFile*: string`, `Instruction*: string`, `Description*: string`, `AllowMultiple*: boolean`, `TargetContent*: string`, `ReplacementContent*: string`, `StartLine*: integer`, `EndLine*: integer`, `TargetLintErrorIds?: string[]`)
+  Single contiguous edit per call. Do not issue parallel edits to the same file.
+
+### User interaction, progress, and media
+
+- **`ask_question`**(`questions?: Array<{ question: string, options: string[] (min 2), is_multi_select?: boolean }>`)
+  Blocks until user responds. Format options as direct user responses; put `"(Recommended)"` first; never include an `"Other"` option (added automatically), option numbering, or `"Select all that apply"` text. Use plain text for trivial yes/no questions.
+- **`update_focus`**(`focus*: string`)
+  3–8 word present-participle live status summary for multi-step phases (3+ tool calls). Takes no `toolSummary`/`toolAction`/`waitForPreviousTools`.
+- **`update_steps`**(`steps*: Array<{ title*: string, status*: "pending" | "in_progress" | "done" | "skipped" | "failed" }> (max 12)`)
+  Full ordered checklist replacement shown to the user. Takes no `toolSummary`/`toolAction`/`waitForPreviousTools`.
+- **`generate_image`**(`Prompt*: string`, `ImageName*: string`, `AspectRatio?: "1:1" | "2:3" | "3:2" | "3:4" | "4:3" | "9:16" | "16:9"`, `ImagePaths?: string[] (max 3)`)
+  Generates or edits an image saved as an artifact.
+
+### Web
+
+- **`google_search`**(`queries*: string[]`)
+  Web search returning snippets.
+- **`google:browse`**(`urls*: string[]`)
+  Extracts content from the given URLs.
+
+### Skills management
+
+- **`list_skills`**()
+  Lists available skills with names and descriptions.
+- **`lookup_skill`**(`skill_name*: string`)
+  Returns a skill's full instructions and `[Skill directory: <dir>]`.
+- **`lookup_skills`**(`skill_names*: string[]`)
+  Batch variant of `lookup_skill`.
+- **`get_skill_resources`**(`name*: string`, `filenames*: string[] (min 1)`)
+  Fetches bundled files after reading `SKILL.md`.
+- **`save_skill`**(`content?: string`, `skill_dir?: string`, `overwrite?: boolean`)
+  Saves a new skill or overwrites one (`content` and `skill_dir` are mutually exclusive).
+- **`update_skill`**(`name*: string`, `description?: string`, `enabled?: boolean`, `instructions?: string`, `skill_dir?: string`)
+  Updates an existing skill (`instructions` and `skill_dir` are mutually exclusive).
+- **`delete_skill`**(`name*: string`)
+  Deletes a custom skill by name.
+
+### Projects, resources, GitHub, and plugins
+
+- **`create_project`**(`name*: string`, `move_current_conversation?: boolean`)
+  Creates a project and optionally moves this conversation into it.
+- **`move_conversation_to_project`**(`project_id?: string`, `project_name?: string`)
+  Moves this conversation into a project, or `"outside-of-project"` to detach.
+- **`attach_project_resource`**(`type*: string`, `resource*: string`, `display_name?: string`)
+  Attaches Drive (`drive`, `drive/docs`, `drive/sheets`, `drive/slides`, `drive/folder`, `drive/file`), GitHub (`github/repo`), or VM file (`user/file`) resources.
+- **`create_github_repository`**(`name*: string`, `auto_init?: boolean`, `description?: string`, `organization?: string`, `private?: boolean`)
+  Creates a GitHub repo and attaches it to the current project.
+- **`fork_github_repository`**(`repository*: string`, `default_branch_only?: boolean`, `name?: string`, `organization?: string`)
+  Forks an upstream repo into the user's account/org and attaches it.
+- **`detach_github_repository`**(`repository*: string`)
+  Detaches a repo from the project without deleting it on GitHub.
+- **`set_plugin_preference`**(`plugin_id*: "google-cloud-agy-remote-beta"`, `disable_nudges?: boolean`, `key?: "starter_tier_tos_declined"`, `value?: "true" | ""`)
+  Updates a persistent non-secret preference or suppresses nudges (pass either `disable_nudges` or `key`/`value`).
+
+### Scheduling (triggers)
+
+- **`create_trigger`**(`prompt*: string`, `schedule_type*: "one_off" | "cron"`, `cron_expression?: string`, `end_time?: string`, `fire_time?: string`, `model_tier?: "flash_lite" | "flash" | "pro"`, `resume_current_conversation?: boolean`, `skip_if_still_running?: boolean`, `start_time?: string`, `time_zone?: string`)
+  Schedules a one-off (RFC 3339 with offset, within 20 days) or recurring cron (5-field, min 15 min apart) task. Self-contained `prompt` (max 8000 chars).
+- **`list_triggers`**(`page_token?: string`, `state?: "active" | "paused" | "expired" | "completed" | "error"`)
+  Lists scheduled tasks.
+- **`get_trigger`**(`trigger_id*: string`)
+  Inspects a single scheduled task.
+- **`update_trigger`**(`trigger_id*: string`, `cron_expression?: string`, `end_time?: string`, `fire_time?: string`, `model_tier?: "flash_lite" | "flash" | "pro"`, `prompt?: string`, `start_time?: string`, `state?: "active" | "paused"`, `time_zone?: string`)
+  Updates a scheduled task (cannot change `schedule_type` or target conversation).
+- **`delete_trigger`**(`trigger_id*: string`)
+  Permanently deletes a scheduled task.
+
+## Framework role mapping
+
+| Role | Registration / dispatch | Isolation & writes |
+| :--- | :--- | :--- |
+| Wave lead | Root conversation | Plans in `.agy-cloud/plans/`, validates with `bun x` / `bun run`, gets one `ask_question` approval, owns merges and `reconcile` / `derive` |
+| Epic lead (orchestrated) | `define_subagent(enable_write_tools: true, enable_subagent_tools: true)` + `invoke_subagent(..., Workspace: "inherit")` | Own git worktree under `.agy-cloud/worktrees/EPIC-<ID>`; reports by ending turn or `send_message(Recipient=<conversationId>)`; owns lane commits |
+| Explorer / research / design review | `invoke_subagent(Subagents=[{ TypeName: "research", ... }])` | Read-only sandbox, **no network**; returns text |
+| Worker / fixer / spec-patch worker / spike | `define_subagent(enable_write_tools: true, enable_subagent_tools: false)` + `invoke_subagent(..., Workspace: "inherit")` | Shares lane worktree; explicit owned/excluded paths; never commits or pushes |
+| Reviewer (milestone or PR) | `define_subagent(enable_write_tools: true, enable_subagent_tools: false)` when `git`/checks are required, briefed read-only (no edits/commits/pushes), or `TypeName: "research"` with an offline snapshot | Fresh `conversationID`; returns findings in final message; never edits or delegates |
+
+Use `send_message` with the returned `conversationID` for continuation or sibling coordination. Wait via reactive wakeup; never poll `manage_subagents` or `manage_task`.
+{% endif %}

@@ -13,11 +13,13 @@ metadata:
 
 {% elif harness.id == "gemini-app" %}In a rendered checkout, use the absolute `dist/gemini-app/` directory as `<skills-root>` and read local files directly. For managed skills, use `skills/user/` in the assigned workspace. List resources with `lookup_skills` and fetch missing references with `get_skill_resources(name="user:<skill>", filenames=[...])`. For Bun, request the listed `constitution-tooling` CLI, `scripts/lib/*.ts` modules and `assets/schemas/*.schema.json` files by exact name in one batch. Reuse the files written to disk even if inline output truncates.
 
+{% elif harness.id == "agy-cloud" %}`<skills-root>` is the parent directory of this skill’s `[Skill directory: <dir>]` path (`.agents/skills/` for project installs, or `dist/agy-cloud/` in a rendered checkout). List and load managed skills with `lookup_skill` / `lookup_skills`, and fetch missing bundled files with `get_skill_resources(name="<skill>", filenames=[...])`.
+
 {% endif %}# Designing solution architecture
 
 Stage 2 of the four-stage documentation pipeline. It reads the product requirements under `.constitution/product/` and writes the logical system design under `.constitution/architecture/`, which binds Stages 3 and 4.
 
-Read `references/framework-overview.md` before you start, and read the archetype block in `constitution.yaml` and the meters in `product/constraints.yaml` before choosing diagram types or resilience tactics; don't assume a web container topology. Schemas live in `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/assets/schemas/`; run `validate` before declaring the pass complete.
+Read `references/framework-overview.md` before you start, and read the archetype block in `constitution.yaml` and the meters in `product/constraints.yaml` before choosing diagram types or resilience tactics; don't assume a web container topology. Schemas live in `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/assets/schemas/`; run `validate` before declaring the pass complete.
 
 ## Inputs
 

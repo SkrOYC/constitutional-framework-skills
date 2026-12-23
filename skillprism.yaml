@@ -7,4 +7,5 @@ harnesses:
   - devin-cloud
   - devin-cli
   - gemini-app
+  - agy-cloud
 skills_dir: skills

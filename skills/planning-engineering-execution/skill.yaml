@@ -6,4 +6,4 @@ metadata:
   stage: '4'
   artifact: '.constitution/tasks/ | .constitution/constitution.yaml concurrency'
   upstream: '.constitution/tech-spec/ | .constitution/architecture/ | .constitution/product/'
-  version: '0.3.3'
+  version: '0.3.4'
