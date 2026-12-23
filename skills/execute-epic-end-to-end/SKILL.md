@@ -220,7 +220,7 @@ Write the plan at the project path or `.agy-cloud/plans/<epic>.md`, with `planne
 
 1. In issue mode, classify the issue and finish any out-of-band planning and `render` per §3.
 2. Inspect the default branch's current commit, delegating local read-only exploration to `invoke_subagent` (`TypeName: "research"`, `Workspace: "inherit"`, **no network**) when useful.
-3. Group tickets into coherent, dependency-valid milestones; write every section of `references/epic-plan.md` (runtime `agy-cloud`, `Model: "inherit"` unless overridden by the user), including autonomy policy, verification, and binding constraints.
+3. Group tickets into coherent, dependency-valid milestones; write every section of `references/epic-plan.md` (runtime `agy-cloud`; propose `epic_lead: pro`, leaf agents: `flash`, `review_panel: pro + flash` for Step-0 approval, otherwise `Model: "inherit"`), including autonomy policy, verification, and binding constraints.
 4. After approval, create the worktree under `.agy-cloud/worktrees/EPIC-<ID>` and branch per the concurrency block; subagents share the VM filesystem (`Workspace: "inherit"` only), so pass absolute worktree paths in briefs and `Cwd` (never `cd`), and only the lead commits.
 {% elif harness.id == "devin-cloud" %}### Step 0: Plan (standalone)
 

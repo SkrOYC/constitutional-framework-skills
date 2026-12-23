@@ -13,7 +13,7 @@ Antigravity Cloud runs as a dedicated remote Linux VM agent (Ubuntu 24.04.5 LTS,
 - **Skill discovery & `<skills-root>`.** Skills load progressively from: (1) workspace `.agents/skills/<name>/SKILL.md` (hierarchical walk from CWD to repo root; also `.agent/`, `_agents/`, `_agent/`), (2) declared `.agents/skills.json`, (3) global `~/.gemini/config/`, (4) built-ins mounted by name, and (5) the managed skills DB (`list_skills` / `lookup_skill` / `lookup_skills` / `get_skill_resources`). When loaded via `lookup_skill`, `[Skill directory: <dir>]` gives the skill's directory; its parent is `<skills-root>`. In a rendered checkout use `dist/agy-cloud/`; in project scope use `.agents/skills/`. Never pass `agy-cloud` to `skillprism add --target user`.
 - **Local plans & worktrees.** Store `agy-cloud` plan files at the project path or `.agy-cloud/plans/EPIC-<ID>.md`, and worktrees at `.agy-cloud/worktrees/EPIC-<ID>` (gitignored, distinct from `antigravity` CLI's `.agents/`).
 - **Subagent workspace constraint.** Only `Workspace: "inherit"` is supported in `invoke_subagent`; `"branch"` and `"share"` are **not** supported on this host. Every subagent shares the parent VM's filesystem. Parallel writers and multi-epic leads MUST operate in separate git worktrees (`git worktree add`) with explicit absolute paths passed in briefs and `Cwd` — never `cd`. Leaf roles never commit or push; the lead owns commits.
-- **Subagent model policy.** `invoke_subagent` accepts `Model: "inherit" | "flash_lite" | "flash" | "pro"`. Always pass `"inherit"` unless the user explicitly requests a different model or tier (except built-in `browser`, which defaults to `"flash"`). `define_subagent` has no `model` parameter; model selection happens per `invoke_subagent` call.
+- **Subagent model policy.** `invoke_subagent` accepts `Model: "inherit" | "flash_lite" | "flash" | "pro"`. Always pass `"inherit"` unless the user explicitly approves a different model or tier (except built-in `browser`, which defaults to `"flash"`). `define_subagent` has no `model` parameter; model selection happens per `invoke_subagent` call. See [Recommended model tiers](#recommended-model-tiers) below for the Step-0 defaults to propose.
 - **Reactive wakeup (never poll).** Background `run_command` tasks and `invoke_subagent` calls wake the parent automatically when they finish or send a message. Never poll `manage_task(Action="status")` or `manage_subagents(Action="list")` in a loop; proceed with independent work or stop calling tools.
 - **Remote browser limitations.** The `browser` subagent runs in a view-only sandbox with no interactive user takeover, no shell, and file access limited to its own `browser_sandbox` (`uploads/` and `references/`). It cannot complete logins, 2FA/SSO, CAPTCHAs, payment pages, or device choosers. Report blocked auth/payment/bot-check walls plainly and recommend an API/CLI/plugin alternative or a local desktop session.
 - **No search/glob built-ins.** There are no dedicated `grep`, `glob`, or `find_files` tools; use `run_command` with `rg`, `find`, `ls`, or `git`.
@@ -138,6 +138,16 @@ Required parameters are marked `*`. All tools except `update_focus` and `update_
 | Explorer / research / design review | `invoke_subagent(Subagents=[{ TypeName: "research", ... }])` | Read-only sandbox, **no network**; returns text |
 | Worker / fixer / spec-patch worker / spike | `define_subagent(enable_write_tools: true, enable_subagent_tools: false)` + `invoke_subagent(..., Workspace: "inherit")` | Shares lane worktree; explicit owned/excluded paths; never commits or pushes |
 | Reviewer (milestone or PR) | `define_subagent(enable_write_tools: true, enable_subagent_tools: false)` when `git`/checks are required, briefed read-only (no edits/commits/pushes), or `TypeName: "research"` with an offline snapshot | Fresh `conversationID`; returns findings in final message; never edits or delegates |
+
+### Recommended model tiers
+
+`define_subagent` has no `model` parameter; model selection happens per `invoke_subagent` call via `Subagents[].Model` (`"inherit" | "flash_lite" | "flash" | "pro"`). Leave `Model` on `"inherit"` unless the user explicitly approves tier overrides. At Step 0, propose:
+
+| Role | Recommended `Model` tier |
+| :--- | :--- |
+| Epic lead | `"pro"` |
+| Leaf agents (workers, fixers, spec-patch workers, spikes, explorers/research) | `"flash"` |
+| PR review panel | `"pro"` + `"flash"` (two independent reviewers) |
 
 Use `send_message` with the returned `conversationID` for continuation or sibling coordination. Wait via reactive wakeup; never poll `manage_subagents` or `manage_task`.
 {% endif %}
