@@ -30,7 +30,7 @@ Facts that something reads mechanically live in YAML files validated by the sche
 
 {% elif harness.id == "agy-cloud" %}For exact Antigravity Cloud tool signatures, subagent workspace/model constraints, and host realities, read [Antigravity Cloud host and tool reference](references/agy-cloud.md).
 
-{% elif harness.id == "opencode" %}For OpenCode skill roots and loading, Plan-agent limits, `subagent` continuation and depth, and host realities, read [OpenCode host and tool reference](references/opencode.md).
+{% elif harness.id == "opencode" %}For OpenCode skill roots and loading, Plan-agent and Build planning, `subagent` continuation and depth, and host realities, read [OpenCode host and tool reference](references/opencode.md).
 
 {% elif harness.id == "devin-cloud" %}{% endif %}{% if harness.id == "claude" or harness.id == "codex" or harness.id == "grok" %}To run a leaf role on headless Devin CLI, read [Run Devin CLI headless](references/devin-cli-headless.md).
 
