@@ -47,14 +47,14 @@ siblings:                              # every other lane in the wave; empty lis
     merge_position: 2
 models:                                # available approved models or approved inheritance; don't invent tool options
   epic_lead: { runtime: {{ harness.id }}, model: <lead model> }{% if harness.id == "codex" %} # optional reasoning_effort uses the actual runtime schema{% elif harness.id == "opencode" %} # record the active session model or the chosen subagent agent ID (general/explore); subagent has no per-call model selector{% elif harness.id == "grok-bot" %} # runtime grok-bot for epic_lead; runtime pig with provider/model-id from harness.ts models for leaf roles{% elif harness.id == "devin-cloud" %}{% endif %}
-  worker: { runtime: {{ harness.id }}, model: <worker model> }
-  spec_patch_worker: { runtime: {{ harness.id }}, model: <spec-patch model> }
-  milestone_reviewer: { runtime: {{ harness.id }}, model: <reviewer model> }
-  fix_worker: { runtime: {{ harness.id }}, model: <fix-worker model> }
+  worker: { runtime: {% if harness.id == "grok-bot" %}pig{% else %}{{ harness.id }}{% endif %}, model: <worker model> }
+  spec_patch_worker: { runtime: {% if harness.id == "grok-bot" %}pig{% else %}{{ harness.id }}{% endif %}, model: <spec-patch model> }
+  milestone_reviewer: { runtime: {% if harness.id == "grok-bot" %}pig{% else %}{{ harness.id }}{% endif %}, model: <reviewer model> }
+  fix_worker: { runtime: {% if harness.id == "grok-bot" %}pig{% else %}{{ harness.id }}{% endif %}, model: <fix-worker model> }
 review_panel:                          # add a second independent reviewer for broad or high-risk changes
-  - { runtime: {{ harness.id }}, model: <reviewer model>, mode: full }
+  - { runtime: {% if harness.id == "grok-bot" %}pig{% else %}{{ harness.id }}{% endif %}, model: <reviewer model>, mode: full }
 pr_review:
-  fix_worker: { runtime: {{ harness.id }}, model: <fix-worker model> }
+  fix_worker: { runtime: {% if harness.id == "grok-bot" %}pig{% else %}{{ harness.id }}{% endif %}, model: <fix-worker model> }
   review_escalate_at: 4
   stop: one verification round with no new Act-on finding
 autonomy:
@@ -72,10 +72,10 @@ budget:
   usage_ceiling_note: "Record the user's stated ceiling, or no explicit ceiling"
   threshold_pct: 70
   fallback_models:                     # approved replacements for budget pressure or model unavailability
-    worker: { runtime: {{ harness.id }}, model: <fallback worker model> }
-    fix_worker: { runtime: {{ harness.id }}, model: <fallback fix-worker model> }
-    milestone_reviewer: { runtime: {{ harness.id }}, model: <fallback reviewer model> }
-    pr_reviewer: { runtime: {{ harness.id }}, model: <fallback reviewer model> }
+    worker: { runtime: {% if harness.id == "grok-bot" %}pig{% else %}{{ harness.id }}{% endif %}, model: <fallback worker model> }
+    fix_worker: { runtime: {% if harness.id == "grok-bot" %}pig{% else %}{{ harness.id }}{% endif %}, model: <fallback fix-worker model> }
+    milestone_reviewer: { runtime: {% if harness.id == "grok-bot" %}pig{% else %}{{ harness.id }}{% endif %}, model: <fallback reviewer model> }
+    pr_reviewer: { runtime: {% if harness.id == "grok-bot" %}pig{% else %}{{ harness.id }}{% endif %}, model: <fallback reviewer model> }
 liveness:
   stall_after_minutes: 45              # no side effect for this long means the lane is stalled
   side_effects: [commit, push, worktree_change, pr_update, plan_amendment]

@@ -16,7 +16,7 @@ metadata:
 
 {% elif harness.id == "opencode" %}`<skills-root>` is the parent directory of this skill’s installed directory: `~/.config/opencode/skills` for a user install or `.opencode/skills` for a project install. Read bundled references and assets directly from there; load skills by their exact ID with the `skill` tool.
 
-{% elif harness.id == "grok-bot" %}`<skills-root>` is the directory containing the rendered `grok-bot` skills (the parent directory of this skill’s directory, `.grok-bot/skills` for a project install, or `dist/grok-bot/` in a rendered checkout). Read bundled references, schemas, and scripts directly from there.
+{% elif harness.id == "grok-bot" %}`<skills-root>` is the directory containing the rendered `grok-bot` skills (`~/agent-data/workflows` for a user install, `.grok-bot/skills` for a project install, or `dist/grok-bot/` in a rendered checkout). Read bundled references, schemas, and scripts directly from there.
 
 {% endif %}# Reviewing milestone commits
 
@@ -37,7 +37,7 @@ This review assesses local implementation and milestone acceptance; PR review se
 
 {% elif harness.id == "opencode" %}You run as a `general` child session via `subagent`. Return the review in your final message (or the requested structured output), urgent escalations first; a subagent cannot message its caller mid-run. Keep the checkout read-only — no edits, commits, or pushes — and never delegate further. Load this skill by its exact ID with the `skill` tool or read it at `<skills-root>/reviewing-milestone-commits/SKILL.md`.
 
-{% elif harness.id == "grok-bot" %}You run as a fresh read-only `pig-subagent` leaf agent (default `read`, `grep`, `find`, `ls`, no delegation). Return the review in your final message (or requested structured JSON schema), urgent escalations first; you cannot message your caller mid-run. Keep the checkout read-only — no edits, commits, or pushes — and never delegate further. Read this skill at `<skills-root>/reviewing-milestone-commits/SKILL.md` or load it via `pig --skill <path>`.
+{% elif harness.id == "grok-bot" %}You run as a fresh `pig-subagent` leaf agent (`tools: ["read", "grep", "find", "ls", "bash"]`, no `edit` or `write`, so you can run `git show`, `git diff`, `gh`, and `validate`; or default `read, grep, find, ls` for offline-snapshot-only reviews). Return the review in your final message (or requested structured JSON schema), urgent escalations first; you cannot message your caller mid-run. Keep the checkout strictly read-only — no file edits, no git write commands, commits, or pushes — and never delegate further. Read this skill directly from `<skills-root>/reviewing-milestone-commits/SKILL.md`.
 
 {% endif %}## Inputs and stance
 
