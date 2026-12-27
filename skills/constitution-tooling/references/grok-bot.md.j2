@@ -1,0 +1,57 @@
+{% if harness.id == "grok-bot" %}# Grok Bot (`grok-bot`) host and orchestration reference
+
+Grok Bot runs on a persistent Linux box with a dedicated Wave Lead bot, parallel native background workers for Epic Leads, and `pig-subagent` for leaf roles. This reference records the platform behavior, filesystem layout, and host constraints the rendered skills rely on.
+
+## Skills and paths
+
+- **Shared library vs bot-scoped isolation.** Grok Bot's user skill library (`/home/box/agent-data/workflows/`) is shared across every bot on the box. Do **not** run `skillprism add --target user` for all 14 constitutional skills when other bots share that library. Install the rendered `grok-bot` workflow skills as bot-scoped skills on the dedicated Wave Lead bot (via its Knowledge tab), or keep the rendered `dist/grok-bot/` directory in a dedicated folder and pass skill paths to `pig` with `--skill <path>`. Keep `pig-subagent` installed in the shared library at `/home/box/agent-data/workflows/pig-subagent`.
+- **`<skills-root>`.** Use `<skills-root>` for the directory containing the rendered `grok-bot` skills (the parent directory of this skill's directory, a project install at `.grok-bot/skills`, or a rendered `dist/grok-bot/` checkout). Read bundled references, schemas, and scripts directly from `<skills-root>/<skill>/...`.
+
+## Three-tier architecture
+
+Grok Bot's native background workers are one level deep — a background worker cannot spawn native subagents of its own — while a multi-epic wave needs depth 2. The `grok-bot` harness solves this cleanly with three tiers:
+
+1. **Wave Lead (dedicated Grok Bot).** Operates from `/workspace/<repo>` on the base branch. Plans every epic in the wave, writes plans under `/workspace/<repo>/.grok-bot/plans/` (gitignored), runs `validate` and `check-plan`, and obtains one wave approval from the user in chat. Creates one git worktree and branch per lane at `/workspace/<repo>/.grok-bot/worktrees/EPIC-<ID>` (gitignored), dispatches one parallel native background worker per lane, waits for completion notifications without polling, rules on blockers and resumes the finished Epic Lead with its context intact, then merges lanes in planned order and runs `reconcile` and `derive --write` once from `/workspace/<repo>`. For a one-epic wave, the Wave Lead acts as the Epic Lead directly without an extra layer.
+2. **Epic Leads (native background workers).** One background worker per lane, briefed with its absolute worktree path (`/workspace/<repo>/.grok-bot/worktrees/EPIC-<ID>`), absolute plan path, and per-lane scratch path. Background workers cannot spawn native subagents and cannot message sibling lanes or the Wave Lead mid-run. They return `## Blocked` (including cross-lane questions) or `## Epic report` as their final message. Only the Epic Lead verifies milestones, commits, pushes its lane branch, and opens or updates its PR.
+3. **Leaf agents (`pig-subagent`).** Epic Leads (and a standalone or single-epic Wave Lead) invoke `/home/box/agent-data/workflows/pig-subagent/scripts/harness.ts` under `bun` for all leaf roles (`pig --mode rpc` via `agent()`, `parallel()`, and `pipeline()`).
+
+## Planning and approval
+
+Grok Bot has no separate plan mode. Draft standalone plans directly at `/workspace/<repo>/.grok-bot/plans/EPIC-<ID>.md` (or the path project instructions name) and wave bundles at `/workspace/<repo>/.grok-bot/plans/wave-<n>.md`, validate with `validate` and `check-plan`, present the plan in chat, and obtain one explicit approval from the user before dispatch. After wave approval, materialize each approved epic plan unchanged to its per-epic file under `/workspace/<repo>/.grok-bot/plans/EPIC-<ID>.md` and re-run `check-plan`.
+
+## Background worker lifecycle and reporting
+
+- **Parallel dispatch and reactive wakeup.** Launch one background worker per lane up to the approved concurrency cap. Wait for completion notifications rather than polling.
+- **No sibling or mid-run messaging.** Background workers cannot message each other or the Wave Lead while running. Labels in `siblings` (`epic-lead-<id>`) identify lanes in plans and reports and are not messaging addresses. Every cross-lane question or escalation goes in the worker's `## Blocked` final message.
+- **Resuming, steering, and stopping.** When a background worker finishes with `## Blocked` or needs follow-up, the Wave Lead rules on the blocker, amends affected plans, and resumes that same finished worker with its prior context intact rather than replacing it. A running worker can be steered or stopped mid-flight if an urgent course correction or abort is needed; never launch a second worker on the same worktree while the first is still running.
+
+## Leaf agents via `pig-subagent`
+
+The leaf harness lives at `/home/box/agent-data/workflows/pig-subagent/scripts/harness.ts`.
+
+- **Model discovery — never guess model IDs.** Before planning or selecting models, run:
+  ```bash
+  bun /home/box/agent-data/workflows/pig-subagent/scripts/harness.ts models
+  bun /home/box/agent-data/workflows/pig-subagent/scripts/harness.ts check
+  ```
+  Always use fully qualified `provider/model-id` (or `provider/model-id:thinkingLevel`) specs from `models`. Record leaf runtimes as `pig` in the epic plan front matter.
+- **Per-lane scratch and journals.** Set `PIG_WF_SCRATCH=/workspace/<repo>/.grok-bot/pig-scratch/EPIC-<ID>` for every lane so parallel Epic Leads never collide on scratch files, sessions, or journals and artifacts stay beside the repo. Never use `/tmp`.
+- **Milestone workers, fixers, spec-patch workers, and spikes.** Call `agent()` with editing tools enabled (`bash`, `edit`, `write`, plus read tools) and `cwd` set to the absolute lane worktree path. Instruct every editing worker never to run git write, commit, or push commands and never to delegate further. For long-running milestones (over ~10 minutes), write the prompt and a small runner script in `$PIG_WF_SCRATCH`, launch detached with an exit marker appended to `progress.log`, wait on the exit marker, and resume interrupted runs with `PIG_WF_RESUME=<journal>`.
+- **Independent reviewers (milestone and PR).** Dispatch fresh read-only `agent()` calls using the default read-only toolset (`read`, `grep`, `find`, `ls`, no delegation), preferably on a stronger or different reasoning model from the worker, with an optional structured output schema when machine-checkable verdicts are useful. Pass the reviewer the rendered skill path (`<skills-root>/reviewing-milestone-commits/SKILL.md` or `<skills-root>/reviewing-pull-requests/SKILL.md`, or via `pig --skill <path>`). Never self-review: if an independent reviewer cannot run, record the review as not independent in the plan's `### Execution state` section and the PR, and do not merge.
+- **Budgets.** Enforce ceilings with `PIG_WF_BUDGET` and inspect token/cost breakdowns with `budget.byPhase()`.
+
+## Host and box realities
+
+- **Shared compute budget.** The persistent Linux box (8 vCPUs, 15 GiB RAM, no swap) is shared across all of the user's bots. Default waves to **1–2 parallel lanes**, cap concurrent `pig` leaf runs per lane, and serialize heavy builds or full test suites across lanes with a shared lock (for example `flock`).
+- **Box-repair-safe paths.** Box updates and repairs wipe folders named `dist/`, `build/`, `out/`, `coverage/`, `target/`, and leading-dot tool caches such as `.cache` or `.next` under `/workspace`. Never place plans, worktrees, or `pig-subagent` scratch inside those folders. `/workspace/<repo>/.grok-bot/` (`plans/`, `worktrees/EPIC-<ID>`, `pig-scratch/EPIC-<ID>`) is safe and should be gitignored.
+- **Clean git identity and GitHub CLI.** Commits and PR operations run on the box with `git` and `gh` using the configured global identity.
+
+## Framework role mapping
+
+| Role | Dispatch / runtime | Isolation & writes |
+| :--- | :--- | :--- |
+| Wave lead | Dedicated Grok Bot (`grok-bot`) | Operates in `/workspace/<repo>` on the base branch; writes plans in `.grok-bot/plans/`, gets one chat approval, creates lane worktrees, merges in order, runs `reconcile` and `derive --write` |
+| Epic lead (orchestrated) | Parallel native background worker (`grok-bot`) | Own git worktree at `/workspace/<repo>/.grok-bot/worktrees/EPIC-<ID>`; owns lane commits, pushes, and PR; reports via final `## Blocked` or `## Epic report` |
+| Milestone worker / fixer / spec-patch worker / spike | `pig-subagent` `agent()` (`pig`) with `bash`, `edit`, `write` + read tools | Runs in lane worktree (`cwd`) with per-lane `PIG_WF_SCRATCH`; never runs git write/commit/push commands or delegates further |
+| Reviewer (milestone or PR) / read-only explorer | Fresh `pig-subagent` `agent()` (`pig`) with read-only defaults (`read`, `grep`, `find`, `ls`) | Read-only in lane worktree; preferably stronger/different reasoning model; returns findings in final message; never edits or delegates |
+{% endif %}

@@ -10,5 +10,6 @@ dist/
 .devin/
 .gemini-app/
 .agy-cloud/
+.grok-bot/
 .factory/
 .pi/

@@ -13,6 +13,8 @@ metadata:
 
 {% elif harness.id == "opencode" %}`<skills-root>` is the parent directory of this skill’s installed directory: `~/.config/opencode/skills` for a user install or `.opencode/skills` for a project install. Read bundled references and assets directly from there; load skills by their exact ID with the `skill` tool.
 
+{% elif harness.id == "grok-bot" %}`<skills-root>` is the directory containing the rendered `grok-bot` skills (the parent directory of this skill’s directory, `.grok-bot/skills` for a project install, or `dist/grok-bot/` in a rendered checkout). Read bundled references, schemas, and scripts directly from there.
+
 {% endif %}# Reviewing pull requests
 
 Review a complete, revision-bound PR candidate in the requested mode. Use the matching workflow:
@@ -35,6 +37,8 @@ Run that workflow's checks with the shared rules below. An axis review covers on
 {% elif harness.id == "agy-cloud" %}Return findings in your final reply (or via `send_message` to the caller's `conversationID` when explicitly requested), urgent escalations first. Keep the checkout read-only — no edits, commits, or pushes — and never delegate further.
 
 {% elif harness.id == "opencode" %}You run as a `general` child session via `subagent`. Return the review in your final message, urgent escalations first; a subagent cannot message its caller mid-run. Keep the checkout read-only — no edits, commits, or pushes — and never delegate further. Load this skill by its exact ID with the `skill` tool or read it at `<skills-root>/reviewing-pull-requests/SKILL.md`.
+
+{% elif harness.id == "grok-bot" %}You run as a fresh read-only `pig-subagent` leaf agent (default `read`, `grep`, `find`, `ls`, no delegation). Return the review in your final message (or requested structured JSON schema), urgent escalations first; you cannot message your caller mid-run. Keep the checkout read-only — no edits, commits, or pushes — and never delegate further. Read this skill at `<skills-root>/reviewing-pull-requests/SKILL.md` or load it via `pig --skill <path>`.
 
 {% endif %}## Evidence and review judgment
 

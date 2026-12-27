@@ -9,4 +9,5 @@ harnesses:
   - devin-cli
   - gemini-app
   - agy-cloud
+  - grok-bot
 skills_dir: skills
