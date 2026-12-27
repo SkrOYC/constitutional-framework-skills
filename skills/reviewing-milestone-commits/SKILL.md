@@ -16,6 +16,8 @@ metadata:
 
 {% elif harness.id == "opencode" %}`<skills-root>` is the parent directory of this skill’s installed directory: `~/.config/opencode/skills` for a user install or `.opencode/skills` for a project install. Read bundled references and assets directly from there; load skills by their exact ID with the `skill` tool.
 
+{% elif harness.id == "grok-bot" %}`<skills-root>` is the directory containing the rendered `grok-bot` skills (`~/agent-data/workflows` for a user install, `.grok-bot/skills` for a project install, or `dist/grok-bot/` in a rendered checkout). Read bundled references, schemas, and scripts directly from there.
+
 {% endif %}# Reviewing milestone commits
 
 {% if harness.id == "codex" %}Independently review one committed, coherent milestone. An initial review covers the explicit commit, base/head range, or coherent commit set and its interactions. A repair verification from a prior reviewed head (`since`) covers only the repair delta and affected interactions, carrying forward unaffected coverage and dispositions. Do not group separate milestones or infer a larger range; new context alone does not restart a complete milestone review.
@@ -35,13 +37,15 @@ This review assesses local implementation and milestone acceptance; PR review se
 
 {% elif harness.id == "opencode" %}You run as a `general` child session via `subagent`. Return the review in your final message (or the requested structured output), urgent escalations first; a subagent cannot message its caller mid-run. Keep the checkout read-only — no edits, commits, or pushes — and never delegate further. Load this skill by its exact ID with the `skill` tool or read it at `<skills-root>/reviewing-milestone-commits/SKILL.md`.
 
+{% elif harness.id == "grok-bot" %}You run as a fresh `pig-subagent` leaf agent (`tools: ["read", "grep", "find", "ls", "bash"]`, no `edit` or `write`, so you can run `git show`, `git diff`, `gh`, and `validate`; or default `read, grep, find, ls` for offline-snapshot-only reviews). Return the review in your final message (or requested structured JSON schema), urgent escalations first; you cannot message your caller mid-run. Keep the checkout strictly read-only — no file edits, no git write commands, commits, or pushes — and never delegate further. Read this skill directly from `<skills-root>/reviewing-milestone-commits/SKILL.md`.
+
 {% endif %}## Inputs and stance
 
 The caller supplies the exact source identity, matching checkout, milestone/ticket ids or lane claim, governing epic or issue, acceptance modes and evidence, relevant plan constraints, and verification references. A spec-patch review also needs its drift report. If source identity is missing or ambiguous, return an incomplete-review report.
 
 {% if harness.id == "codex" %}For repair verification, also obtain the prior reviewed head, findings and dispositions, and the exact repair range or commit set; ask for a precise repair scope if it cannot be established. If independent milestones landed in between, `since` records the earlier coverage baseline without assigning those milestones to this review; inspect their interaction with the repair when relevant, preserving their separate review coverage.
 
-{% elif harness.id == "devin-cloud" %}{% endif %}Read unfamiliar constitution layout from `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/references/layout.md`. In Issue mode, use the issue and passed acceptance criteria. If requirements are unavailable, review the source but state the acceptance limit.
+{% elif harness.id == "devin-cloud" %}{% endif %}Read unfamiliar constitution layout from `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/references/layout.md`. In Issue mode, use the issue and passed acceptance criteria. If requirements are unavailable, review the source but state the acceptance limit.
 
 Treat implementation notes and earlier checks as evidence to inspect, not proof to accept uncritically. Ground findings in the source, affected code paths, acceptance criteria, contracts, or binding conventions, citing and quoting any requirement a finding depends on. A concrete source trace can prove a defect without runtime execution: a source-based finding states the trigger, path, and consequence, and discloses unavailable execution separately.
 
@@ -115,7 +119,7 @@ Inspect recorded command results by candidate and input identity, environment, e
 Inspect a successful framework `validate` result for the committed validation inputs. If none exists and execution is permitted, run:
 
 ```sh
-bun run {% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/scripts/cli.ts validate --root <checkout>
+bun run {% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/scripts/cli.ts validate --root <checkout>
 ```
 
 A validation error on the reviewed tree is a `P1` with its check id. Manifest validation establishes declared file existence and digests; inspect the observations that substantiate behavior without manually repeating every hash.

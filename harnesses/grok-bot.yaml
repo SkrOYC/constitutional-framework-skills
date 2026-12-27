@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://tuvren.github.io/skillprism/schema/v1/harness.json
+# Grok Bot (persistent Linux box with parallel native background workers and
+# pig-subagent leaf orchestration) harness definition.
+#
+# `grok-bot` is not a skillprism built-in, so this file supplies its id,
+# capability flags, and directories. User-scope skills install via
+# `skillprism add --target user` into `~/agent-data/workflows/`
+# (`/home/box/agent-data/workflows/`), alongside `pig-subagent` at
+# `/home/box/agent-data/workflows/pig-subagent`; project-scope skills live
+# under `.grok-bot/skills`.
+id: grok-bot
+name: Grok Bot
+capabilities:
+  supports_subagent: true
+  requires_sidecar: false
+  requires_manifest: false
+  name_max_length: 64
+  description_max_length: 1536
+paths:
+  project_scope_path: ".grok-bot/skills"
+  user_scope_path: "agent-data/workflows"
+  skill_filename: SKILL.md
+skill_ref_pattern: "{name}"
