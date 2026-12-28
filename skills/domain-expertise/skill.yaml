@@ -1,0 +1,6 @@
+skillprism: '1'
+name: domain-expertise
+description: 'Select engineering guidance for a declared product archetype or a specific surface, including hybrid products. Use when requirements, design, implementation, reviews, or verification depend on domain risks. Apply only relevant defaults. A product label alone cannot establish a requirement.'
+metadata:
+  family: 'ai-project-development-framework'
+  version: '0.1.0'
