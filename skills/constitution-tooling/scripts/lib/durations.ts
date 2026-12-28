@@ -7,7 +7,7 @@
 // single-line `literal:` scalar or a quoted span of a valid declaration in the body is excused. Nothing about the
 // surrounding wording is interpreted.
 
-import { parseYaml } from "./yaml.ts";
+import { DuplicateKeyError, parseYaml } from "./yaml.ts";
 /** Case-insensitive spelling of a word for a regex compiled without the `i` flag. */
 const ci = (word: string) => word.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
 // Every unit word, `mo` and `mos` included, matches in any letter case, as on master, so "3 MOS" is reported.
@@ -255,6 +255,7 @@ type OffsetSpan = [number, number];
 
 interface SpikeFrontMatter {
   data: Record<string, unknown> | null;
+  duplicateDeclarationKey: boolean;
   content: string;
   contentStart: number;
   bodyStart: number;
@@ -271,14 +272,15 @@ function splitSpikeFrontMatter(text: string, path: string): SpikeFrontMatter | n
   let bodyStart = close.index + close[0].length;
   if (text[bodyStart] === "\n") bodyStart++;
   let data: Record<string, unknown> | null = null;
+  let duplicateDeclarationKey = false;
   try {
     const parsed = parseYaml(content, path);
     if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed as Record<string, unknown>;
-  } catch {
-    // Spikes have no front matter schema; malformed or non-mapping front matter declares nothing, and the raw scan
-    // still covers every time unit it contains.
+  } catch (error) {
+    // Unreadable front matter excuses nothing. Keep the declaration diagnostic when the YAML loader caught a duplicate.
+    duplicateDeclarationKey = error instanceof DuplicateKeyError && productDurationsRegion(content) !== null;
   }
-  return { data, content, contentStart: 4, bodyStart };
+  return { data, content, contentStart: 4, bodyStart, duplicateDeclarationKey };
 }
 
 function leadingIndent(line: string): number {
@@ -855,7 +857,7 @@ export function checkSpikeDurations(raw: string, path: string, ctx: DurationCont
   const frontMatter = fm?.data ?? null;
   const declaresProductDurations = frontMatter !== null && Object.prototype.hasOwnProperty.call(frontMatter, "product_durations");
   const declarations = declaresProductDurations ? frontMatter.product_durations : undefined;
-  const keysMatch = !fm || !declaresProductDurations || spikeDeclarationKeysMatch(fm.content, declarations);
+  const keysMatch = !fm || (!fm.duplicateDeclarationKey && (!declaresProductDurations || spikeDeclarationKeysMatch(fm.content, declarations)));
   const literals = fm && keysMatch && Array.isArray(declarations) ? spikeLiterals(fm.content, declarations) : null;
   const declared = checkDeclarations(declarations, body, "product_durations", "the spike report", ctx, { reportShape: true, literalProblem: (i) => literals?.problem(i) ?? null });
   const problems = [...declared.problems];

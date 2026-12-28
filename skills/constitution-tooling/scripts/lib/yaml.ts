@@ -8,7 +8,7 @@ const SCIENTIFIC_NOTATION = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)[eE][+-]?[0-9
 
 export type Loaded<T = unknown> = { path: string; data: T };
 
-/** Raised before parsing when a block mapping repeats a key; Bun.YAML.parse silently keeps the last value. */
+/** Raised before parsing when a mapping repeats a key. Bun.YAML.parse silently keeps the last value. */
 export class DuplicateKeyError extends Error {
   constructor(path: string, readonly key: string, readonly line: number, readonly firstLine: number) {
     super(`${path}: duplicate mapping key "${key}" at line ${line} (first at line ${firstLine})`);
@@ -31,38 +31,99 @@ function closingQuote(line: string, from: number): number {
   return -1;
 }
 
-/** Net bracket depth change of a flow collection line, ignoring quoted text and trailing comments. */
-function flowDepth(line: string): number {
-  let depth = 0;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (c === '"' || c === "'") {
-      const end = closingQuote(line, i);
-      if (end === -1) break;
-      i = end - 1;
-    } else if (c === "#" && (i === 0 || /\s/.test(line[i - 1]))) break;
-    else if (c === "[" || c === "{") depth++;
-    else if (c === "]" || c === "}") depth--;
+const NODE_PROPERTIES = /^(?:(?:!<[^>\n]*>|[!&][^\s,[\]{}]*)\s+)+/;
+const FLOW_SEPARATOR = /[,[\]{}]|:(?=[\s,[\]{}]|$)|(?<=\s)#/g;
+const ALIAS_KEY = /^(?:\?\s+\*\S+|\*\S+\s+:)/;
+
+interface KeyCheck {
+  path: string;
+  aliasLine?: number;
+}
+
+/** Let Bun decode quotes and escapes consistently with the full document. */
+function scalarKey(token: string): string {
+  if (!token.startsWith('"') && !token.startsWith("'")) return token;
+  try {
+    const key = Bun.YAML.parse(token);
+    return typeof key === "string" ? key : token;
+  } catch {
+    return token; // Report malformed syntax when the full document is parsed.
   }
-  return depth;
+}
+
+/** Scan one flow collection. Only mappings own keys, and each comma starts a new entry in the current collection. */
+function scanFlow(text: string, start: number, check?: KeyCheck): { end: number; duplicate?: DuplicateKeyError } {
+  const scopes: (Map<string, number> | null)[] = [];
+  const line = (offset: number) => text.slice(0, offset).split("\n").length;
+  let entry = false;
+  let i = start;
+  while (i < text.length) {
+    const c = text[i];
+    if (/\s/.test(c) || (c === "?" && /\s/.test(text[i + 1]))) { i++; continue; }
+    if (c === "#") {
+      const end = text.indexOf("\n", i);
+      i = end === -1 ? text.length : end + 1;
+      continue;
+    }
+    if (c === "{" || c === "[") {
+      scopes.push(c === "{" && check ? new Map() : null);
+      entry = true;
+    } else if (c === "}" || c === "]") {
+      scopes.pop();
+      if (!scopes.length) return { end: i + 1 };
+      entry = false;
+    } else if (c === "," || c === ":") {
+      entry = c === ",";
+    } else {
+      if (c === "!" || c === "&") {
+        const properties = NODE_PROPERTIES.exec(text.slice(i));
+        if (properties) { i += properties[0].length; continue; }
+      }
+      let end: number;
+      if (c === '"' || c === "'") {
+        end = closingQuote(text, i);
+        if (end === -1) return { end: text.length };
+      } else {
+        FLOW_SEPARATOR.lastIndex = i;
+        end = FLOW_SEPARATOR.exec(text)?.index ?? text.length;
+      }
+      const keys = scopes.at(-1);
+      if (entry && keys && check && c === "*") {
+        check.aliasLine ??= line(i);
+      } else if (entry && keys && check) {
+        const key = scalarKey(text.slice(i, end).trimEnd());
+        const first = keys.get(key);
+        if (first !== undefined) {
+          return { end, duplicate: new DuplicateKeyError(check.path, key, line(i), line(first)) };
+        }
+        keys.set(key, i);
+      }
+      entry = false;
+      i = end;
+      continue;
+    }
+    i++;
+  }
+  return { end: i };
 }
 
 /**
- * Finds the first repeated key within one block mapping. A line scan rather than a full parse, because Bun.YAML
+ * Finds the first repeated key within one mapping. A line scan rather than a full parse, because Bun.YAML
  * exposes no syntax tree: it follows indentation, sequence items, block scalars, and multi-line quoted or flow values.
  */
-export function findDuplicateKey(text: string, path: string): DuplicateKeyError | null {
+function checkKeys(text: string, check: KeyCheck): DuplicateKeyError | null {
   const scopes: { indent: number; keys: Map<string, number> }[] = [];
   let blockIndent = -1;
   let openQuote: string | null = null;
-  let flow = 0;
-  for (const [n, raw] of text.split(/\r?\n/).entries()) {
+  let flowEnd = 0;
+  let nextLine = 0;
+  for (const [n, line] of text.split("\n").entries()) {
+    const start = nextLine;
+    nextLine += line.length + 1;
+    if (start < flowEnd) continue;
+    const raw = line.replace(/\r$/, "");
     if (openQuote) {
       if (closingQuote(openQuote + raw, 0) !== -1) openQuote = null;
-      continue;
-    }
-    if (flow > 0) {
-      flow += flowDepth(raw);
       continue;
     }
     const trimmed = raw.trim();
@@ -72,11 +133,12 @@ export function findDuplicateKey(text: string, path: string): DuplicateKeyError 
       if (indent > blockIndent) continue;
       blockIndent = -1;
     }
-    if (indent === 0 && (trimmed === "---" || trimmed === "...")) {
-      scopes.length = 0;
-      continue;
-    }
     let rest = raw.slice(indent);
+    if (indent === 0 && (trimmed === "..." || /^---(?:\s|$)/.test(trimmed))) {
+      scopes.length = 0;
+      rest = rest.slice(3).trimStart();
+      if (!rest || rest.startsWith("#")) continue;
+    }
     let item = false;
     for (let dash = SEQ_DASH.exec(rest); dash; dash = SEQ_DASH.exec(rest)) {
       item = true;
@@ -85,24 +147,36 @@ export function findDuplicateKey(text: string, path: string): DuplicateKeyError 
       while (scopes.length && scopes[scopes.length - 1].indent >= indent) scopes.pop();
       scopes.push({ indent, keys: new Map() });
     }
+    rest = rest.replace(NODE_PROPERTIES, "");
+    if (ALIAS_KEY.test(rest)) check.aliasLine ??= n + 1;
     const hit = KEY_LINE.exec(rest);
     let value = rest;
     if (hit) {
       while (scopes.length && scopes[scopes.length - 1].indent > indent) scopes.pop();
       if (!scopes.length || scopes[scopes.length - 1].indent < indent) scopes.push({ indent, keys: new Map() });
-      const key = /^["']/.test(hit[1]) ? hit[1].slice(1, -1) : hit[1];
+      const key = scalarKey(hit[1]);
       const keys = scopes[scopes.length - 1].keys;
       const first = keys.get(key);
-      if (first !== undefined) return new DuplicateKeyError(path, key, n + 1, first);
+      if (first !== undefined) return new DuplicateKeyError(check.path, key, n + 1, first);
       keys.set(key, n + 1);
-      value = rest.slice(hit[0].length).trimStart();
-    } else if (!item) continue;
-    if (/^[|>]/.test(value)) blockIndent = hit ? indent : indent - 2;
-    else if (/^["']/.test(value)) {
+      value = rest.slice(hit[0].length).trimStart().replace(NODE_PROPERTIES, "");
+    } else if (!item && !/^[[{]/.test(value)) continue;
+    if (/^["']/.test(value)) {
       if (closingQuote(value, 0) === -1) openQuote = value[0];
-    } else if (/^[[{]/.test(value)) flow = Math.max(0, flowDepth(value));
+    } else if (/^[[{]/.test(value)) {
+      const flow = scanFlow(text, start + raw.length - value.length, check);
+      if (flow.duplicate) return flow.duplicate;
+      flowEnd = flow.end;
+    } else if (value && !/^[#&!]/.test(value)) {
+      // Block scalars and indented continuations of plain scalars can contain braces and commas as prose.
+      blockIndent = hit ? indent : indent - 2;
+    }
   }
   return null;
+}
+
+export function findDuplicateKey(text: string, path: string): DuplicateKeyError | null {
+  return checkKeys(text, { path });
 }
 
 export type NumericCommentHit = { line: number; value: string; comment: string };
@@ -115,18 +189,18 @@ export type NumericCommentLine = NumericCommentHit & { text: string };
  */
 export function scanPlainScalarDigitComments(text: string, firstLine = 1): NumericCommentLine[] {
   const hits: NumericCommentLine[] = [];
-  const lines = text.split(/\r?\n/);
+  const lines = text.split("\n");
   let blockIndent = -1;
   let openQuote: string | null = null;
-  let flow = 0;
+  let flowEnd = 0;
+  let nextLine = 0;
   for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i];
+    const start = nextLine;
+    nextLine += lines[i].length + 1;
+    if (start < flowEnd) continue;
+    const raw = lines[i].replace(/\r$/, "");
     if (openQuote) {
       if (closingQuote(openQuote + raw, 0) !== -1) openQuote = null;
-      continue;
-    }
-    if (flow > 0) {
-      flow += flowDepth(raw);
       continue;
     }
     const trimmed = raw.trim();
@@ -157,7 +231,7 @@ export function scanPlainScalarDigitComments(text: string, firstLine = 1): Numer
       continue;
     }
     if (/^[[{]/.test(value)) {
-      flow = Math.max(0, flowDepth(value));
+      flowEnd = scanFlow(text, start + raw.length - value.length).end;
       continue;
     }
     if (/^[*&!%@`]/.test(value)) continue;
@@ -175,13 +249,23 @@ export function findPlainScalarDigitComments(text: string, firstLine = 1): Numer
 }
 
 export function parseYaml(text: string, path: string): unknown {
-  const dup = findDuplicateKey(text, path);
+  const check: KeyCheck = { path };
+  const dup = checkKeys(text, check);
   if (dup) throw dup;
+  let data: unknown;
   try {
-    return Bun.YAML.parse(text);
+    data = Bun.YAML.parse(text);
   } catch (err) {
-    throw new Error(`${path}: YAML parse error: ${(err as Error).message}`);
+    throw new Error(`${path}: YAML parse error: ${err instanceof Error ? err.message : String(err)}`);
   }
+  // Bun resolves aliases before exposing the keys. An alias key could silently replace the approving lead.
+  if (check.aliasLine && isMapping(data)) {
+    const grants = [data.patches, isMapping(data.scope) && data.scope.patches];
+    if (grants.some((list) => Array.isArray(list) && list.length)) {
+      throw new Error(`${path}: write mapping keys directly in documents with patch grants. Found an alias key at line ${check.aliasLine}`);
+    }
+  }
+  return data;
 }
 
 export function loadYamlFile(path: string): unknown {
