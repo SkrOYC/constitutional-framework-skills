@@ -266,7 +266,8 @@ for (const extra of [false, true]) {
     reconcile(root, { date: DATE });
     close(root, "D", [correction], [evidence], { techChanges: extra ? [previous, next] : [previous] });
     const result = reconcile(root, { date: DATE });
-    expect(result.versions["tech-spec"]).toBe(extra ? "v0.0.4" : undefined);
+    if (extra) expect(result.versions["tech-spec"]).toBe("v0.0.4");
+    else expect(result.versions["tech-spec"]).toBeUndefined();
     const log = loadModel(root).changelogs["tech-spec"]?.data.entries;
     expect(log[extra ? 1 : 0].changed).toContain(previous);
     if (extra) expect(log[0].changed).toEqual([next]);

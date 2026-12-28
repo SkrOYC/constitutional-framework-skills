@@ -104,7 +104,7 @@ const layoutCurrent = stage1Layout === "product" || stage1Layout === "none";
 // A missing manifest alone can also mean that a structured project lost a file.
 const markdownOnly = !structured && (stage1Layout === "legacy" || stage1Layout === "product")
   && existsSync(join(C, stage1Layout === "legacy" ? "prd" : "product", "vision.md"))
-  && !readdirSync(C, { recursive: true }).some(isStructuredYaml);
+  && !readdirSync(C, { recursive: true, encoding: "utf8" }).some(isStructuredYaml);
 const branchProbe = run(["git", "branch", "--show-current"]);
 const branch = branchProbe.out.trim();
 const status = run(["git", "--no-optional-locks", "status", "--porcelain", "--untracked-files=all"]);
@@ -303,7 +303,7 @@ const sidecars: string[] = [];
 for (const dir of artifactDirectories) {
   const base = join(C, dir);
   if (!existsSync(base)) continue;
-  for (const f of readdirSync(base, { recursive: true }) as string[]) if (f.endsWith(".meta.yaml")) sidecars.push(join(base, f));
+  for (const f of readdirSync(base, { recursive: true, encoding: "utf8" })) if (f.endsWith(".meta.yaml")) sidecars.push(join(base, f));
 }
 const sidecarInfo = sidecars.flatMap((p) => {
   const path = p.slice(root.length + 1);

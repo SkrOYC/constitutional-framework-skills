@@ -162,10 +162,10 @@ describe("reconcile rebased commit mapping", () => {
     const archived = readFileSync(archivedPath, "utf8");
     expect(archived).toContain(counterpart);
     expect(archived).not.toContain(original);
-    expect(loadYamlFile(archivedPath).closeout.code_decisions[0].commit).toBe(counterpart);
-    expect(loadYamlFile(archivedPath).closeout.spec_patches[0].commit).toBe(counterpart);
-    expect(loadYamlFile(archivedPath).closeout.settled[0].evidence.version).toBe(counterpart);
-    expect(loadYamlFile(archivedPath).closeout.obligation_resolutions[0].evidence.version).toBe(counterpart);
+    expect(loadYamlFile(archivedPath)).toHaveProperty("closeout.code_decisions.0.commit", counterpart);
+    expect(loadYamlFile(archivedPath)).toHaveProperty("closeout.spec_patches.0.commit", counterpart);
+    expect(loadYamlFile(archivedPath)).toHaveProperty("closeout.settled.0.evidence.version", counterpart);
+    expect(loadYamlFile(archivedPath)).toHaveProperty("closeout.obligation_resolutions.0.evidence.version", counterpart);
 
     expect(readFileSync(join(root, ".constitution/product/capabilities.yaml"), "utf8")).toContain(counterpart);
     expect(readFileSync(join(root, ".constitution/tech-spec/changelog.yaml"), "utf8")).toContain(`(${counterpart}, EPIC-C)`);
@@ -195,7 +195,7 @@ describe("reconcile rebased commit mapping", () => {
     expect(stdout).toContain(counterpart);
     expect(stdout).toContain("subject");
     const archived = loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml"));
-    expect(archived.closeout.code_decisions[0].commit).toBe(counterpart);
+    expect(archived).toHaveProperty("closeout.code_decisions.0.commit", counterpart);
   }));
 
   test("refuses a commit with no unique default-branch counterpart and leaves the repository unchanged", () => withRepository((root, _base) => {
@@ -233,7 +233,7 @@ describe("reconcile rebased commit mapping", () => {
     const result = reconcile(root, { date: DATE });
     expect(result.archived).toEqual(["EPIC-C"]);
     expect(result.commitMappings).toEqual([{ record: expect.stringContaining("closeout.code_decisions[0].commit"), from: original, to: counterpart, method: "patch-id" }]);
-    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml")).closeout.code_decisions[0].commit).toBe(counterpart);
+    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml"))).toHaveProperty("closeout.code_decisions.0.commit", counterpart);
   }));
 
   test("maps every lane commit of a squash merge to the squash commit that introduced the closeout", () => withRepository((root) => {
@@ -257,8 +257,8 @@ describe("reconcile rebased commit mapping", () => {
       [second, squash, "squash"],
     ]);
     const archivedPath = join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml");
-    expect(loadYamlFile(archivedPath).closeout.spec_patches[0].commit).toBe(squash);
-    expect(loadYamlFile(archivedPath).closeout.code_decisions[0].commit).toBe(squash);
+    expect(loadYamlFile(archivedPath)).toHaveProperty("closeout.spec_patches.0.commit", squash);
+    expect(loadYamlFile(archivedPath)).toHaveProperty("closeout.code_decisions.0.commit", squash);
     if (!result.report) throw new Error("Expected a reconciliation report for squash-mapped commits");
     expect(record(loadYamlFile(join(root, result.report))).commit_mappings).toEqual(result.commitMappings);
   }));
@@ -279,7 +279,7 @@ describe("reconcile rebased commit mapping", () => {
     const result = reconcile(root, { date: DATE });
     expect(result.archived).toEqual(["EPIC-C"]);
     expect(result.commitMappings).toEqual([{ record: expect.stringContaining("closeout.code_decisions[0].commit"), from: original, to: squash, method: "squash" }]);
-    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml")).closeout.code_decisions[0].commit).toBe(squash);
+    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml"))).toHaveProperty("closeout.code_decisions.0.commit", squash);
   }));
 
   test("refuses a squash mapping when the squash commit does not contain every path the lane commit changed", () => withRepository((root) => {
@@ -321,7 +321,7 @@ describe("reconcile rebased commit mapping", () => {
     const result = reconcile(root, { date: DATE });
     expect(result.archived).toEqual(["EPIC-C"]);
     expect(result.commitMappings).toEqual([{ record: expect.stringContaining("closeout.code_decisions[0].commit"), from: superseded, to: squash, method: "squash" }]);
-    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml")).closeout.code_decisions[0].commit).toBe(squash);
+    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml"))).toHaveProperty("closeout.code_decisions.0.commit", squash);
   }));
 
   test("refuses a squash mapping when the local lane state does not match the squash commit", () => withRepository((root) => {
@@ -458,7 +458,7 @@ describe("reconcile rebased commit mapping", () => {
     const result = reconcile(root, { date: DATE });
     expect(result.archived).toEqual(["EPIC-C"]);
     expect(result.commitMappings).toEqual([]);
-    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml")).closeout.settled[0].evidence.version).toBe("20240101");
+    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml"))).toHaveProperty("closeout.settled.0.evidence.version", "20240101");
   }));
 
   test("leaves a four-character hex document revision in repository evidence untouched", () => withRepository((root, base) => {
@@ -469,7 +469,7 @@ describe("reconcile rebased commit mapping", () => {
     const result = reconcile(root, { date: DATE });
     expect(result.archived).toEqual(["EPIC-C"]);
     expect(result.commitMappings).toEqual([]);
-    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml")).closeout.settled[0].evidence.version).toBe("2024");
+    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml"))).toHaveProperty("closeout.settled.0.evidence.version", "2024");
   }));
 
   test("maps an abbreviated local commit in repository evidence", () => withRepository((root) => {
@@ -486,7 +486,7 @@ describe("reconcile rebased commit mapping", () => {
     const result = reconcile(root, { date: DATE });
     expect(result.archived).toEqual(["EPIC-C"]);
     expect(result.commitMappings).toEqual([{ record: expect.stringContaining("closeout.settled[0].evidence.version"), from: original, to: counterpart, method: "subject" }]);
-    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml")).closeout.settled[0].evidence.version).toBe(counterpart);
+    expect(loadYamlFile(join(root, ".constitution/tasks/completed/EPIC-C-checking.yaml"))).toHaveProperty("closeout.settled.0.evidence.version", counterpart);
   }));
 
   test("refuses a commit unknown locally and leaves the repository unchanged", () => withRepository((root, base) => {
