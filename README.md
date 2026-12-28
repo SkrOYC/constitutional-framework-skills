@@ -93,12 +93,25 @@ Builds write only to `dist/`. The catalog check compares the expected names, sou
 
 ### Install a project catalog
 
-From the target project, select its harness explicitly. This example installs the published default branch for Codex.
+Run project installations from the directory containing the intended `skillprism.yaml`. Version 0.6.0 searches parent directories for that file. A Git checkout alone doesn't establish the installation root.
+
+For a first trial, create a disposable project from its parent directory. For an existing repository without a manifest, generate this scaffold separately and copy only its `skillprism.yaml` to the repository root. Preserve existing configuration.
+
+```sh
+export SKILLPRISM_VERSION=0.6.0
+bunx skillprism@0.6.0 init project framework-trial --harnesses codex
+cd framework-trial
+```
+
+From the target project, select its harness explicitly. This example installs the published default branch for Codex and lists the recorded source.
 
 ```sh
 export SKILLPRISM_VERSION=0.6.0
 bunx skillprism@0.6.0 add SkrOYC/constitutional-framework-skills --target project --harnesses codex --all
+bunx skillprism@0.6.0 list --target project --harnesses codex
 ```
+
+For a custom harness, place its matching [harness definition](harnesses/) in the target project's `harnesses/` directory before installation. Use the definition from the revision you're installing. For example, Grok needs `harnesses/grok.yaml`. Run installation commands one at a time when they share an installer inventory.
 
 To test a published candidate, append `#COMMIT_SHA` to the repository name and replace `COMMIT_SHA` with its full commit identifier. For local installation, specify the path to a clean source tree without rendered copies. For user-wide installation instructions, see [Install from GitHub](AGENTS.md#install-from-github). A local source or pinned commit won't track the default branch.
 

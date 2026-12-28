@@ -147,7 +147,7 @@ When the user asks to install this repository from GitHub into the six harnesses
 
 The source `SkrOYC/constitutional-framework-skills` is GitHub shorthand. skillprism clones the default branch, `master`, and renders all 23 skills. Grok, Antigravity, and Devin CLI come from `harnesses/` in that clone, so name them on `--harnesses`. `devin-cloud` is never passed to `add`: it ships only as the packaged plugin (see [Install into Devin Cloud](#install-into-devin-cloud)) and shares `.devin/skills` and `.config/devin/skills` paths with `devin-cli`.
 
-Don't install `.` for this request. The README `add .` example installs the local checkout, not GitHub. `add .` records source `.` and ref `-`. `update` skips a local source, a missing ref, and a pinned commit, so that install can't be refreshed from GitHub.
+Use the GitHub source for this request. `add .` records the local checkout as source `.` and ref `-`. `update` skips a local source, a missing ref, and a pinned commit, so that install can't be refreshed from GitHub.
 
 To install or replace the 23 framework skills in the user skill roots:
 
