@@ -96,6 +96,66 @@ describe("survey layout section", () => {
     expect(s.validate.errors).toBe(0);
   });
 
+  test("raw YAML contracts and data models survive both Markdown migration steps", () => {
+    const root = repo("legacy-prd-markdown");
+    const techSpec = join(root, ".constitution/tech-spec");
+    mkdirSync(join(techSpec, "contracts"));
+    mkdirSync(join(techSpec, "data-models/tables"), { recursive: true });
+    writeFileSync(join(techSpec, "contracts/openapi.yaml"), "openapi: 3.1.0\n");
+    writeFileSync(join(techSpec, "data-models/tables/orders.yml"), "type: object\n");
+    git(root, "add", "-A");
+    git(root, "commit", "-qm", "Document raw contracts and schemas");
+
+    for (const command of ["migrate-layout", "migrate"]) {
+      const report = survey(root);
+      expect(report.layout.format).toBe("markdown-only");
+      expect(report.gates.unknown_checks).toEqual([]);
+      expect(verdict(root)).toContain("clear to plan");
+      expect(Bun.spawnSync(["bun", CLI, command, "--root", root]).exitCode).toBe(0);
+      git(root, "add", "-A");
+      git(root, "commit", "-qm", command);
+    }
+    expect(readFileSync(join(techSpec, "contracts/openapi.meta.yaml"), "utf8")).toContain("artifact: openapi.yaml");
+    expect(readFileSync(join(techSpec, "data-models/tables/orders.meta.yaml"), "utf8")).toContain("artifact: orders.yml");
+  }, 15000);
+
+  test("the Markdown survey and migration prefer origin's default branch over a local main", () => {
+    const root = repo("markdown");
+    expect(git(root, "update-ref", "refs/remotes/origin/master", "HEAD").exitCode).toBe(0);
+    expect(git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master").exitCode).toBe(0);
+    expect(survey(root).gates.default_branch).toBe("master");
+    expect(verdict(root)).toContain("BLOCKED");
+    expect(git(root, "switch", "-c", "master").exitCode).toBe(0);
+    expect(verdict(root)).toContain("clear to plan");
+    expect(Bun.spawnSync(["bun", CLI, "migrate", "--root", root]).exitCode).toBe(0);
+    expect(readFileSync(join(root, ".constitution/constitution.yaml"), "utf8")).toContain("default_branch: master");
+  }, 15000);
+
+  test("the Markdown survey falls back to a local master when no remote is configured", () => {
+    const root = repo("legacy-prd-markdown");
+    expect(git(root, "branch", "-m", "master").exitCode).toBe(0);
+    expect(survey(root).gates.default_branch).toBe("master");
+    expect(verdict(root)).toContain("clear to plan");
+  });
+
+  test.each([
+    ["tech-spec/contracts/http/openapi.meta.yaml", "artifact: openapi.yaml\n"],
+    ["tech-spec/data-models/orders.meta.yaml", ""],
+    ["tech-spec/contracts/broken.meta.yaml", "artifact: [\n"],
+    ["tech-spec/stack.yaml", "bill_of_materials: []\n"],
+  ] as const)("a Markdown layout with a structured record at %s requires a manifest", (path, contents) => {
+    const root = repo("legacy-prd-markdown");
+    const file = join(root, ".constitution", path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, contents);
+    git(root, "add", "-A");
+    git(root, "commit", "-qm", "Add a partial structured record");
+    expect(survey(root).layout.format).toBe("unknown");
+    const output = verdict(root);
+    expect(output).toContain("Unknown gate: missing constitution.yaml");
+    expect(output).toContain("BLOCKED");
+  });
+
   test("after a layout-only move a Markdown constitution can proceed to conversion", () => {
     const root = repo("legacy-prd-markdown");
     expect(Bun.spawnSync(["bun", CLI, "migrate-layout", "--root", root]).exitCode).toBe(0);
@@ -130,6 +190,7 @@ describe("survey layout section", () => {
     expect(s.layout.fast_lane_after_watermark.settles_referencing_prd).toEqual([]);
     expect(s.validate.content_checks).toBe("ran");
     expect(s.validate.post_move_findings).toBeNull();
+    expect(s.derive).toEqual({ status: "ran", drift: 0, report_only: 0 });
   });
 
   test("a structured legacy repo blocks planning on content errors only the post-move tree shows", () => {
@@ -196,6 +257,61 @@ describe("survey layout section", () => {
     expect(survey(root).layout.fast_lane_after_watermark.watermark_valid).toBe(false);
     expect(verdict(root)).toContain("Unknown gate: fast-lane watermark");
     expect(verdict(root)).toContain("BLOCKED");
+  });
+});
+
+describe("survey derive check", () => {
+  test("a project through Stage 2 skips derive even with an empty tech-spec directory", () => {
+    const root = repo("valid");
+    for (const stage of ["tech-spec", "tasks"]) rmSync(join(root, ".constitution", stage), { recursive: true });
+    mkdirSync(join(root, ".constitution/tech-spec"));
+    git(root, "commit", "-qam", "Keep only product and architecture records");
+    const report = survey(root);
+    expect(report.derive).toEqual({ status: "skipped", drift: null, report_only: null });
+    expect(report.gates.unknown_checks).toEqual([]);
+    expect(verdict(root)).toContain("clear to plan");
+  });
+
+  test("exit 1 with verified drift counts report-only findings separately and permits planning", () => {
+    const root = repo("valid");
+    const file = join(root, ".constitution/tech-spec/guidelines.md");
+    const guidelines = readFileSync(file, "utf8")
+      .replace("path: src/core,", "path: src/core, exists: false,")
+      .replace("layout:", "  - { name: other, label: pending, command: bun run lint, exists: false, owner: FIX-C002 }\nlayout:");
+    writeFileSync(file, guidelines);
+    git(root, "commit", "-qam", "Record stale layout and command flags");
+    expect(Bun.spawnSync(["bun", CLI, "derive", "--root", root, "--json"]).exitCode).toBe(1);
+    const report = survey(root);
+    expect(report.derive).toEqual({ status: "ran", drift: 1, report_only: 1 });
+    expect(report.gates.unknown_checks).toEqual([]);
+    expect(verdict(root)).toContain("clear to plan");
+  });
+
+  const clean = JSON.stringify({ findings: [], written: [], version: null, drift: false });
+  test.each([
+    [2, clean],
+    [1, clean],
+    [0, "invalid"],
+    [0, "{}"],
+    [0, clean.replace("[]", "[null]")],
+  ] as const)("exit %i with failed or malformed derive output %s blocks planning", (code, output) => {
+    const root = repo("valid");
+    writeFileSync(join(root, ".git/bun"), `#!/bin/sh
+if [ "$3" = "derive" ]; then
+  printf '%s\\n' "$DERIVE_OUTPUT"
+  exit "$DERIVE_EXIT"
+fi
+exec "${process.execPath}" "$@"
+`, { mode: 0o755 });
+    const env = { DERIVE_OUTPUT: output, DERIVE_EXIT: String(code) };
+    const report = survey(root, env);
+    expect(report.validate.errors).toBe(0);
+    expect(report.derive).toEqual({ status: "failed", drift: null, report_only: null });
+    expect(report.gates.unknown_checks).toContain("derive failed or returned invalid data");
+    const markdown = verdict(root, "[]", env);
+    expect(markdown).toContain("BLOCKED");
+    expect(markdown).toContain("Unknown gate: derive");
+    expect(markdown).not.toContain("0 drift finding(s)");
   });
 });
 

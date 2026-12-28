@@ -7,7 +7,9 @@ metadata:
   version: {{ metadata.version | yaml_str }}
 ---
 
-{% set skills_dir %}{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}{% endset %}# Upgrade a repository's constitution
+{% if harness.id == "claude" or harness.id == "codex" or harness.id == "grok" or harness.id == "antigravity" %}For a project install or rendered checkout, substitute the parent of this skill directory for this host's user skills root in every framework path and command. Keep the same revision throughout the assignment.
+
+{% endif %}{% set skills_dir %}{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}{% endset %}# Upgrade a repository's constitution
 
 Use this workflow to upgrade one project's `.constitution/` between waves. Coordinate the decisions, stage changes, reviews, and authorized merges. For a survey-only or planning-only request, stop at the requested result.
 
@@ -17,7 +19,7 @@ Use this workflow to upgrade one project's `.constitution/` between waves. Coord
 
 {% elif harness.id == "agy-cloud" %}Use the parent of this skill's `[Skill directory: <dir>]` as `<skills-root>`. Use `.agents/skills/` for a project installation or `dist/agy-cloud/` for a rendered checkout. Load managed skills with `lookup_skill` or `lookup_skills`. Fetch missing files with `get_skill_resources(name="<skill>", filenames=[...])`. Follow the [Antigravity Cloud reference]({{ skills_dir }}/constitution-tooling/references/agy-cloud.md), including its Bun compatibility check.
 
-{% elif harness.id == "opencode" %}Set `<skills-root>` to `~/.config/opencode/skills` for a user installation or `.opencode/skills` for a project installation. Load skills by exact ID with the `skill` tool and read bundled files directly. Follow the [OpenCode reference]({{ skills_dir }}/constitution-tooling/references/opencode.md).
+{% elif harness.id == "opencode" %}Use the parent of the loaded skill directory as `<skills-root>`. Check `~/.config/opencode/skills` for a user install and `.agents/skills` or `.opencode/skills` for a project install. Load skills by exact ID with `skill` and read their resources there.
 
 {% elif harness.id == "grok-bot" %}Use `~/agent-data/workflows`, `.grok-bot/skills`, or `dist/grok-bot/` as `<skills-root>` for a user installation, project installation, or rendered checkout, respectively. Read bundled files directly. Follow the [Grok Bot reference]({{ skills_dir }}/constitution-tooling/references/grok-bot.md).
 
@@ -33,7 +35,7 @@ Use Bun with `Bun.YAML`, Git, and the GitHub CLI (`gh`). Replace `REPO` with the
 bun {{ skills_dir }}/constitution-tooling/scripts/survey.ts --root "REPO"
 ```
 
-Add `--json` for the inventory, including `gates.unknown_checks`, `validate.content_checks`, and `validate.post_move_findings`. A successful process exit alone doesn't establish readiness. Run other tooling commands as `bun {{ skills_dir }}/constitution-tooling/scripts/cli.ts COMMAND --root "REPO"`, replacing `COMMAND` with the operation and its flags.
+Add `--json` for the inventory, including `gates.unknown_checks`, `validate.content_checks`, `validate.post_move_findings`, and `derive.status`. A successful process exit alone doesn't establish readiness. Run other tooling commands as `bun {{ skills_dir }}/constitution-tooling/scripts/cli.ts COMMAND --root "REPO"`, replacing `COMMAND` with the operation and its flags.
 
 Stop on a `BLOCKED` verdict or a failed or unknown readiness check. Report the evidence and who can clear the blocker. Repeat the survey after resolution.
 
@@ -41,6 +43,7 @@ Stop on a `BLOCKED` verdict or a failed or unknown readiness check. Report the e
 - Check the fast-lane watermark and pending `Settles:` trailers. A pending settlement naming `prd/` requires owner resolution before the move. Git history is immutable. The current `reconcile` command refuses the legacy layout. Don't move the layout to bypass this check.
 - If both `prd/` and `product/` exist, have the owner resolve the mixed layout. For a legacy `prd/` tree, `STR-008` means normal validation stopped before checking content. Require a successful `migrate-layout --dry-run`. For structured records, use validation on the simulated tree.
 - Route any other validation errors, including errors on the simulated tree, to the owning stage before planning. Confirmed Markdown-only records need conversion before structured validation. Investigate a missing `constitution.yaml` with YAML records instead of assuming the project needs conversion.
+- The survey skips `derive` until the layout is current and Stage 3 has structured records. Include confirmed drift (exit 1) in the plan. A failed check blocks planning.
 
 ## Plan the upgrade
 
@@ -86,7 +89,7 @@ For a legacy `prd/` tree, reserve a dedicated branch and PR such as `chore/const
 
 ### Convert Markdown records
 
-For a confirmed Markdown-only project with the `product/` layout, use a separate branch, worktree, and PR. Follow the [tooling migration procedure]({{ skills_dir }}/constitution-tooling/SKILL.md#migrating-an-existing-constitution) and run `migrate`. Compare each item in `.constitution-migration-report.md` with its source and destination, including partially recognized fields.
+For a confirmed Markdown-only project with the `product/` layout, use a separate branch, worktree, and PR. Follow [Survey and migrate a project]({{ skills_dir }}/constitution-tooling/SKILL.md#survey-and-migrate-a-project) and run `migrate`. Compare each item in `.constitution-migration-report.md` with its source and destination, including partially recognized fields.
 
 Preserve the byte-exact originals under `.constitution-migration-sources-<unique>/` outside `.constitution/`. Route unsupported records to their owning stages. Keep the recovery files and report until all conservation tasks are resolved. Require successful validation, independent review, and authorized merge. Survey the merged records before relying on the inventory for later phases.
 
@@ -121,7 +124,8 @@ After the last group, have Stage 4 run `render` if tasks exist. Check wave order
 
 Run the decisions pass of `specifying-technical-implementation` in Evolution mode with the approved candidates, rulings, and continuation authority. Stage 3 owns these decisions.
 
-- Mark a runnable recipe `exists: true`. For `exists: false`, check outstanding obligations and existing owners before asking Stage 4 to plan missing work in its own commit.
+- Mark a runnable recipe `exists: true`. For a missing recipe, settle the design in Stage 3 and check outstanding obligations and active owners.
+- If the project has a plan, follow the [commit order for prerequisites](references/move-map.md#assign-changes-and-commits). Stage 4 commits any missing owner ticket first, using a working verification command from `guidelines.md`. Stage 3 then commits the recipe with `exists: false` and the ticket ID in `owner` (`TS-002`). Validate each commit before Stage 4 adds dependent tickets.
 - Leave `live_probe` off existing tickets. Stage 4 adds a probe when it next plans a ticket whose tests can't exercise the surface faithfully.
 - Set `pinned: true` only for confirmed shared contracts. Record their entities and fields in the companion Markdown.
 

@@ -11,11 +11,16 @@
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
-import { detectStage1Layout } from "./lib/model.ts";
+import { basename, join, resolve, sep } from "node:path";
+import type { DeriveResult } from "./lib/derive.ts";
+import { migrationDefaultBranch } from "./lib/migrate.ts";
+import { detectStage1Layout, detectStages } from "./lib/model.ts";
 import { fastLaneCommits } from "./lib/reconcile.ts";
 
 const CLI = join(import.meta.dir, "cli.ts");
+const artifactDirectories = ["contracts", "data-models"].map((dir) => join("tech-spec", dir));
+const yamlExtension = /\.ya?ml$/i;
+const sidecarExtension = /\.meta\.ya?ml$/i;
 
 type Finding = { id: string; severity?: string; file?: string; pointer?: string; message: string };
 
@@ -65,6 +70,25 @@ function frontMatter(path: string): any {
   return m ? Bun.YAML.parse(m[1]) : {};
 }
 
+// Markdown migrations preserve raw YAML artifacts and create their sidecars.
+function isStructuredYaml(path: string): boolean {
+  if (!yamlExtension.test(path)) return false;
+  return sidecarExtension.test(path) || !artifactDirectories.some((dir) => path.startsWith(dir + sep));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isReadOnlyDeriveResult(value: unknown): value is DeriveResult {
+  return isRecord(value) && typeof value.drift === "boolean" && value.version === null
+    && Array.isArray(value.written) && value.written.length === 0
+    && Array.isArray(value.findings) && value.findings.every((item: unknown) =>
+      isRecord(item) && (item.id === "DRV-001" || item.id === "DRV-002" || item.id === "DRV-003")
+      && typeof item.file === "string" && typeof item.pointer === "string"
+      && typeof item.message === "string" && item.applied === false);
+}
+
 // Tooling must be new enough to know the checks this upgrade relies on.
 const cliSource = readFileSync(CLI, "utf8");
 const toolingOk = cliSource.includes("derive") && cliSource.includes("check-plan");
@@ -72,7 +96,7 @@ const toolingOk = cliSource.includes("derive") && cliSource.includes("check-plan
 // Gates: the upgrade runs only between waves, on a clean default branch.
 const structured = existsSync(join(C, "constitution.yaml"));
 const constitution = structured ? yaml(join(C, "constitution.yaml")) : {};
-const defaultBranch: string = constitution.default_branch ?? "main";
+const defaultBranch: string = (structured ? constitution.default_branch : migrationDefaultBranch(root)) ?? "main";
 const schemaVersion: number | null = typeof constitution.schema_version === "number" ? constitution.schema_version : null;
 
 const stage1Layout = detectStage1Layout(C);
@@ -80,7 +104,7 @@ const layoutCurrent = stage1Layout === "product" || stage1Layout === "none";
 // A missing manifest alone can also mean that a structured project lost a file.
 const markdownOnly = !structured && (stage1Layout === "legacy" || stage1Layout === "product")
   && existsSync(join(C, stage1Layout === "legacy" ? "prd" : "product", "vision.md"))
-  && !readdirSync(C, { recursive: true }).some((path) => /\.ya?ml$/i.test(path));
+  && !readdirSync(C, { recursive: true }).some(isStructuredYaml);
 const branchProbe = run(["git", "branch", "--show-current"]);
 const branch = branchProbe.out.trim();
 const status = run(["git", "--no-optional-locks", "status", "--porcelain", "--untracked-files=all"]);
@@ -189,8 +213,25 @@ const contentChecks =
   : !structured ? "skipped: missing constitution.yaml"
   : postMoveFindings ? "ran on the post-move tree"
   : "skipped: migrate-layout --dry-run failed";
-const d = layoutCurrent && structured ? run(["bun", "run", CLI, "derive", "--root", root, "--json"]) : { code: 0, out: "" };
-const drift: Finding[] = parseJson<any>(d.out, {}).findings ?? [];
+
+function surveyDerive() {
+  if (!layoutCurrent || !structured || !detectStages(C)["tech-spec"]) {
+    return { status: "skipped", drift: null, report_only: null } as const;
+  }
+  const { code, out } = run(["bun", "run", CLI, "derive", "--root", root, "--json"]);
+  const result: unknown = parseJson(out, null);
+  if (isReadOnlyDeriveResult(result)) {
+    const reportOnly = result.findings.filter((item) => item.id === "DRV-003").length;
+    const drift = result.findings.length - reportOnly;
+    if (result.drift === (drift > 0) && code === (result.drift ? 1 : 0)) {
+      return { status: "ran", drift, report_only: reportOnly } as const;
+    }
+  }
+  unknownGates.push("derive failed or returned invalid data");
+  return { status: "failed", drift: null, report_only: null } as const;
+}
+
+const derive = surveyDerive();
 const byId = (id: string) => findings.filter((f) => f.id === id);
 const counts: Record<string, number> = {};
 for (const f of findings) if (f.severity !== "info") counts[`${f.severity} ${f.id}`] = (counts[`${f.severity} ${f.id}`] ?? 0) + 1;
@@ -259,14 +300,25 @@ const guidelinesPath = join(C, "tech-spec", "guidelines.md");
 const guidelines = existsSync(guidelinesPath) ? frontMatter(guidelinesPath) : {};
 const recipes: string[] = (guidelines.live_verification ?? []).map((r: any) => r.name);
 const sidecars: string[] = [];
-for (const sub of ["contracts", "data-models"]) {
-  const base = join(C, "tech-spec", sub);
+for (const dir of artifactDirectories) {
+  const base = join(C, dir);
   if (!existsSync(base)) continue;
   for (const f of readdirSync(base, { recursive: true }) as string[]) if (f.endsWith(".meta.yaml")) sidecars.push(join(base, f));
 }
-const sidecarInfo = sidecars.map((p) => {
-  const m = yaml(p);
-  return { path: p.slice(root.length + 1), surface: m.surface, pinned: !!m.pinned, artifact_path: m.artifact_path ?? null, certainty: m.certainty };
+const sidecarInfo = sidecars.flatMap((p) => {
+  const path = p.slice(root.length + 1);
+  let metadata: unknown;
+  try {
+    metadata = yaml(p);
+  } catch {
+    metadata = null;
+  }
+  if (!isRecord(metadata)) {
+    unknownGates.push(`unreadable sidecar ${path}`);
+    return [];
+  }
+  const surface = typeof metadata.surface === "string" ? metadata.surface : null;
+  return [{ path, surface, pinned: !!metadata.pinned, artifact_path: metadata.artifact_path ?? null, certainty: metadata.certainty }];
 });
 const surfaceGlobs: string[] = constitution.surfaces ?? [];
 const staleSurfaces = surfaceGlobs.filter((g) => g.startsWith(".constitution/tech-spec/"));
@@ -310,7 +362,7 @@ const report = {
     content_checks: contentChecks,
     post_move_findings: postMoveFindings,
   },
-  derive: { drift: drift.filter((x) => x.id !== "DRV-003").length, report_only: drift.filter((x) => x.id === "DRV-003").length },
+  derive,
   legacy_artifacts: legacy,
   patchable_raw_entries: patchable,
   backfilled_estimates: backfilled,
@@ -375,7 +427,9 @@ if (postMoveFindings) {
 }
 lines.push("## Warnings the upgrade addresses", "");
 for (const [k, n] of Object.entries(counts).sort()) lines.push(`- ${k}: ${n}`);
-lines.push("", `derive: ${report.derive.drift} drift finding(s), ${report.derive.report_only} report-only`, "");
+lines.push("", derive.status === "ran"
+  ? `derive: ${derive.drift} drift finding(s), ${derive.report_only} report-only`
+  : `derive: ${derive.status}`, "");
 lines.push(`## Legacy artifacts in tech-spec (${legacy.length})`, "");
 const kinds: Record<string, typeof legacy> = {};
 for (const l of legacy) (kinds[l.kind] ??= []).push(l);

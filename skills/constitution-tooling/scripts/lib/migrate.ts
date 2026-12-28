@@ -48,6 +48,16 @@ function pathsOf(items: string[]): string[] { return items.map((s) => backticked
 function gitOut(root: string, args: string[]): string { try { const r = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" }); return r.exitCode === 0 ? new TextDecoder().decode(r.stdout).trim() : ""; } catch { return ""; } }
 function today(): string { return new Date().toISOString().slice(0, 10); }
 
+/** Resolves the default branch for both the Markdown survey and the generated manifest. */
+export function migrationDefaultBranch(root: string): string | null {
+  const origin = gitOut(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
+  if (origin) return origin.replace(/^origin\//, "");
+  for (const branch of ["main", "master"]) {
+    if (gitOut(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])) return branch;
+  }
+  return null;
+}
+
 export function migrate(root: string, opts: { date?: string } = {}): Report {
   const c = join(root, ".constitution");
   if (!has(c)) throw new Error(`${c} does not exist`);
@@ -104,16 +114,15 @@ export function migrate(root: string, opts: { date?: string } = {}): Report {
   const secondary = ARCH.filter((a) => a !== "Other" && a !== primary && secondaryRaw.toLowerCase().replace(/\s/g, "").includes(a.toLowerCase().replace(/\s/g, "")));
   const confidence = (/\*\*Confidence:\*\*\s*(high|medium|low)/i.exec(archSec)?.[1] ?? "low").toLowerCase();
   const rationale = sentence(/\*\*Rationale:\*\*\s*([^\n]+)/.exec(archSec)?.[1] ?? "Migrated; rationale not found in vision.md.");
-  let defaultBranch = gitOut(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).replace(/^origin\//, "");
-  if (!defaultBranch) for (const b of ["main", "master"]) if (gitOut(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${b}`])) { defaultBranch = b; break; }
-  if (!defaultBranch) { defaultBranch = "main"; todo("constitution.yaml: default_branch could not be read from git and defaulted to main; confirm it"); }
+  const defaultBranch = migrationDefaultBranch(root);
+  if (!defaultBranch) todo("constitution.yaml: default_branch could not be read from git and defaulted to main; confirm it");
   const lockfiles = ["Cargo.lock", "bun.lock", "package-lock.json", "pubspec.lock", "flake.lock"].filter((l) => has(join(root, l)));
   writeYaml(join(c, "constitution.yaml"), {
     schema_version: 2, acronym,
     archetype: { primary, secondary, confidence, rationale, ...(primary === "Other" ? { other_justification: "Set during migration; revise." } : {}) },
     surfaces: [".constitution/tech-spec/contracts/**", ".constitution/tech-spec/data-models/**"],
     diff_exclusions: [...lockfiles.map((l) => `**/${l}`), "**/*.snap"],
-    default_branch: defaultBranch,
+    default_branch: defaultBranch ?? "main",
   });
   todo("constitution.yaml: review surfaces (add source paths that are domain-facing: public API, schemas, migrations, UI copy)");
 
