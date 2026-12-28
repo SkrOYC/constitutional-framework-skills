@@ -562,3 +562,119 @@ for (const order of ["between", "after"] as const) {
     expect(snapshot(root)).toEqual(before);
   }));
 }
+
+test("a later command-owner archival must keep a partial guideline correction valid", () => fixture((root) => {
+  replace(root, GUIDELINES, "owner: FIX-C002", "owner: FIX-E001");
+  commit(root, "Let E own the new bench command");
+  const correction = grant("tech-spec", GUIDELINES);
+  appendFileSync(pathIn(root, GUIDELINES), "\nClarify the operator.\n");
+  const evidence = patch(correction, commit(root, "Correct the guidelines"));
+  close(root, "D", [correction], [evidence], { partial: true });
+  expect(reconcile(root, { date: DATE }).archived).toEqual([]);
+  const file = join(root, "package.json");
+  const data = JSON.parse(readFileSync(file, "utf8"));
+  data.scripts.bench = "bun bench.ts";
+  writeFileSync(file, JSON.stringify(data));
+  commit(root, "FIX-E001 add benchmark");
+  close(root, "E", [], []);
+  expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+  const result = reconcile(root, { date: DATE, epics: ["E"] });
+  expect(result.archived).toEqual(["EPIC-E"]);
+  expect(read(root, GUIDELINES)).toContain("Clarify the operator.");
+  expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+}));
+test("a later settlement must retain a partial capability correction", () => fixture((root) => {
+  const correction = grant("product", "product/capabilities.yaml");
+  replace(root, correction.path, "The core job.", "The main job.");
+  const evidence = patch(correction, commit(root, "Clarify one capability"));
+  close(root, "D", [correction], [evidence], { partial: true });
+  expect(reconcile(root, { date: DATE }).archived).toEqual([]);
+  close(root, "E", [], []);
+  const proof = git(root, "rev-parse", "HEAD");
+  replace(root, "tasks/epics/EPIC-E-toc.yaml", "settled: []", `settled: [{record: "product/capabilities.yaml#CAP-002", evidence: {kind: repository, ref: src/core/render.ts, version: "${proof}", date: "2026-09-02"}}]`);
+  commit(root, "Record E settlement");
+  expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+  const result = reconcile(root, { date: DATE, epics: ["E"] });
+  expect(result.settled).toContain("product/capabilities.yaml#CAP-002");
+  expect(result.archived).toEqual(["EPIC-E"]);
+  expect(read(root, correction.path)).toContain("The main job.");
+  expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+}));
+
+test("a changed capability cannot be concealed by a later settlement", () => fixture((root) => {
+  const correction = grant("product", "product/capabilities.yaml");
+  replace(root, correction.path, "The core job.", "The main job.");
+  const evidence = patch(correction, commit(root, "Clarify one capability"));
+  close(root, "D", [correction], [evidence], { partial: true });
+  reconcile(root, { date: DATE });
+  replace(root, correction.path, "The main job.", "An unapproved replacement.");
+  commit(root, "Overwrite the approved correction");
+  close(root, "E", [], []);
+  const proof = git(root, "rev-parse", "HEAD");
+  replace(root, "tasks/epics/EPIC-E-toc.yaml", "settled: []", `settled: [{record: "product/capabilities.yaml#CAP-002", evidence: {kind: repository, ref: src/core/render.ts, version: "${proof}", date: "2026-09-02"}}]`);
+  commit(root, "Record E settlement");
+  const before = snapshot(root);
+  expect(() => reconcile(root, { date: DATE, epics: ["E"] })).toThrow("TSK-025");
+  expect(snapshot(root)).toEqual(before);
+}));
+
+test("the first partial closeout preserves a correction while settling another capability", () => fixture((root) => {
+  const correction = grant("product", "product/capabilities.yaml");
+  replace(root, correction.path, "The core job.", "The main job.");
+  const evidence = patch(correction, commit(root, "Clarify one capability"));
+  close(root, "D", [correction], [evidence], { partial: true });
+  const proof = git(root, "rev-parse", "HEAD");
+  replace(root, "tasks/epics/EPIC-D-toc.yaml", "settled: []", `settled: [{record: "product/capabilities.yaml#CAP-002", evidence: {kind: repository, ref: src/core/render.ts, version: "${proof}", date: "2026-09-02"}}]`);
+  commit(root, "Record D settlement");
+  expect(reconcile(root, { date: DATE }).settled).toContain("product/capabilities.yaml#CAP-002");
+  expect(read(root, correction.path)).toContain("The main job.");
+  expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+}));
+
+test("a partial correction survives owner archival, fast-lane settlement and later validation", () => fixture((root) => {
+  replace(root, GUIDELINES, "owner: FIX-C002", "owner: FIX-E001");
+  commit(root, "Let E own the new bench command");
+  const guidelines = grant("tech-spec", GUIDELINES);
+  const capabilities = grant("product", "product/capabilities.yaml");
+  appendFileSync(pathIn(root, GUIDELINES), "\nClarify the operator.\n");
+  replace(root, capabilities.path, "The core job.", "The main job.");
+  const revision = commit(root, "Correct the guidelines and capability");
+  close(root, "D", [guidelines, capabilities], [patch(guidelines, revision), patch(capabilities, revision)], { partial: true });
+  reconcile(root, { date: DATE });
+  appendFileSync(join(root, "src/core/render.ts"), "\n// Handle a rendering edge case.\n");
+  git(root, "add", ".");
+  git(root, "commit", "-qm", "Fix rendering", "-m", "Constitution-Lane: fast\nSettles: product/capabilities.yaml#CAP-002\nEvidence: src/core/render.ts");
+  const packageFile = join(root, "package.json");
+  const data = JSON.parse(readFileSync(packageFile, "utf8"));
+  data.scripts.bench = "bun bench.ts";
+  writeFileSync(packageFile, JSON.stringify(data));
+  commit(root, "FIX-E001 add benchmark");
+  close(root, "E", [], []);
+  const result = reconcile(root, { date: DATE, epics: ["E"] });
+  expect(result.settled).toContain("product/capabilities.yaml#CAP-002");
+  expect(result.fastLane[0]?.status).toBe("applied");
+  expect(read(root, GUIDELINES)).toContain("Clarify the operator.");
+  expect(read(root, capabilities.path)).toContain("The main job.");
+  expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+}));
+
+test("a later live-verification owner archival preserves a partial guideline correction", () => fixture((root) => {
+  replace(root, GUIDELINES, "owner: FIX-C001", "owner: FIX-E001");
+  replace(root, GUIDELINES, "launch: bun run build", "launch: bun test");
+  replace(root, GUIDELINES, "doctor: ./scripts/doctor.sh", "doctor: bun test");
+  replace(root, GUIDELINES, "drive: ./scripts/drive-check.sh tests/notes/broken.md", "drive: bun test");
+  replace(root, GUIDELINES, "cleanup: ./scripts/clean.sh", "cleanup: bun test");
+  commit(root, "Assign E a resolvable verification recipe");
+  const correction = grant("tech-spec", GUIDELINES);
+  appendFileSync(pathIn(root, GUIDELINES), "\nClarify the operator.\n");
+  const evidence = patch(correction, commit(root, "Correct the guidelines"));
+  close(root, "D", [correction], [evidence], { partial: true });
+  reconcile(root, { date: DATE });
+  close(root, "E", [], []);
+  expect(reconcile(root, { date: DATE, epics: ["E"] }).archived).toEqual(["EPIC-E"]);
+  const guidelines = loadModel(root).guidelines?.data;
+  expect(guidelines.live_verification[0].exists).toBe(true);
+  expect(guidelines.live_verification[0].owner).toBeUndefined();
+  expect(read(root, GUIDELINES)).toContain("Clarify the operator.");
+  expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+}));

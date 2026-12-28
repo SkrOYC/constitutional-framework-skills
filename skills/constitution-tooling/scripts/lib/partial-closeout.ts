@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { deriveLayout } from "./derive.ts";
-import type { EpicDoc, Model } from "./model.ts";
+import { certaintyRecord, RECORD_LIST_KEYS, type EpicDoc, type Model } from "./model.ts";
 import type { CloseoutPatch } from "./patches.ts";
 import { commitFiles, gitText, looksLikeCommitId } from "./repo.ts";
 import { parseYaml, splitFrontMatter } from "./yaml.ts";
@@ -22,8 +22,8 @@ function record(value: unknown): value is Record<string, unknown> {
 const LEGACY_PREFIX = /^\.constitution\//;
 const GUIDELINES = ".constitution/tech-spec/guidelines.md";
 
-function pathsAtLayoutUpdate(root: string, layout: unknown[]): (path: string) => boolean {
-  const revision = gitText(root, "log", "-1", "--format=%H", "--", GUIDELINES).trim();
+function pathsAtLayoutUpdate(root: string, layout: unknown[], at?: string): (path: string) => boolean {
+  const revision = at ?? gitText(root, "log", "-1", "--format=%H", "--", GUIDELINES).trim();
   const paths = layout.flatMap((row) => record(row) && typeof row.path === "string" ? [row.path] : []);
   // Include tree entries as well as files when layout paths are nested inside each other.
   const names = gitText(root, "--literal-pathspecs", "ls-tree", "-t", "-z", "--name-only", revision, "--", ...paths);
@@ -34,11 +34,11 @@ function pathsAtLayoutUpdate(root: string, layout: unknown[]): (path: string) =>
 
 /** Replay DRV-002 on a private copy. A committed layout describes the tree at its last update,
  * even if later work has created or removed another planned path. */
-export function derivedGuidelines(m: Model, before: string, after: string, source: "HEAD" | "worktree"): boolean {
+export function derivedGuidelines(m: Model, before: string, after: string, source: "HEAD" | "worktree", revision?: string): boolean {
   const previous = splitFrontMatter(before, GUIDELINES);
   const current = splitFrontMatter(after, GUIDELINES);
   if (!record(previous.data) || !Array.isArray(previous.data.layout) || previous.body !== current.body) return false;
-  const pathExists = source === "HEAD" ? pathsAtLayoutUpdate(m.root, previous.data.layout) : undefined;
+  const pathExists = source === "HEAD" ? pathsAtLayoutUpdate(m.root, previous.data.layout, revision) : undefined;
   const replay = deriveLayout({ ...m, guidelines: { path: GUIDELINES, ...previous } }, true, pathExists);
   return replay.changes.length > 0 && isDeepStrictEqual(previous.data, current.data);
 }
@@ -84,4 +84,51 @@ export function priorCloseout(m: Model, doc: EpicDoc): AppliedCloseout | undefin
       },
     };
   }
+}
+
+/** Verify only the mechanical changes made by reconciliation or layout derivation. */
+export function generatedTransition(m: Model, path: string, before: string, after: string, source: "HEAD" | "worktree", parent?: string, revision?: string, additional: { record: string; evidence: object }[] = []): boolean {
+  try {
+    const markdown = path.endsWith(".md");
+    const old = markdown ? splitFrontMatter(before, path) : { data: parseYaml(before, path), body: "" };
+    const next = markdown ? splitFrontMatter(after, path) : { data: parseYaml(after, path), body: "" };
+    if (!record(old.data) || !record(next.data) || old.body !== next.body) return false;
+    if (path === "tech-spec/guidelines.md" && Array.isArray(old.data.layout)) {
+      const pathExists = source === "HEAD" ? pathsAtLayoutUpdate(m.root, old.data.layout, revision) : undefined;
+      deriveLayout({ ...m, guidelines: { path: GUIDELINES, ...old } }, true, pathExists);
+      const archived = new Set(m.epics.filter((doc) => !doc.active && (!parent || (looksLikeCommitId(doc.data.closeout?.actuals?.merged_commit) && parent.startsWith(doc.data.closeout.actuals.merged_commit)))).flatMap((doc) => (doc.data.tickets ?? []).map((ticket: { id: string }) => ticket.id)));
+      for (const key of ["verification_commands", "live_verification"]) {
+        const rows = old.data[key];
+        if (!Array.isArray(rows)) continue;
+        for (const [index, row] of rows.entries()) {
+          const nextRows = next.data[key];
+          const nextRow = Array.isArray(nextRows) ? nextRows[index] : undefined;
+          if (record(row) && record(nextRow) && nextRow.exists === true && nextRow.owner === undefined && row.exists === false && typeof row.owner === "string" && archived.has(row.owner)) {
+            row.exists = true;
+            delete row.owner;
+          }
+        }
+      }
+    }
+    const settlements = [...additional, ...m.epics.flatMap((doc) => {
+      if (parent && (!looksLikeCommitId(doc.data.closeout?.actuals?.merged_commit) || !parent.startsWith(doc.data.closeout.actuals.merged_commit))) return [];
+      return doc.data.closeout?.settled ?? [];
+    })];
+    for (const item of settlements) {
+      if (typeof item?.record !== "string" || item.record.replace(LEGACY_PREFIX, "").split("#")[0] !== path) continue;
+      const id = item.record.split("#")[1];
+      const key = RECORD_LIST_KEYS[path];
+      const target = key ? (Array.isArray(old.data[key]) ? old.data[key].find((row: unknown) => record(row) && (row.id === id || row.name === id)) : null)
+        : path.endsWith(".yaml") ? old.data : certaintyRecord(old.data, id);
+      const nextTarget = key ? (Array.isArray(next.data[key]) ? next.data[key].find((row: unknown) => record(row) && (row.id === id || row.name === id)) : null)
+        : path.endsWith(".yaml") ? next.data : certaintyRecord(next.data, id);
+      if (!record(target) || !record(nextTarget) || nextTarget.certainty !== "settled" || !isDeepStrictEqual(nextTarget.evidence, item.evidence)) continue;
+      target.certainty = "settled";
+      target.evidence = item.evidence;
+      delete target.assumption;
+      delete target.decision;
+      delete target.settles_when;
+    }
+    return isDeepStrictEqual(old.data, next.data);
+  } catch { return false; }
 }

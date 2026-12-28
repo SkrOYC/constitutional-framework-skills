@@ -9,6 +9,8 @@ import { bumpPatch, deriveLayout } from "./derive.ts";
 import { globToRegExp, overlaps } from "./glob.ts";
 import { commandResolves, looksLikeFullCommitId, looksLikeObjectPrefix, resolveCommitObject } from "./repo.ts";
 import { RECONCILIATION_REPORT_RE, RECORD_LIST_KEYS, STAGE_DIRS, certaintyRecord, loadModel, recordPath, recordProblem, repositoryPath, requireCurrentLayout, type EpicDoc, type Finding, type Model, type StageId } from "./model.ts";
+import { evidenceProblem, fastLaneCommits, fastLaneWatermark } from "./fast-lane.ts";
+export { fastLaneCommits, type FastLaneCommit } from "./fast-lane.ts";
 import { priorCloseout } from "./partial-closeout.ts";
 import { lastSharedCommit } from "./patch-history.ts";
 import { equivalentPatch, patchOwnership, targetKey, type CloseoutPatch, type PatchGrant } from "./patches.ts";
@@ -405,38 +407,6 @@ export function newestReconciliationReport(cdir: string): string | null {
 export function nextReconciliationReport(cdir: string, date: string): string {
   const runs = reconciliationReports(cdir).filter((n) => n.startsWith(`${date}-`)).map((n) => { const r = RECONCILIATION_REPORT_RE.exec(n)!; return r[2] ? Number(r[2]) : 1; });
   return runs.length ? `${date}-reconciliation-${Math.max(...runs) + 1}.yaml` : `${date}-reconciliation.yaml`;
-}
-
-export type FastLaneCommit ={ sha: string; short: string; subject: string; body: string; settles: string[]; evidence: string | null; files: string[] };
-
-/** The newest tasks changelog entry that carries a fast-lane watermark; null means scan all history. */
-function fastLaneWatermark(tasksLog: any): string | null {
-  for (const e of tasksLog?.entries ?? []) if (typeof e?.fast_lane_through === "string") return e.fast_lane_through;
-  return null;
-}
-
-/** Commits after the watermark, oldest first, whose Constitution-Lane trailer says fast. */
-export function fastLaneCommits(root: string, watermark: string | null): FastLaneCommit[] {
-  if (watermark && Bun.spawnSync(["git", "cat-file", "-e", `${watermark}^{commit}`], { cwd: root }).exitCode !== 0) throw new Error(`fast_lane_through ${watermark} in tasks/changelog.yaml is not a commit in this repository; correct the watermark`);
-  const fmt = "--format=%H%x1f%h%x1f%s%x1f%b%x1f%(trailers:key=Constitution-Lane,valueonly,separator=%x1d)%x1f%(trailers:key=Settles,valueonly,separator=%x1d)%x1f%(trailers:key=Evidence,valueonly,separator=%x1d)%x1e";
-  const out: FastLaneCommit[] = [];
-  for (const rec of git(root, ["log", "--reverse", fmt, watermark ? `${watermark}..HEAD` : "HEAD"]).split("\x1e")) {
-    const [sha, short, subject, body, lane, settles, evidence] = rec.replace(/^\n/, "").split("\x1f");
-    if (!sha || !lane?.split("\x1d").some((v) => v.trim().toLowerCase() === "fast")) continue;
-    const files = git(root, ["show", "--name-only", "--format=", sha]).split("\n").map((s) => s.trim()).filter(Boolean);
-    // Evidence is explicit: being the first changed file proves nothing about a record.
-    const ev = (evidence ?? "").split("\x1d").map((s) => s.trim().replace(/^\.\//, "")).filter(Boolean)[0] ?? null;
-    out.push({ sha, short, subject, body: body ?? "", settles: (settles ?? "").split("\x1d").map((s) => s.trim()).filter(Boolean), evidence: ev, files });
-  }
-  return out;
-}
-
-/** Why a fast-lane commit's Settles cannot apply: no Evidence trailer, or an Evidence path absent at that commit. */
-function evidenceProblem(root: string, c: FastLaneCommit): string | null {
-  if (!c.settles.length) return null;
-  if (!c.evidence) return "has Settles without Evidence; name the repository path that proves the record in an Evidence trailer";
-  if (Bun.spawnSync(["git", "cat-file", "-e", `${c.sha}:${c.evidence}`], { cwd: root, stdout: "pipe", stderr: "pipe" }).exitCode !== 0) return `names Evidence ${c.evidence}, which does not exist at that commit`;
-  return null;
 }
 
 function proposeReconciliation(root: string, cdir: string, opts: ReconcileOptions, defaultBranch: string, schemas: SchemaSet): ReconcileResult {

@@ -3,11 +3,12 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { CommitRecorder } from "./commit-recorder.ts";
+import { fastLaneSettlements } from "./fast-lane.ts";
 import { matchesAny, overlaps } from "./glob.ts";
 import { isStageId, STAGE_LAYOUT, type EpicDoc, type Finding, type Model, type StageId } from "./model.ts";
-import { derivedGuidelines, priorCloseout } from "./partial-closeout.ts";
+import { derivedGuidelines, generatedTransition, priorCloseout } from "./partial-closeout.ts";
 import { changedSinceHead, lastSharedCommit, preservesEdit, sourceProblems } from "./patch-history.ts";
-import { commitParents, gitText, isAncestorOf, resolveCommitObject, sameTreeOnPaths } from "./repo.ts";
+import { commitFiles, commitParents, gitText, isAncestorOf, resolveCommitObject, sameTreeOnPaths } from "./repo.ts";
 import { parseYaml } from "./yaml.ts";
 
 interface PatchTarget {
@@ -359,6 +360,37 @@ function transferProblem(root: string, prior: EpicDoc, sources: Claim[], recipie
   }
 }
 
+function generatedHistory(m: Model, revision: string, path: string): boolean {
+  const file = ".constitution/" + path;
+  const history = gitText(m.root, "log", "--reverse", "--format=%H", revision + "..HEAD", "--", file).trim();
+  if (!history) return true;
+  for (const commit of history.split("\n")) {
+    const parents = commitParents(m.root, commit);
+    if (parents.length !== 1) return false;
+    const parent = parents[0]!;
+    const before = gitFile(m.root, parent, path);
+    const after = gitFile(m.root, commit, path);
+    if (path === "tech-spec/guidelines.md" && derivedGuidelines(m, before, after, "HEAD", commit)) continue;
+    const log = parseYaml(gitFile(m.root, commit, "tasks/changelog.yaml"), "tasks/changelog.yaml");
+    const oldLog = parseYaml(gitFile(m.root, parent, "tasks/changelog.yaml"), "tasks/changelog.yaml");
+    const entry = record(log) && Array.isArray(log.entries) ? log.entries[0] : undefined;
+    const oldEntry = record(oldLog) && Array.isArray(oldLog.entries) ? oldLog.entries[0] : undefined;
+    if (!record(entry) || entry.by !== "reconcile" || entry.fast_lane_through !== parent || isDeepStrictEqual(entry, oldEntry)) return false;
+    const epics = commitFiles(m.root, commit).flatMap((name) => {
+      if (!/^\.constitution\/tasks\/(?:epics|completed)\/EPIC-[A-Z]{1,2}-[^/]+\.yaml$/.test(name)) return [];
+      try {
+        const data = parseYaml(gitText(m.root, "show", commit + ":./" + name), name);
+        if (!record(data)) return [];
+        const doc = m.epics.find((item) => item.data.id === data.id);
+        return doc ? [{ ...doc, path: name, active: name.includes("/epics/"), data }] : [];
+      } catch { return []; }
+    });
+    const fast = fastLaneSettlements(m.root, entry, oldLog, parent);
+    if (!generatedTransition({ ...m, epics }, path, before, after, "HEAD", parent, commit, fast)) return false;
+  }
+  return true;
+}
+
 /** Rewritten commits must still contain the approved change. Compare the last writer
  * with HEAD, allowing ordinary status and closeout edits to the epic itself. */
 function retainedProblem(m: Model, doc: EpicDoc, claims: Claim[]): string | undefined {
@@ -386,8 +418,22 @@ function retainedProblem(m: Model, doc: EpicDoc, claims: Claim[]): string | unde
       const retained = epic
         ? equivalentPatch(root, { ...edit, commit: revision }, "HEAD")
         : sameTreeOnPaths(root, revision, "HEAD", [`.constitution/${patch.path}`])
-          || (priorGuidelines && derivedGuidelines(m, gitFile(root, revision, patch.path), gitFile(root, "HEAD", patch.path), "HEAD"));
+          || (priorGuidelines && derivedGuidelines(m, gitFile(root, revision, patch.path), gitFile(root, "HEAD", patch.path), "HEAD"))
+          || (reconciledAt !== undefined && generatedHistory(m, revision, patch.path));
       if (!retained) return `HEAD no longer contains the recorded correction to ${targetKey(patch)} at ${patch.commit}`;
+      if (m.cdir !== join(root, ".constitution")) {
+        const proposalPath = epic ? doc.path.replace(PREFIX, "") : patch.path;
+        const proposed = readFileSync(join(m.cdir, proposalPath), "utf8");
+        const head = gitFile(root, "HEAD", patch.path);
+        const valid = epic ? isDeepStrictEqual(planningContent(head, patch.path), planningContent(proposed, patch.path))
+          : (() => {
+            const parent = gitText(root, "rev-parse", "HEAD").trim();
+            const previous = parseYaml(gitFile(root, parent, "tasks/changelog.yaml"), "tasks/changelog.yaml");
+            const entry = m.changelogs.tasks?.data?.entries?.[0];
+            return generatedTransition(m, patch.path, head, proposed, "worktree", parent, undefined, fastLaneSettlements(root, entry, previous, parent));
+          })();
+        if (head !== proposed && !valid) return `the proposal no longer contains the recorded correction to ${targetKey(patch)} at ${patch.commit}`;
+      }
       if (changedSinceHead(root, patch.path)) {
         const working = readFileSync(join(root, ".constitution", patch.path), "utf8");
         const preserved = epic
