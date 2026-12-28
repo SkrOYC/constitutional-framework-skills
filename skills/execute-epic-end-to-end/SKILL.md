@@ -193,7 +193,9 @@ Use the ticket's primary and supplementary modes. Preserve each obligation even 
 | `runbook_probe` | The prescribed commands demonstrate the expected final state. |
 | `live_probe` | Focused milestone proof succeeds. Capture the recipe's expected state after the last milestone. |
 
-For run evidence, write `.constitution/evidence/<ticket>/manifest.yaml` when the ticket completes. Follow `evidence-manifest.schema.json` and the execution reference. Record the owner, mode, producing command and commit, criteria, files, and result. Include `sha256` for benchmark, statistical, and visual comparisons and every baseline or measurement file. Keep only decisive, sanitized artifacts. Retain the historical verified commit across rebases. Use `<ticket>-live/` for a supplementary live capture that might overwrite primary evidence. For a shared capture, list additional tickets in `covers`. Separate any ticket with a different result.
+For run evidence, write `.constitution/evidence/<ticket>/manifest.yaml` when the ticket completes. Give each additional measured mode its own directory and manifest with the same ticket owner. For example, use `<ticket>-runbook/` for a supplementary runbook probe and `<ticket>-live/` for a supplementary live probe.
+
+Follow `evidence-manifest.schema.json` and the execution reference. Record the owner, mode, producing command and commit, criteria, files, and result. Include `sha256` for benchmark, statistical, and visual comparisons and every baseline or measurement file. Keep only decisive, sanitized artifacts. Retain the historical verified commit across rebases. For a shared capture, list additional tickets in `covers`. Separate any ticket with a different result.
 
 - **`pass`** requires the expected observation.
 - **`fail`** means the result was wrong. Apply `test_failure`. Never relabel a failure.

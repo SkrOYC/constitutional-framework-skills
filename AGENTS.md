@@ -43,7 +43,6 @@ skills/<name>/
   scripts/              # same: *.j2 rendered, the rest copied
 harnesses/
   grok.yaml             # custom harness for Grok CLI
-  grok-bot.yaml         # custom harness for Grok Bot
   antigravity.yaml      # custom harness for Antigravity CLI
   agy-cloud.yaml        # custom harness for Antigravity Cloud (remote VM)
   devin-cloud.yaml      # custom harness for Devin Cloud (plugin only)

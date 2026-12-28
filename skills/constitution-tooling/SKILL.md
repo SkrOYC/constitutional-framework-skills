@@ -129,7 +129,7 @@ For a pre-v0.1.0 layout, run `migrate-layout --dry-run` first. Review the separa
 - A sidecar points at its contract or schema in the code through `artifact_path`. The artifact exists or, while the sidecar is still assumed or open, has an active creator (TS-007). A pinned artifact exists, is settled, or has such a creator (TS-009), so a wave never runs against one nobody will land.
 - Banned synonyms are a grep on the surfaces `constitution.yaml` declares, and only there.
 - `reports/` holds five kinds of file and nothing else. Acceptance evidence lives in `evidence/` with a manifest, research in `research/`, generated inventories outside the constitution.
-- Reconciliation records facts and routes judgment. It changes upstream certainty only for records the closeout settled; its other tech-spec writes are changelog entries and verification-command or live-recipe `exists` flags.
+- Reconciliation changes upstream certainty only when a closeout or an eligible fast-lane commit supplies settlement evidence. It updates stage changelogs and marks verified commands and live recipes available when their owners finish. When Stage 3 already needs a changelog entry, reconciliation includes any DRV-002 layout corrections in that entry.
 
 ## Tests
 

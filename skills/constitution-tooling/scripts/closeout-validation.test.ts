@@ -232,6 +232,24 @@ describe("closeout evidence for measured modes (#15)", () => {
     expect(errors(r.findings)).toEqual([]);
   });
 
+  test("a benchmark and a supplementary runbook probe each need evidence for the same owner", () => {
+    const check = (includeRunbook: boolean) => withEpicD((e, root) => {
+      benchmark(e);
+      e.tickets[0].acceptance.supplementary = ["runbook_probe"];
+      manifest(root, "FIX-D001", { owner: "FIX-D001", mode: "benchmark", result: "pass" });
+      if (includeRunbook) {
+        manifest(root, "FIX-D001-runbook", {
+          owner: "FIX-D001", mode: "runbook_probe", result: "pass",
+          produced: { date: "2026-09-03", commit: "0000000", command: "bun run probe" },
+        });
+      }
+    }).findings;
+    expect(ids(check(false), "TSK-023").map((finding) => finding.message)).toEqual([
+      expect.stringContaining("owns no runbook_probe evidence manifest"),
+    ]);
+    expect(errors(check(true))).toEqual([]);
+  });
+
   test("a supplementary runbook probe needs its own manifest", () => {
     const runbook = (e: any) => { e.tickets[0].status = "done"; e.tickets[0].acceptance.supplementary = ["runbook_probe"]; e.closeout = closeout(); };
     let { findings } = withEpicD(runbook);

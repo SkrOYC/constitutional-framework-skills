@@ -128,7 +128,9 @@ Install each of the 23 directories with `skills:save_skill(skill_dir="<absolute-
 
 ### Running in the cloud
 
-The main conversation uses `lookup_skills(skill_names=["user:constitution-tooling"])` to list resources. Request the CLI, library modules and schemas together with `get_skill_resources`. Read the files materialized under `skills/user/` even when inline output truncates. Run `bun run skills/user/constitution-tooling/scripts/cli.ts` directly. Plans live at the project path or `.gemini-app/plans/` outside `.constitution/`. Use `ask_question` for the single plan approval.
+The main conversation uses `lookup_skills(skill_names=["user:constitution-tooling"])` to list resources. Request the CLI, library modules and schemas together with `get_skill_resources`. Read the files materialized under `skills/user/` even when inline output truncates. Run `bun run skills/user/constitution-tooling/scripts/cli.ts` directly. Plans live at the project path or `.gemini-app/plans/` outside `.constitution/`.
+
+A clear request to execute a wave or epic authorizes planning and delivery within the stated limits. Proceed after validation and plan checks pass. Use `ask_question` for plan approval only if the operator requested that checkpoint. Honor any separate host permissions.
 
 The main conversation implements each lane, fixes findings, and owns all project commits, pushes, PRs and merges. Generalists can explore, research, run disposable spikes and review in parallel. They return text. User skill forwarding failed in cloud tests, and sandbox paths and Canvas artifacts provide no supported handoff. Follow the [cloud delegation procedure](skills/constitution-tooling/references/gemini-app.md.j2) to provision each generalist independently at the packaged framework SHA. Resume the same assignment with `send_message(conversation_id=...)` after checking its revisions.
 
