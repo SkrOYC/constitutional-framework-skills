@@ -2,6 +2,7 @@ import { posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { deriveLayout } from "./derive.ts";
 import { fastLaneSettlements } from "./fast-lane.ts";
+import { legacyStage3FilePath } from "./legacy-path.ts";
 import { certaintyRecord, RECORD_LIST_KEYS, type EpicDoc, type Model } from "./model.ts";
 import type { CloseoutPatch } from "./patches.ts";
 import { commitFiles, gitText, looksLikeCommitId } from "./repo.ts";
@@ -73,9 +74,9 @@ export function priorCloseout(m: Model, doc: EpicDoc): AppliedCloseout | undefin
       unchanged: isDeepStrictEqual(closeout, doc.data.closeout),
       applied(patch) {
         if (patch.stage === undefined) {
-          const path = patch.path.replace(LEGACY_PREFIX, "");
+          const path = legacyStage3FilePath(patch.path);
           return Array.isArray(closeout.spec_patches) && closeout.spec_patches.some((item) => record(item)
-            && typeof item.path === "string" && item.path.replace(LEGACY_PREFIX, "") === path && item.commit === patch.commit);
+            && typeof item.path === "string" && path !== undefined && legacyStage3FilePath(item.path) === path && item.commit === patch.commit);
         }
         return Array.isArray(closeout.patches) && closeout.patches.some((item) => record(item)
           && item.stage === patch.stage && item.field === patch.field && item.path === patch.path && item.commit === patch.commit);

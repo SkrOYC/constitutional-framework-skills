@@ -87,6 +87,8 @@ describe("advisory ticket scope (#44)", () => {
     const original = readFileSync(epicD, "utf8");
     const cases = [
       { area: "src/**/*.md", hint: "src/core/render.ts", notice: true },
+      { area: "src/core/render.ts", hint: "src/**/*.md", notice: true },
+      { area: "src/core/render.ts", hint: "src/**/*.ts", notice: false },
       { area: "src/**/generated/*.md", hint: "src/core/render.ts", notice: true },
       { area: "src/**/*.ts", hint: "src/core/render.ts", notice: false },
       { area: "src/**/*.md", hint: "src/core", notice: false },

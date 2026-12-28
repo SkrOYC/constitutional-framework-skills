@@ -1,4 +1,4 @@
-import { areasOverlap } from "./glob.ts";
+import { scopeAreasOverlap } from "./scope.ts";
 import type { EpicDoc, Model } from "./model.ts";
 import { deriveObligations, type ObligationView } from "./obligations.ts";
 import { patchOwnership } from "./patches.ts";
@@ -123,7 +123,7 @@ export function planActive(m: Model, patches = patchOwnership(m)): ActivePlan {
   views.sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id));
   const inBand = views.filter((view) => view.kind !== "out_of_band");
   const disjoint = (a: EpicView, b: EpicView): boolean =>
-    !a.paths.some((path) => b.paths.some((other) => areasOverlap(path, other))) && !patches.conflict(a.doc, b.doc);
+    !a.paths.some((path) => b.paths.some((other) => scopeAreasOverlap(m, path, other))) && !patches.conflict(a.doc, b.doc);
   const outOfBand = views.filter((view) => view.kind === "out_of_band").map((view) => ({
     ...view,
     conflicts: views.filter((other) => other.id !== view.id && !disjoint(view, other)).map((other) => other.id),

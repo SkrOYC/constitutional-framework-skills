@@ -1,8 +1,9 @@
 // Checks an epic plan file's front matter against epic-plan.schema.json and the constitution it plans against.
 // The plan lives outside .constitution/; its milestone bodies are prose and stay unchecked.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { safeRelativeFilePath } from "./legacy-path.ts";
 import { layoutFinding, loadModel, type EpicDoc, type Finding, type Model } from "./model.ts";
 import { patchOwnership } from "./patches.ts";
 import { planActive } from "./render.ts";
@@ -37,6 +38,14 @@ export function checkPlan(root: string, planPath: string, schemas: SchemaSet): F
   }
   bundleChecks(sections.map((s) => s.id), plans, err);
   return out;
+}
+
+function isRegularEpic(cdir: string, path: string): boolean {
+  try {
+    const relativePath = path.replace(/^\.constitution\//, "");
+    const file = join(cdir, relativePath);
+    return statSync(file).isFile() && realpathSync(file) === join(realpathSync(cdir), relativePath);
+  } catch { return false; }
 }
 
 /** The plans of a bundle, in file order; empty when the file has no marker, so it is a single plan. */
@@ -108,7 +117,8 @@ function checkOnePlan(root: string, planPath: string, text: string, schemas: Sch
   const m = loadModel(root);
   // The plan executes one epic file; a mismatch means a lead would work from the wrong tickets.
   if (kind === "epic" && typeof data.epic_file === "string" && data.epic_file !== "none") {
-    const doc = m.epics.find((e) => e.active && e.path === data.epic_file);
+    const path = safeRelativeFilePath(data.epic_file);
+    const doc = m.epics.find((e) => e.active && e.path === path && isRegularEpic(m.cdir, e.path));
     if (!doc) err("PLAN-002", `epic_file ${data.epic_file} must identify a readable active epic in .constitution/tasks/epics/`, "/epic_file");
     else if (`EPIC-${doc.data?.id}` !== data.epic || doc.fileId !== doc.data?.id) err("PLAN-002", `epic_file ${data.epic_file} has id ${doc.data?.id}, but the plan is for ${data.epic}`, "/epic_file");
     else patchChecks(m, doc, data, err);

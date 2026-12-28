@@ -239,7 +239,7 @@ for (const stage of ["product", "tech-spec"] as const) {
   }));
 }
 
-for (const path of [`.constitution/${GUIDELINES}`, GUIDELINES]) {
+for (const path of [`.constitution/${GUIDELINES}`, GUIDELINES, "./.constitution/tech-spec/./guidelines.md", "tech-spec//./guidelines.md"]) {
   test(`completion retains the legacy correction at ${path} without repeating its Stage 3 entry`, () => fixture((root) => {
     appendFileSync(pathIn(root, GUIDELINES), "\nClarify the operator.\n");
     const revision = commit(root, "Clarify the operator");
@@ -427,7 +427,7 @@ for (const strategy of ["rebase", "squash"] as const) {
       git(root, "checkout", "-qb", "feat/epic-d");
       appendFileSync(pathIn(root, first.path), "\nClarify who runs the tool.\n");
       const original = commit(root, "Clarify the operator");
-      if (legacy) close(root, "D", [], [], { legacy: [{ path: `.constitution/${first.path}`, commit: original, summary: "Clarify the operator" }] });
+      if (legacy) close(root, "D", [], [], { legacy: [{ path: "./.constitution/tech-spec/./guidelines.md", commit: original, summary: "Clarify the operator" }] });
       else close(root, "D", [first], [patch(first, original)]);
       const predecessor = mergeLane(root, "D", strategy);
 

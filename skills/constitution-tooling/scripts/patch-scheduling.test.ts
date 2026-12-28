@@ -75,6 +75,32 @@ test("scheduling keeps disjoint wildcard code areas concurrent and orders inters
   expect(waves(model)).toEqual([["C"], ["D"]]);
 });
 
+test("known file ownership uses concrete matching for validation and in-band and out-of-band planning", () => {
+  const { model, c, d } = fixture();
+  for (const [area, conflict] of [
+    ["src/**/generated/*.md", false],
+    ["src/**/*.md", false],
+    ["src/**/*.ts", true],
+    ["src/core", true],
+    ["src/core/render.ts", true],
+    ["src/**/generated/*.ts", false],
+  ] as const) {
+    for (const reversed of [false, true]) {
+      c.data.scope.paths = [reversed ? "src/core/render.ts" : area];
+      d.data.scope.paths = [reversed ? area : "src/core/render.ts"];
+      expect(errors(model).some(({ id }) => id === "TSK-009")).toBe(conflict);
+      expect(waves(model)).toEqual(conflict ? [["C"], ["D"]] : [["C", "D"]]);
+      outOfBand(d);
+      expect(planActive(model).outOfBand[0]?.conflicts).toEqual(conflict ? ["C"] : []);
+      d.data.kind = "product";
+    }
+  }
+  c.data.scope.paths = ["src/**/*.md"];
+  d.data.scope.paths = ["src/core/missing.ts"];
+  expect(errors(model).some(({ id }) => id === "TSK-009")).toBe(true);
+  expect(waves(model)).toEqual([["C"], ["D"]]);
+});
+
 test("known files belong to normalized areas and to matching ancestor directories", () => {
   expect(ownsFile("./src/core", "src/core/links.ts")).toBe(true);
   expect(ownsFile("packages/api-*", "packages/api-client/lib/index.ts")).toBe(true);
@@ -134,6 +160,23 @@ test("an out-of-band writer conflicts with ordinary and out-of-band peers", () =
   expect(renderCriticalPath(model)).toMatch(/\| EPIC-D [^\n]+\| EPIC-C \|/);
   outOfBand(c);
   expect(renderCriticalPath(model)).toMatch(/\| EPIC-C [^\n]+\| EPIC-D \|/);
+});
+
+test("legacy diagnostics resolve safe alternate spellings and reject traversal", () => {
+  const { model, c } = fixture();
+  const path = "tech-spec/contracts/cli-fix.meta.yaml";
+  c.data.closeout = { tickets_completed: [], tickets_deferred: [], points_completed: 0, spec_patches: [], settled: [] };
+  for (const spelling of [path, "./.constitution/tech-spec/./contracts//cli-fix.meta.yaml"]) {
+    c.data.closeout.spec_patches = [{ path: spelling, summary: "Clarify the contract." }];
+    expect(errors(model).filter(({ id }) => id === "TSK-016")).toEqual([]);
+  }
+  c.data.closeout.spec_patches = [{ path: "tech-spec/../architecture/strategy.md", summary: "Unsafe path" }];
+  expect(errors(model).some(({ id }) => id === "TSK-016")).toBe(true);
+  model.rawArtifacts.push(".constitution/tech-spec/contracts/orders.md");
+  for (const spelling of ["tech-spec/contracts/orders.md", "./.constitution/tech-spec/./contracts//orders.md"]) {
+    c.data.scope.tech_spec_patchable = [spelling];
+    expect(runChecks(model, { schemas: SCHEMAS }).some(({ id }) => id === "TSK-017")).toBe(true);
+  }
 });
 
 test("active version 2 directories remain valid and preserve legacy-only exceptions", () => {
@@ -263,6 +306,15 @@ test("a transfer does not permit overlapping normalized code areas in a wave or 
     expect(errors(model).some(({ id }) => id === "TSK-009")).toBe(true);
     expect(waves(model)).toEqual([["C"], ["D"]]);
     expect(checkPlan(root, planPath, SCHEMAS).some(({ id }) => id === "PLAN-009")).toBe(true);
+  }
+  for (const area of ["src/**/generated/*.md", "src/**/*.md", "src/**/*.ts"]) {
+    c.data.scope.paths = [area];
+    d.data.scope.paths = ["src/core/render.ts"];
+    for (const doc of [c, d]) writeFileSync(join(root, doc.path), toBlockYaml(doc.data));
+    const conflict = area.endsWith(".ts");
+    expect(errors(model).some(({ id }) => id === "TSK-009")).toBe(conflict);
+    expect(waves(model)).toEqual(conflict ? [["C"], ["D"]] : [["C", "D"]]);
+    expect(checkPlan(root, planPath, SCHEMAS).some(({ id }) => id === "PLAN-009")).toBe(conflict);
   }
   c.data.scope.paths = ["src/core/**"];
   d.data.scope.paths = ["src/other/toc.ts"];

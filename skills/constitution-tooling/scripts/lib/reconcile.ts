@@ -7,6 +7,7 @@ import { plainScalarDigitCommentFindings, runChecks } from "./checks.ts";
 import { CommitRecorder, type ReconcileCommitMapping } from "./commit-recorder.ts";
 import { bumpPatch, deriveLayout } from "./derive.ts";
 import { globToRegExp, ownsFile } from "./glob.ts";
+import { legacyStage3FilePath } from "./legacy-path.ts";
 import { commandResolves, looksLikeFullCommitId, looksLikeObjectPrefix, resolveCommitObject } from "./repo.ts";
 import { RECONCILIATION_REPORT_RE, RECORD_LIST_KEYS, STAGE_DIRS, certaintyRecord, loadModel, recordPath, recordProblem, repositoryPath, requireCurrentLayout, type EpicDoc, type Finding, type Model, type StageId } from "./model.ts";
 import { evidenceProblem, fastLaneCommits, fastLaneWatermark } from "./fast-lane.ts";
@@ -213,7 +214,7 @@ function mapPatchCommits(m: Model, candidates: EpicDoc[], commits: CommitRecorde
       }
       const patches: CloseoutPatch[] = previous.data.closeout.patches ?? [];
       const legacy: Omit<CloseoutPatch, "stage" | "field">[] = previous.data.closeout.spec_patches ?? [];
-      const prior = legacy.find((patch) => patch.path.replace(/^\.constitution\//, "") === path);
+      const prior = legacy.find((patch) => legacyStage3FilePath(patch.path) === path);
       const source = patches.find((patch) => patch.path === path && patch.commit === handoff.revision) ?? prior;
       if (source?.commit !== handoff.revision || (path === "constitution.yaml" && lastSharedCommit(m.root, previous, patches) !== handoff.revision)) {
         throw new Error(`TSK-025 ${doc.path}: handoff.revision must match the original ${path} patch commit from EPIC-${handoff.from}`);

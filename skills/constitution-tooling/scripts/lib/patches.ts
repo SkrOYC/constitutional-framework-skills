@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { CommitRecorder } from "./commit-recorder.ts";
 import { overlaps, ownsFile } from "./glob.ts";
+import { legacyStage3FilePath, legacyStage3Path } from "./legacy-path.ts";
 import { isStageId, STAGE_LAYOUT, type EpicDoc, type Finding, type Model, type StageId } from "./model.ts";
 import { derivedGuidelines, generatedReconciliation, priorCloseout } from "./partial-closeout.ts";
 import { changedSinceHead, lastSharedCommit, preservesEdit, sourceProblems } from "./patch-history.ts";
@@ -90,10 +91,6 @@ function exactPath(path: string): boolean {
 
 export function targetKey({ path, field }: PatchTarget): string {
   return field ? `${path}#${field}` : path;
-}
-
-function legacyPath(path: string): boolean {
-  return exactPath(path) && path.startsWith("tech-spec/") && path !== "tech-spec/changelog.yaml";
 }
 
 function targetProblem({ stage, path, field }: PatchTarget): string | undefined {
@@ -222,9 +219,9 @@ function collectClaims(m: Model, doc: EpicDoc, report: Report, mapped: boolean):
   if (scope?.patches !== undefined && !Array.isArray(scope.patches)) report(doc, "/scope/patches", "provide a list of patch grants");
   if (closeout?.patches !== undefined && !Array.isArray(closeout.patches)) report(doc, "/closeout/patches", "provide a list of committed corrections");
   for (const [i, raw] of list(scope?.tech_spec_patchable).entries()) {
-    const path = typeof raw === "string" ? raw.replace(PREFIX, "").replace(/\/$/, "") : "";
+    const path = typeof raw === "string" ? legacyStage3Path(raw) : undefined;
     const pointer = `/scope/tech_spec_patchable/${i}`;
-    if (!legacyPath(path)) { report(doc, pointer, "tech_spec_patchable permits exact Stage 3 paths only. Use scope.patches for other stages"); continue; }
+    if (!path) { report(doc, pointer, "tech_spec_patchable permits exact Stage 3 paths only. Use scope.patches for other stages"); continue; }
     if (claims.has(path)) report(doc, pointer, `duplicate patch path ${path}`);
     if (existsSync(join(m.cdir, path))) {
       const problem = fileProblem(m, doc, path, true);
@@ -258,11 +255,13 @@ function collectClaims(m: Model, doc: EpicDoc, report: Report, mapped: boolean):
     // Only locally identifiable legacy references carry evidence about the files
     // changed. Normalize abbreviations before grouping them with explicit grants.
     const references = mapped ? [] : legacy.flatMap((item) => {
-      if (!record(item) || typeof item.path !== "string" || typeof item.commit !== "string" || !legacyPath(item.path.replace(PREFIX, ""))) return [];
+      if (!record(item) || typeof item.path !== "string" || typeof item.commit !== "string") return [];
+      const path = legacyStage3FilePath(item.path);
+      if (!path) return [];
       const revision = resolveCommitObject(m.root, item.commit);
       if (!revision) return [];
       revisions.set(item.commit, revision);
-      return [{ path: item.path, commit: revision }];
+      return [{ path, commit: revision }];
     });
     if (explicit.length || references.length) prior = priorCloseout(m, doc);
     if (!mapped) {
@@ -276,9 +275,9 @@ function collectClaims(m: Model, doc: EpicDoc, report: Report, mapped: boolean):
   }
   for (const [i, item] of legacy.entries()) {
     if (!record(item) || typeof item.path !== "string") continue;
-    const path = item.path.replace(PREFIX, "");
+    const path = legacyStage3FilePath(item.path);
     const pointer = `/closeout/spec_patches/${i}`;
-    if (!legacyPath(path)) { report(doc, pointer, "legacy spec_patches are Stage 3 only. Record approved corrections in closeout.patches"); continue; }
+    if (!path) { report(doc, pointer, "legacy spec_patches are Stage 3 only. Record approved corrections in closeout.patches"); continue; }
     // The existing TSK-016 diagnostic owns missing legacy references.
     if (!existsSync(join(m.cdir, path)) && !existsSync(join(m.root, item.path))) continue;
     const claim = claims.get(path);

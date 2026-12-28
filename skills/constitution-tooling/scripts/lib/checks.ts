@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { checkAcceptance } from "./acceptance.ts";
-import { areasOverlap, matchesAny, overlaps, ownsFile } from "./glob.ts";
+import { matchesAny, overlaps } from "./glob.ts";
+import { scopeAreasOverlap } from "./scope.ts";
+import { legacyStage3Path, safeRelativePath } from "./legacy-path.ts";
 import { RECONCILIATION_REPORT_RE, STAGE_DIRS, exists, isReconciliationReport, isStageId, readText, recordProblem, repositoryPath, sidecarTarget, walkRepo, type Finding, type Model, type Severity } from "./model.ts";
 import { checkEpicIds } from "./epic-id.ts";
 import { deriveObligations } from "./obligations.ts";
@@ -463,11 +465,6 @@ function scopePaths(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((path): path is string => typeof path === "string") : [];
 }
 
-function isConcreteFile(m: Model, path: string): boolean {
-  if (/[*?]/.test(path)) return false;
-  try { return statSync(repositoryPath(m, path)).isFile(); } catch { return false; }
-}
-
 function reach(graph: Map<string, string[]>, from: string, to: string): boolean {
   const seen = new Set<string>(); const stack = [from];
   while (stack.length) { const n = stack.pop()!; if (n === to) return true; if (seen.has(n)) continue; seen.add(n); for (const d of graph.get(n) ?? []) stack.push(d); }
@@ -523,8 +520,7 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
       const inScope = scopePaths(t.scope?.in);
       const epicPaths = scopePaths(d.scope?.paths);
       for (const s of inScope) {
-        const concreteFile = isConcreteFile(m, s);
-        const okPath = epicPaths.some((root: string) => concreteFile ? ownsFile(root, s) : areasOverlap(s, root)) || (t.type === "Spike" && s.startsWith(".constitution/spikes"));
+        const okPath = epicPaths.some((root: string) => scopeAreasOverlap(m, s, root)) || (t.type === "Spike" && s.startsWith(".constitution/spikes"));
         if (!okPath) out.push(f("TSK-004", "info", e.path, `${t.id} advisory scope.in path ${s} is outside the epic's declared paths`, `${p}/scope/in`));
       }
       if (t.verification?.command && guidelinesCmds.size && !guidelinesCmds.has(t.verification.command)) out.push(f("TSK-005", "error", e.path, `${t.id} verification command "${t.verification.command}" is not quoted from guidelines`, `${p}/verification`));
@@ -586,14 +582,19 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
       // Catch what reconcile would route after the merge while the branch can still fix it.
       if (validateAsActive) {
         (d.closeout.settled ?? []).forEach((s: any, i: number) => { const why = s?.record ? recordProblem(m.cdir, s.record) : null; if (why) out.push(f("TSK-016", "error", e.path, `closeout settles ${s.record}, which reconcile cannot resolve: ${why}`, `/closeout/settled/${i}`)); });
-        (d.closeout.spec_patches ?? []).forEach((sp: any, i: number) => { if (sp?.path && !exists(m, `.constitution/${String(sp.path).replace(/^\.constitution\//, "")}`) && !exists(m, sp.path)) out.push(f("TSK-016", "error", e.path, `closeout spec patch names ${sp.path}, which does not exist`, `/closeout/spec_patches/${i}`)); });
+        (d.closeout.spec_patches ?? []).forEach((sp: any, i: number) => {
+          if (!sp?.path) return;
+          const path = legacyStage3Path(String(sp.path)) ?? safeRelativePath(String(sp.path));
+          if (!path || (!exists(m, `.constitution/${path.replace(/^\.constitution\//, "")}`) && !exists(m, path))) out.push(f("TSK-016", "error", e.path, `closeout spec patch names ${sp.path}, which does not exist`, `/closeout/spec_patches/${i}`));
+        });
       }
     }
   }
   // Patchable entries name decision records (sidecars, ADRs, guidelines, stack); a raw artifact is code the epic owns by scope.
   const rawArtifacts = new Set(m.rawArtifacts.filter((raw) => !isCompanion(m, raw)));
   for (const e of m.epics.filter((x) => x.active)) for (const p of scopePaths(e.data?.scope?.tech_spec_patchable)) {
-    if (rawArtifacts.has(`.constitution/${p.replace(/^\.constitution\//, "")}`)) out.push(f("TSK-017", "warning", e.path, `tech_spec_patchable names the raw artifact ${p}; patch its sidecar instead, and once the artifact moves into the code put its path in scope.paths`, "/scope/tech_spec_patchable"));
+    const normalized = legacyStage3Path(p);
+    if (normalized && rawArtifacts.has(`.constitution/${normalized}`)) out.push(f("TSK-017", "warning", e.path, `tech_spec_patchable names the raw artifact ${p}; patch its sidecar instead, and once the artifact moves into the code put its path in scope.paths`, "/scope/tech_spec_patchable"));
   }
   const patches = patchOwnership(m, closingEpicIds);
   out.push(...patches.findings);
@@ -604,7 +605,7 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
     if ((!first.doc.active || !second.doc.active) && !first.hasGrant && !second.hasGrant) continue;
     const a = first.doc.data, b = second.doc.data;
     if (reach(epicGraph, a.id, b.id) || reach(epicGraph, b.id, a.id)) continue;
-    for (const pa of first.paths) for (const pb of second.paths) if (areasOverlap(pa, pb)) out.push(f("TSK-009", "error", first.doc.path, `epics ${a.id} and ${b.id} can run concurrently but both own ${pa === pb ? pa : `${pa} / ${pb}`}`));
+    for (const pa of first.paths) for (const pb of second.paths) if (scopeAreasOverlap(m, pa, pb)) out.push(f("TSK-009", "error", first.doc.path, `epics ${a.id} and ${b.id} can run concurrently but both own ${pa === pb ? pa : `${pa} / ${pb}`}`));
     const collision = patches.conflict(first.doc, second.doc);
     if (collision) out.push(f("TSK-009", "error", collision.grant?.path ?? first.doc.path, `epics ${a.id} and ${b.id} can run concurrently but both may patch ${collision.path}. Assign one writer, order the epics, or record a verified patch handoff.`, collision.grant ? PATCH_SCOPE : undefined));
   }

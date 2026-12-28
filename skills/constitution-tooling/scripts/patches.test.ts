@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { validate } from "./cli.ts";
@@ -87,6 +87,33 @@ test("v2 legacy Stage 3 reservations retain prefix overlap, including directorie
   expect(patchOwnership(m).findings.some((finding) => finding.file === d.path)).toBe(false);
 }));
 
+test("legacy path spellings reserve and record the same Stage 3 file without weakening boundaries", () => fixture((m, c, d) => {
+  c.data.scope.tech_spec_patchable = ["./.constitution/tech-spec/./contracts//"];
+  d.data.scope.tech_spec_patchable = ["tech-spec/./contracts//cli-fix.meta.yaml"];
+  d.data.closeout = { spec_patches: [{ path: "./.constitution/tech-spec/contracts/./cli-fix.meta.yaml", summary: "Clarify example", commit: "0000000" }] };
+  const checked = patchOwnership(m);
+  expect(checked.findings).toEqual([]);
+  expect(checked.conflict(c, d)).toBeDefined();
+  for (const path of ["/tech-spec/contracts/cli-fix.meta.yaml", "tech-spec/../tech-spec/contracts/cli-fix.meta.yaml", "tech-spec/./changelog.yaml", "./.constitution//tech-spec/./changelog.yaml"]) {
+    d.data.scope.tech_spec_patchable = [path];
+    d.data.closeout.spec_patches[0].path = path;
+    expect(patchOwnership(m).findings.filter((f) => f.file === d.path)).toHaveLength(2);
+  }
+  d.data.scope.tech_spec_patchable = [SIDECAR];
+  for (const path of [SIDECAR + "/", SIDECAR + "/."]) {
+    d.data.closeout.spec_patches[0].path = path;
+    expect(patchOwnership(m).findings).toContainEqual(expect.objectContaining({ pointer: "/closeout/spec_patches/0" }));
+  }
+  symlinkSync(join(m.cdir, "tech-spec/contracts"), join(m.cdir, "tech-spec/linked"));
+  d.data.scope.tech_spec_patchable = ["tech-spec/./linked/cli-fix.meta.yaml"];
+  d.data.closeout.spec_patches[0].path = "tech-spec/linked/./cli-fix.meta.yaml";
+  expect(patchOwnership(m).findings.filter((f) => f.file === d.path).length).toBeGreaterThan(0);
+  d.data.scope.tech_spec_patchable = ["tech-spec/./contracts/cli-fix.meta.yaml"];
+  d.data.scope.patches = [{ ...TECH, path: "tech-spec/./contracts/cli-fix.meta.yaml" }];
+  delete d.data.closeout;
+  expect(patchOwnership(m).findings.some((f) => f.pointer === "/scope/patches/0")).toBe(true);
+}));
+
 test("legacy fields never authorize Product edits, including a newly closing epic, and old archives stay historical", () => fixture((m, c) => {
   for (const path of [VISION.path, ".constitution/product/vision.md", "tech-spec/../product/vision.md", "tech-spec/changelog.yaml"]) {
     c.data.scope.tech_spec_patchable = [path];
@@ -163,7 +190,7 @@ test("removing a sidecar pin in the correction still requires escalation for bot
   c.data.scope.patches = [{ ...TECH, approved_by: "wave_lead" }];
   expect(patchOwnership(m).findings).toEqual([]);
   delete c.data.scope.patches;
-  c.data.closeout = { spec_patches: [{ path: SIDECAR, summary: "Removed pin", commit: change }] };
+  c.data.closeout = { spec_patches: [{ path: "./.constitution/tech-spec/./contracts/cli-fix.meta.yaml", summary: "Removed pin", commit: change }] };
   expect(patchOwnership(m).findings[0]?.message).toContain("pinned");
 }));
 
@@ -238,6 +265,31 @@ function check(m: Model, doc: EpicDoc, overrides: Record<string, unknown> = {}) 
   writeFileSync(path, `---\n${toBlockYaml(plan)}\n---\n`);
   return checkPlan(m.root, path, schemas);
 }
+
+test("check-plan accepts harmless relative spelling only for the same active epic", () => fixture((m, _c, d) => {
+  d.data.scope.patches = [];
+  for (const path of ["./" + d.path, d.path.replace("/epics/", "/./epics//")]) {
+    expect(check(m, d, { epic_file: path }).filter((finding) => finding.id === "PLAN-002")).toEqual([]);
+  }
+  for (const path of ["/" + d.path, d.path + "/", d.path + "/.", ".constitution/tasks/../tasks/epics/EPIC-D-toc.yaml", ".constitution/tasks/completed/EPIC-A-tooling.yaml"]) {
+    expect(check(m, d, { epic_file: path })).toContainEqual(expect.objectContaining({ id: "PLAN-002" }));
+  }
+  check(m, d, { epic_file: "./" + d.path });
+  const file = join(m.root, d.path);
+  const copy = join(m.root, "epic-copy.yaml");
+  cpSync(file, copy);
+  rmSync(file);
+  symlinkSync(copy, file);
+  expect(checkPlan(m.root, join(m.root, "plan.md"), schemas)).toContainEqual(expect.objectContaining({ id: "PLAN-002" }));
+}));
+
+test("check-plan accepts an active epic under a symlinked constitution root", () => fixture((m, _c, d) => {
+  d.data.scope.patches = [];
+  const target = join(m.root, "constitution-data");
+  renameSync(m.cdir, target);
+  symlinkSync(target, m.cdir);
+  expect(check(m, d, { epic_file: "./" + d.path }).filter((finding) => finding.id === "PLAN-002")).toEqual([]);
+}));
 
 test("check-plan binds grants to the actual active epic, approving lead and invocation", () => fixture((m, c, d) => {
   d.data.scope.patches = [VISION];
@@ -436,8 +488,8 @@ test("a legacy abbreviation and an explicit grant can document two approved file
   appendFileSync(join(m.cdir, path), "\nApproved technical clarification.\n");
   const revision = correct(m, VISION.path, (s) => s + "\nApproved name.\n");
   d.data.scope.patches = [VISION];
-  d.data.scope.tech_spec_patchable = [path];
-  d.data.closeout = { ...closeout(VISION, revision), spec_patches: [{ path, summary: "Technical clarification", commit: revision.slice(0, 12) }] };
+  d.data.scope.tech_spec_patchable = ["./.constitution/tech-spec/./guidelines.md"];
+  d.data.closeout = { ...closeout(VISION, revision), spec_patches: [{ path: "tech-spec/./guidelines.md", summary: "Technical clarification", commit: revision.slice(0, 12) }] };
   expect(check(m, d)).toEqual([]);
   expect(errors(m)).toEqual([]);
 }));
