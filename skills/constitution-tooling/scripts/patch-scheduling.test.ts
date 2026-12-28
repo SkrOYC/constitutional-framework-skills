@@ -4,8 +4,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { validate } from "./cli.ts";
 import { runChecks } from "./lib/checks.ts";
+import { areasOverlap } from "./lib/glob.ts";
 import { loadModel, type EpicDoc, type Finding, type Model } from "./lib/model.ts";
 import type { CloseoutPatch, PatchGrant } from "./lib/patches.ts";
+import { checkPlan } from "./lib/plan.ts";
 import { planActive, renderCriticalPath } from "./lib/render.ts";
 import { SchemaSet } from "./lib/schema.ts";
 import { toBlockYaml } from "./lib/yaml.ts";
@@ -47,6 +49,14 @@ function closeout(doc: EpicDoc, patch: CloseoutPatch): void {
     patches: [patch], changelog_entries: [], candidate_terms: [], routed_upstream: [], follow_ups: [], settled: [],
   };
 }
+
+test("area comparison proves incompatible wildcard suffixes disjoint without assuming file types", () => {
+  expect(areasOverlap("src/*.ts", "src/*.rs")).toBe(false);
+  expect(areasOverlap("src/*-test.ts", "src/*test.ts")).toBe(true);
+  expect(areasOverlap("src/file?.ts", "src/file*.ts")).toBe(true);
+  expect(areasOverlap("src/**/*.ts", "src/readme.md")).toBe(true);
+  expect(areasOverlap("src/**/generated/*.ts", "src/live/other.rs")).toBe(true);
+});
 
 test("concurrent grants require one writer even with an exception, while a dependency orders the edits", () => {
   const { model, c, d } = fixture();
@@ -200,6 +210,44 @@ test("a verified transfer leaves code ownership exclusive, including out-of-band
   expect(renderCriticalPath(model)).toMatch(/\| EPIC-D [^\n]+\| EPIC-C \|/);
   d.data.scope.paths = ["src/core/toc.ts"];
   expect(renderCriticalPath(model)).toMatch(/\| EPIC-D [^\n]+\| none \|/);
+}));
+
+test("a transfer does not permit overlapping normalized code areas in a wave or plan", () => withTransfer((root) => {
+  const { model, c, d } = fixture(root);
+  const role = { runtime: "codex", model: "fixture-model" };
+  const triggers = ["blocker", "open_decision", "plan_drift", "spec_drift", "test_failure", "review_nonconvergence", "rebase_conflict", "budget_threshold", "stall"];
+  const plan = {
+    kind: "epic", epic: "EPIC-D", epic_file: d.path, planned_by: "wave_lead",
+    invocation: { mode: "orchestrated", caller: "Wave", effective_authority: "Operator request", stop_boundary: "After closeout" },
+    wave: 1, merge_position: 2, lanes_in_wave: 2, worktree: root, branch: "feat/fixture", base_branch: "main", planned_at_commit: "fixture",
+    siblings: [{ epic: "EPIC-C", lead: "Lead C", branch: "feat/first", merge_position: 1 }], patches: d.data.scope.patches,
+    models: { epic_lead: role, worker: role, spec_patch_worker: role, milestone_reviewer: role, fix_worker: role },
+    review_panel: [{ ...role, mode: "full" }], pr_review: { fix_worker: role, review_escalate_at: 3, stop: "No findings" },
+    autonomy: { policy: triggers.map((trigger) => ({ trigger, action: "amend_plan" })) },
+    budget: { usage_ceiling_note: "Fixture", threshold_pct: 70, fallback_models: { worker: role } },
+    liveness: { stall_after_minutes: 30, side_effects: ["commit"] }, verbatim_project_rules: [], open_decisions: [],
+  };
+  const planPath = join(root, "plan.md");
+  writeFileSync(planPath, `---\n${toBlockYaml(plan)}\n---\n`);
+  expect(checkPlan(root, planPath, SCHEMAS)).toEqual([]);
+  for (const area of ["./src/core", "src/core/**", "src/existing/../core", "src/*/toc.ts", "src/core/toc.??"]) {
+    c.data.scope.paths = [area];
+    d.data.scope.paths = ["src/core/toc.ts"];
+    for (const doc of [c, d]) writeFileSync(join(root, doc.path), toBlockYaml(doc.data));
+    expect(errors(model).some(({ id }) => id === "TSK-009")).toBe(true);
+    expect(waves(model)).toEqual([["C"], ["D"]]);
+    expect(checkPlan(root, planPath, SCHEMAS).some(({ id }) => id === "PLAN-009")).toBe(true);
+  }
+  c.data.scope.paths = ["src/core/**"];
+  d.data.scope.paths = ["src/other/toc.ts"];
+  for (const doc of [c, d]) writeFileSync(join(root, doc.path), toBlockYaml(doc.data));
+  expect(errors(model).filter(({ id }) => id === "TSK-009")).toEqual([]);
+  expect(waves(model)).toEqual([["C", "D"]]);
+  expect(checkPlan(root, planPath, SCHEMAS)).toEqual([]);
+  d.data.scope.paths = ["src/core/toc.ts"];
+  d.data.depends_on = ["C"];
+  expect(errors(model).filter(({ id }) => id === "TSK-009")).toEqual([]);
+  expect(waves(model)).toEqual([["C"], ["D"]]);
 }));
 
 test("a changed file makes a handoff stale and keeps its recipient out of the wave", () => withTransfer((root) => {

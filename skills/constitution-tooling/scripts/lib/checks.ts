@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { checkAcceptance } from "./acceptance.ts";
-import { matchesAny, overlaps } from "./glob.ts";
+import { areasOverlap, matchesAny, overlaps } from "./glob.ts";
 import { RECONCILIATION_REPORT_RE, STAGE_DIRS, exists, isReconciliationReport, isStageId, readText, recordProblem, repositoryPath, sidecarTarget, walkRepo, type Finding, type Model, type Severity } from "./model.ts";
 import { checkEpicIds } from "./epic-id.ts";
 import { deriveObligations } from "./obligations.ts";
@@ -598,7 +598,7 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
     if ((!first.doc.active || !second.doc.active) && !first.hasGrant && !second.hasGrant) continue;
     const a = first.doc.data, b = second.doc.data;
     if (reach(epicGraph, a.id, b.id) || reach(epicGraph, b.id, a.id)) continue;
-    for (const pa of first.paths) for (const pb of second.paths) if (overlaps(pa, pb)) out.push(f("TSK-009", "error", first.doc.path, `epics ${a.id} and ${b.id} can run concurrently but both own ${pa === pb ? pa : `${pa} / ${pb}`}`));
+    for (const pa of first.paths) for (const pb of second.paths) if (areasOverlap(pa, pb)) out.push(f("TSK-009", "error", first.doc.path, `epics ${a.id} and ${b.id} can run concurrently but both own ${pa === pb ? pa : `${pa} / ${pb}`}`));
     const collision = patches.conflict(first.doc, second.doc);
     if (collision) out.push(f("TSK-009", "error", collision.grant?.path ?? first.doc.path, `epics ${a.id} and ${b.id} can run concurrently but both may patch ${collision.path}. Assign one writer, order the epics, or record a verified patch handoff.`, collision.grant ? PATCH_SCOPE : undefined));
   }
