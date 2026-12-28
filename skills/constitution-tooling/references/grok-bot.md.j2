@@ -12,14 +12,14 @@ Resolve the root to an absolute path before dispatch. In each brief, name the ro
 
 Grok Bot has no separate plan mode. A clear request to execute a wave or epic grants advance approval within scope. Record the caller, authority, and stopping point in the [epic plan](epic-plan.md). State the plan in chat. When the applicable `validate` and `check-plan` checks pass, proceed unless the operator requested plan approval. Only the highest active lead asks for reserved decisions or requested approval. Respect host permissions and resource limits.
 
-Plan every epic before dispatch. Use the project path or `/workspace/<repo>/.grok-bot/plans/EPIC-<ID>.md` for each plan. You can draft a wave bundle at `/workspace/<repo>/.grok-bot/plans/wave-<n>.md`. Check the bundle, write each plan unchanged to its individual file, and rerun `check-plan`.
+Plan every epic before dispatch. Use the project path or `/workspace/<repo>/.grok-bot/plans/EPIC-<ID>.md` for each plan. For a wave, run `check-plan` on the full bundle at the project path or `/workspace/<repo>/.grok-bot/plans/wave-<n>.md`. Omit only the `<!-- plan: EPIC-<ID> -->` marker line from each lane file, preserve its YAML front matter and body verbatim, and rerun `check-plan` on each file before dispatch.
 
 ## Coordinate the wave
 
 1. Run `execute-wave` from `/workspace/<repo>` on the base branch. Create a separate branch and Git worktree at `/workspace/<repo>/.grok-bot/worktrees/EPIC-<ID>` for each lane.
 2. For a single-epic wave, load `execute-epic-end-to-end` directly and keep wave responsibilities. Otherwise, dispatch one native background worker per lane within the concurrency limit. Name `execute-epic-end-to-end` in the brief and supply absolute worktree, plan, and scratch paths. Record runtime `grok-bot` for each epic lead.
 3. Wait for completion notifications without polling. Only the epic lead verifies milestones for acceptance, commits, pushes the lane branch, and opens or updates its pull request.
-4. As wave lead, merge eligible lanes in the approved order. After the last merge, run `reconcile` and `derive --write` once each from `/workspace/<repo>`, then run `validate`.
+4. As wave lead, merge eligible lanes in the approved order. After the last merge, coordinate pending fast-lane work and run `reconcile --epic C,D` once from `/workspace/<repo>`, replacing `C,D` with all planned epic IDs. Run `derive --write` once, then run `validate`.
 
 ### Route questions through final reports
 

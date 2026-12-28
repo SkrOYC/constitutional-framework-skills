@@ -51,7 +51,7 @@ For every assignment, name the required skill and tell the child to load its `SK
 
 - Tell each independent reviewer to load `reviewing-pull-requests`. Supply the assigned mode and scope, checkout, and any snapshot. Require a read-only review, root-cause analysis, and the mode's findings format. Prohibit changes to project files and shared runtime state.
 - After authorizing a correction, tell a fresh fixer to load `fixing-review-findings`. Give the fixer the reviewer's diagnosis, accepted findings, approved solution, checkout, owned paths, prior attempts, and verification targets. Require uncommitted changes and a report. The lead owns commits and authorized publication.
-- Neither role can delegate, run Git write commands, or publish. If a host requires the lead to perform a repair, load the fixer skill in a separate bounded pass. Record the loss of isolation. Self-review never satisfies independent review.
+- Neither role can delegate, change shared Git state, commit, or publish.{% if harness.id == "gemini-app" %} A generalist can clone, fetch, and check out a detached revision only to prepare or refresh its own pinned checkouts. Keep project files read-only during review.{% else %} Prohibit Git write commands in both roles.{% endif %} If a host requires the lead to perform a repair, load the fixer skill in a separate bounded pass. Record the loss of isolation. Self-review never satisfies independent review.
 
 ## Dispatch on this host
 

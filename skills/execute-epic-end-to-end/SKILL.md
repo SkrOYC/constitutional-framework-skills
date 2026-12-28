@@ -45,7 +45,9 @@ Read `{{ skills_dir }}/constitution-tooling/references/epic-plan.md` directly to
 
 ## Prepare a standalone assignment
 
-For a planned epic, identify the active `.constitution/tasks/epics/EPIC-<ID>-<slug>.yaml` file. Confirm its prerequisites and eligibility. For an issue, check `gh auth status` and use `gh issue view ISSUE --comments` with its number or URL. Confirm the repository and requested outcome. Clarify material gaps before acting on them. Choose the applicable route for an issue.
+For a planned epic, identify the active `.constitution/tasks/epics/EPIC-<ID>-<slug>.yaml` file. Confirm its prerequisites and eligibility.
+
+For an issue, check `gh auth status` and run `gh issue view ISSUE --json number,url,title,body,state,comments` with its number or URL in place of `ISSUE`. Confirm the repository, issue state, and requested outcome from the title, body, and discussion. Use the returned number for `<number>` and include the issue title and URL in the plan and assignment. Clarify material gaps before acting on them. Choose the applicable route.
 
 - **No constitution.** Write a `kind: no_constitution` plan with `epic: ISSUE-<number>` and `epic_file: none`. Use `check-plan`, project rules, issue requirements, independent reviews, and PR notes. Skip constitutional records, validation, reconciliation, and derivation.
 - **Fast lane.** Use `kind: fast_lane`, `epic: ISSUE-<number>`, and `epic_file: none` for one code-only milestone. It must avoid published surfaces named by sidecars, pinned contracts, and architectural boundaries. Its paths can fall within at most one active epic's ownership. Coordinate any overlap before writing.
@@ -79,7 +81,9 @@ Escalate changes to requirements, acceptance criteria, contracts, architectural 
 
 Use `## Blocked` to report the trigger, source and revision, observed discrepancy, affected milestone and dependents, options, evidence, recommendation, and work that can continue. Include the smallest proposed amendment for `plan_drift`. Continue independent work and reread applicable amendments before resuming affected work.
 
-For `open_decision` or a local blocker, apply the plan's policy. Adopt a recommendation only as a reversible local assumption under `adopt_recommendation`. Leave upstream records and concurrent ownership unchanged. Record the question, at least two options, trade-offs, recommendation, closure path, and affected tickets and paths in the epic's `decisions` list. Set `interim` to the adopted recommendation. Keep it `proposed` until an authorized ruling. Record the ruler, reference, date, and decision before closing it, and revisit each use of the interim assumption.
+For `open_decision` or a local blocker, apply the plan's policy. Adopt a recommendation only as a reversible local assumption under `adopt_recommendation`. Leave upstream records and concurrent ownership unchanged. Record the question, affected tickets and paths, at least two options with trade-offs, the recommendation, and the closure path.
+
+For an epic, use `decisions` in the shape required by `open-decisions.schema.json`. Include the decision ID, `asked.date`, and `asked.in`. For an adopted assumption, set `interim.assumption` to the recommendation and list each use in `interim.applied_by`. The plan's `open_decisions[].interim` is a string summarizing a registered decision. For `fast_lane` or `no_constitution`, record the decision and its uses in the plan body and PR. Keep `status: proposed` on the epic decision until an authorized ruling. Record the ruler, reference, date, and decision before closing it, and revisit each use.
 
 For a design choice that warrants independent alternatives, use `exploring-design-alternatives` with the decision and constraints. For a bounded experiment, give `conducting-spikes` the question, scope, budget, and decisive observation. Evaluate the recommendation and obtain any required ruling. Rule challenges need evidence of harm and a proposed change. Keep the rule in effect until the authorized owner decides.
 
@@ -150,7 +154,8 @@ Supply the outcome, approved solution, revision, checkout and source pointers, t
 - **Implementation.** Assign a fresh worker to load `implementing-milestones` for the complete milestone. Delegate mechanical choices only. Require the worker to investigate surprises and await a ruling before unplanned changes. Never reuse a completed worker for another milestone or a review repair.
 - **Spike.** Assign `conducting-spikes` with the ticket's points and authorized report path. A constitutional spike delivers only its report. Review it as a document milestone. Record the recommendation and route any needed implementation as separately authorized work.
 - **Correction.** For a settled, bounded constitutional decision, assign `patching-constitution` with the exact authorization, files or fields, revision, and required proof. Use `models.spec_patch_worker`. Keep the correction separate from implementation.
-- **Review and repair.** Assign `reviewing-milestone-commits` for committed milestones and `reviewing-pull-requests` through `pr-review-fix-loop` for cumulative review. Assign a fresh `fixing-review-findings` fixer for each authorized correction batch after adjudication.
+- **Conflicts and failed checks.** For a rebase conflict or failed gate without a review finding, diagnose the problem and obtain or issue a ruling within your authority. Assign a bounded `implementing-milestones` pass for the approved code edits and focused checks. Retain all Git writes, update affected records, and require independent review of the resolution before merge.
+- **Review and repair.** Assign `reviewing-milestone-commits` for committed milestones and `reviewing-pull-requests` through `pr-review-fix-loop` for cumulative review. Assign a fresh `fixing-review-findings` fixer for each authorized batch of adjudicated review findings.
 
 ### Handle drift before expanding work
 
@@ -207,7 +212,9 @@ Supply the previous reviewed head as `since`, exact repair range, relevant inter
 
 ### Preserve fast-lane attribution
 
-For `fast_lane`, keep the same independent review gates. Every commit must carry `Constitution-Lane: fast`. To settle a record, append `Settles: RECORD` and `Evidence: PROOF_PATH` for each claim. Use a path relative to `.constitution/` with an optional `#RECORD_ID` suffix for `RECORD` and a repository proof path for `PROOF_PATH`. Preserve the trailers through a rebase merge or at the end of the squash commit body.
+For `fast_lane`, keep the same independent review gates. Every commit must carry `Constitution-Lane: fast`. Append one `Settles: RECORD` trailer per claim, using a path relative to `.constitution/` with an optional `#RECORD_ID` suffix. For all claims in that commit, supply one `Evidence: PROOF_PATH` trailer naming a repository path that exists at that commit and proves every claim. Reconciliation uses only the first evidence path.
+
+When claims require different proof paths, use separate commits and preserve each trailer block through a rebase merge. For a squash merge, end the squash commit body with one trailer block. Consolidate proof into one reviewed path or omit unsupported claims from the block and route them for follow-up in the PR. Verify the trailers on the default branch before reconciliation.
 
 If review disproves the lane classification, hold the affected work and route it to out-of-band planning. Keep only a valid, independently reviewed subset in a fast-lane PR. Never create an epic closeout for this route.
 
@@ -233,11 +240,15 @@ Block a merge if a mandatory gate fails or can't run. If a substitute environmen
 
 If the operator reserves user experience judgment, you can authorize a reversible merge after assessing risk. Record acceptance as pending. Require the project's feature flag mechanism to keep the change disabled until approval. You can authorize adding a flag through that mechanism. If the project lacks one, hold the merge for operator approval.
 
-Check the reviewed base, merge base, and final PR head against the actual candidate. After a rebase, assess both the patch and changed base assumptions. Commission scoped independent verification of changed patches, affected interactions, or material uncertainty. Resolve conflicts with an authorized fresh fixer and independent verification. Run required merge gates on the integration candidate.
+Fetch the PR base and head. Confirm the target branch and reviewed head, and retain the reviewed base and merge base. Resolve rebase conflicts through the bounded implementation assignment above. Publish every rebased PR head through the project's permitted workflow. Require an authorized update that fails if the remote head has moved from the confirmed commit. Block integration if publication is forbidden or unavailable.
 
-After the last required verification, stop owned services and confirm their processes exited. Remove only authorized state. Finish operations that need the worktree and retain lane history for commit attribution before branch deletion. Use the configured merge skill unless the operator reserved the merge. If the operator retains it, report the reviewed head and remaining integration steps, then stop. Confirm and record the actual merged revision.
+Before independent review, before running merge gates, and immediately before merging, confirm that the remote PR base and head match the intended branches and the exact commits in the integration checkout. If either moves, stop integration, fetch the new revisions, and reassess the candidate. Treat stale approvals and check results as invalid after any change. Renew required approvals and rerun affected checks before merging.
 
-For a merged constitutional epic, run `reconcile --epic ID` on the clean, up-to-date default branch with the epic ID. For a fast lane, preserve its trailers and run `reconcile` without selecting an epic only when no unrelated closeouts can be affected. Coordinate any shared reconciliation with its owner. After reconciliation, run `derive --write` and commit any changes separately. Run `validate`. Verify stage updates and routed obligations. Never repeat completed merges, reconciliation, or derivation after a pause.
+Assess both the patch and changed base assumptions. Commission scoped independent verification of conflict resolutions, changed patches, affected interactions, or material uncertainty. Run required merge gates on the published candidate. After corrections, update affected records, publish the new head under the same safeguards, and repeat the affected verification.
+
+After the last required verification, stop owned services and confirm their processes exited. Remove only authorized state. Finish operations that need the worktree and retain lane history for commit attribution before branch deletion. If the operator reserved the merge, report the reviewed head and remaining integration steps, then stop. Otherwise, use the configured merge skill with safeguards against changes to the verified base and head. Confirm and record the actual merged revision.
+
+For constitutional work, check for pending fast-lane commits on the clean, up-to-date default branch. Even `--epic` includes them. Coordinate unrelated work with its owner and confirm authority before reconciliation. For a merged epic, run `reconcile --epic ID` with the epic ID. For a fast lane, preserve its trailers and run `reconcile` without selecting an epic only when no unrelated closeouts can be affected. After reconciliation, run `derive --write` and commit any changes separately. Run `validate`. Verify stage updates and routed obligations. Never repeat completed merges, reconciliation, or derivation after a pause.
 
 ### Report results or preserve a blocker
 

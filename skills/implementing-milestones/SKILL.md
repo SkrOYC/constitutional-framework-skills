@@ -8,7 +8,7 @@ metadata:
 
 # Implement an assigned milestone
 
-Use this role only for one milestone assigned by an epic lead or authorized upgrade coordinator. Start with a fresh context. If the host requires the lead to implement the milestone directly, use a separate, bounded pass and report any loss of isolation.
+Use this role only for a milestone assigned by an epic lead, an authorized upgrade coordinator, or a wave lead resolving an integration conflict. For a conflict, obtain the approved resolution and both sides' constraints. Return the edited files and focused checks. The lead performs all Git writes. Start with a fresh context. If the host requires the lead to implement directly, use a separate, bounded pass and report any loss of isolation.
 
 ## Check the assignment
 
