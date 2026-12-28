@@ -49,7 +49,7 @@ Select the pass that fits the project.
 
 For a large repository, delegate bounded, read-only surveys where permitted. Before dispatch, read `{{ skills_dir }}/constitution-tooling/references/execution.md` and name the approved model or host agent profile. Give each researcher a fresh context, the revision, and specific questions. Request evidence with paths and verify each path yourself. Leaf agents must ask their lead to coordinate any delegation.
 
-Read every `reports/<date>-reconciliation[-<n>].yaml` since the last Architecture changelog entry. Order reports by date and then by run number, counting an unsuffixed report as run one. Include routed boundary and flow questions in the pass.
+Follow `records.md` to find unresolved Architecture referrals across reconciliation reports, including earlier reports and numbered runs on the same day. Check outstanding `routed` entries with `stage: architecture` against the design and prior rulings. Identify the boundaries, flows, and guarantees each proposed change affects.
 
 Apply explicit decisions from the conversation and interview reports as `ruling` evidence for design choices. Read `reports/open-decisions.yaml`. For a boundary or flow that depends on an unresolved entry, set `certainty: open` and cite its `decision` ID. A ruling alone can't establish that a boundary exists or a flow works.
 

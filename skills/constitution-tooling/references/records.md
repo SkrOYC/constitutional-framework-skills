@@ -41,6 +41,12 @@ Use `reports/open-decisions.yaml`. Each decision includes one question, affected
 
 During execution, propose or record rulings through the epic's `decisions` list. Read these during continuation. Reconciliation applies approved rulings to matching identifiers and questions, preserves conflicts for resolution, and carries unresolved proposals forward. Reconciliation never creates approval.
 
+## Follow unresolved referrals
+
+Inspect relevant `reports/DATE-reconciliation.yaml` files in date order, starting with the unsuffixed report and then numeric suffixes for that date. Include any earlier items the owning stage hasn't resolved. Search relevant fields first and read the matching entries. If coverage is uncertain, search earlier reports too.
+
+Check `routed`, `candidate_terms`, `refused_settles`, `proposed_decisions`, and `stale_owners` against the appropriate owner, ruling, or delivery evidence. Reuse matching obligations. Only evidence that the owner disposed of the specific item ends the referral. A version bump, reconciliation, derivation, or unrelated correction doesn't establish resolution.
+
 ## Preserve vocabulary and obligations
 
 Use `product/glossary.yaml` for domain terms. A banned synonym replacing a canonical term on a declared surface is a `P1` finding. Technical vocabulary and off-surface occurrences don't trigger that rule. Route missing domain concepts to Product. During execution, include candidate terms in the epic closeout.

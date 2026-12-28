@@ -45,7 +45,7 @@ Use the operator's request, product notes, conversation, and relevant interview 
 
 For a large repository, delegate bounded, read-only surveys where permitted. Before dispatch, read `{{ skills_dir }}/constitution-tooling/references/execution.md` and name the approved model or host agent profile. Give each researcher a fresh context, the revision, and specific questions. Request evidence with paths and verify each path yourself. Leaf agents must ask their lead to coordinate any delegation.
 
-Read every `reports/<date>-reconciliation[-<n>].yaml` since the last Product changelog entry. Order reports by date and then by run number, counting an unsuffixed report as run one. Include routed glossary candidates and scope questions in the pass.
+Follow `records.md` to find unresolved Product referrals across reconciliation reports, including earlier reports and numbered runs on the same day. Check `candidate_terms` against the glossary. Compare `routed` entries with `stage: product` against the requirements, exclusions, and prior rulings. Seek a ruling for proposed scope changes.
 
 Read `reports/open-decisions.yaml` when present. For a record that depends on an unresolved entry, set `certainty: open` and cite its `decision` ID. For a missing decision, describe the question, blocked work, at least two options, trade-offs, recommendation, and closure path. Seek a ruling or route the question to `constitution-interview` for Product. Leave register edits and spikes to their authorized owners. Continue independent work.
 
@@ -59,13 +59,15 @@ Read `domain-expertise` and only the relevant domain references. Apply recommend
 
 For a pre-v0.1.0 `prd/` layout, address `STR-008` before any other command. Follow `upgrading-constitution` to preview `migrate-layout --dry-run`, run the authorized migration, and commit it separately.
 
-If the repository has no constitution, run `init` from its root. Replace `ACRONYM` with two to six uppercase letters and `ARCHETYPE` with the primary name from `common.schema.json`.
+When creating `constitution.yaml`, use the default branch the operator specified or verify it in the repository settings. Don't infer it from a working branch. If the project has no designated branch yet, both initialization commands default to `main`. Reconciliation requires the recorded branch.
+
+If the repository has no constitution, run `init` from its root. Replace `ACRONYM` with two to six uppercase letters, `ARCHETYPE` with the primary name from `common.schema.json`, and `DEFAULT_BRANCH` with the branch name.
 
 ```bash
-bun run {{ skills_dir }}/constitution-tooling/scripts/cli.ts init --root . --acronym ACRONYM --archetype "ARCHETYPE"
+bun run {{ skills_dir }}/constitution-tooling/scripts/cli.ts init --root . --acronym ACRONYM --archetype "ARCHETYPE" --default-branch "DEFAULT_BRANCH"
 ```
 
-For an interview-only tree, use `init --stage product`. Include both identity flags if `constitution.yaml` is missing. Leave later stages to their owners.
+For an interview-only tree, use `init --stage product`. If `constitution.yaml` is missing, include `--acronym`, `--archetype`, and `--default-branch`. Otherwise, preserve the recorded settings. Leave later stages to their owners.
 
 Reread each file before editing and integrate changes with the operator's edits. Address every applicable section. Explain omissions in place when the format allows. Keep technologies, protocols, endpoints, schemas, code layout, tickets, and implementation steps out of requirements.
 

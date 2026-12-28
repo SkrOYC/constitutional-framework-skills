@@ -37,9 +37,10 @@ For a planning pass, route a legacy `prd/` layout to `upgrading-constitution` an
 
 1. Read `product/`, `architecture/`, and `tech-spec/`. Trace capabilities through boundaries and flows to contracts, data models, verification commands, and recipes. Preserve upstream certainty, vocabulary, and stable IDs.
 2. Read the operator's decisions and the relevant `constitution-interview` report. Check `reports/open-decisions.yaml` for blocked work and closure paths. Don't edit the register or silently decide an open question.
-3. In Brownfield or Evolution mode, check repository evidence, active work, and the applicable reconciliation reports. Before reshaping Brownfield work, confirm that completed epics have actuals under `tasks/completed/`, validation passes, and guidelines match implementation. Route discrepancies to their owners.
+3. In Brownfield or Evolution mode, check repository evidence and active work. Before reshaping Brownfield work, confirm that completed epics have actuals under `tasks/completed/`, validation passes, and guidelines match implementation. Route discrepancies to their owners.
 4. Read `tasks/changelog.yaml` and the generated outstanding obligations in `tasks/critical-path.md` when available. Inspect the specific active or archived records and owner rulings needed for calibration and open obligations.
-5. When planning from `constitution-audit`, read the applicable `reports/audit-*.md` and Tasks interview. Default to the newest relevant audit. Check the finding against its sources, current owners, scheduled work, and any rulings before proposing a ticket.
+5. Follow `records.md` to find unresolved Stage 4 referrals across reconciliation reports, including earlier reports and numbered runs on the same day. Check `routed` entries with `stage: tasks` against the register, active plans, and outstanding obligations. Route conflicting rulings to the decision owner and fast-lane overlaps to the affected lead.
+6. When planning from `constitution-audit`, read the applicable `reports/audit-*.md` and Tasks interview. Default to the newest relevant audit. Check the finding against its sources, current owners, scheduled work, and any rulings before proposing a ticket.
 
 Stage 4 owns the epic graph, estimates, acceptance criteria, and concurrency settings. Keep requirements and excluded scope in Stage 1, logical boundaries and flows in Stage 2, and stack choices, patterns, schemas, and contracts in Stage 3. Route missing commands, recipes, layouts, and sidecars to Stage 3. Reintroducing excluded scope requires Stage 1 Evolution. Hold only dependent work.
 
@@ -66,6 +67,10 @@ Use `render` to derive waves from dependencies and ownership. Inspect blocked wo
 ### Schedule prerequisites
 
 For each guarantee in the technical specification, identify the enforcement mechanism, command, and evidence. Confirm how one worker can reproduce the check before scheduling parallel consumers. If a check is missing, schedule the work that supplies it and the demonstration that it catches a failure and preserves legitimate behavior.
+
+When the project already has a plan, have Stage 3 settle the design of each missing command, live verification recipe, or artifact. Reuse an active unfinished ticket that creates it. If none exists, record and validate a ticket using a working command from the guidelines. If no suitable command exists, route the gap to Stage 3. Give Stage 3 the ticket ID and paths before it writes the declaration or sidecar.
+
+For the first plan, coordinate ticket IDs with Stage 3 and validate the owner links together. In either case, link consumers only after the declarations pass validation (`TS-002` and `TS-007`). Apply the following scheduling rules.
 
 - Plan missing workspace setup, package management, formatting, linting, drivers, environment, and scaffold checks ahead of consumers. Keep the tooling epic free of product behavior. Follow the sourced owner policy for comments, local checks, remote tests, contributions, and release gates.
 - Where several epics need missing infrastructure, establish it in a serial foundation with one thin path through the primary interface. Reuse available infrastructure and evidence. Avoid an automatic foundation epic.

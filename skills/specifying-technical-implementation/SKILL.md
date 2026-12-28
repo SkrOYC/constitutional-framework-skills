@@ -31,7 +31,7 @@ Honor the operator's scope, standing instructions, and authorized handoffs. A ge
 
 - For a focused assessment, inspect the supplied facts and relevant sources. Return the recommendation, risks, checks, evidence limits, and open decisions. Stay read-only. Don't initialize records, run a side-effecting experiment, or start a full pass.
 - During an interview, apply the decision criteria without writing stage records. Leave any authorized experiments and reporting to `constitution-interview`.
-- For a decisions pass, choose the stack and write the technical specification before Stage 4. In Evolution mode, change only the authorized decisions and their consequences.
+- For a decisions pass, choose the stack and settle the design before Stage 4 plans the work. In Evolution mode, change only the authorized decisions and their consequences.
 - For an alignment pass, address discrepancies in a Brownfield project or outstanding referrals after a wave merges and reconciliation finishes. Reopen a settled ruling only at the operator's request.
 - For a bounded correction to a settled decision, use `patching-constitution` and skip the full pass. Give the task the authorized ruling, caller, revision, exact targets, constraints, evidence, checks, and return route. The responsible lead verifies the result, owns the separate constitution commit, and obtains independent review.
 
@@ -49,7 +49,7 @@ For a full pass, route a legacy `prd/` layout to `upgrading-constitution` and mi
 2. In Greenfield mode, mark unverified proposals `assumed` with an explicit `assumption`.
 3. In Brownfield or Evolution mode, inspect the implementation, lockfiles, layout, and artifacts. Cite repository paths for observed facts. Report conflicts with binding records. Repeated code alone doesn't establish an owner preference.
 4. Read session rulings, relevant `constitution-interview` reports, and `reports/open-decisions.yaml`. Mark a dependent record `open` with its `decision` ID. For unresolved choices, give the authorized decision-maker the question, blocked work, options, trade-offs, and recommendation. Leave register changes to the interview or reconciliation.
-5. For alignment, read every `reports/<date>-reconciliation[-<n>].yaml` since the last Stage 3 changelog entry. Order reports by date and then numeric run number, starting at one for an unsuffixed report. Include drift, missing commands, unsettled records, and `code_decisions`.
+5. Follow `records.md` to find unresolved Stage 3 referrals across reconciliation reports, including earlier reports and numbered runs on the same day. Check `routed` entries with `stage: tech-spec` for code decisions, drift, missing commands, and unsettled records. Match `refused_settles` to their referrals and route corrections to each record's owner.
 
 ### Verify external claims
 
@@ -83,6 +83,12 @@ Evaluate the comparison against `architecture/risks.md` and two design questions
 
 Obtain the authorized ruling. Use the MADR or Nygard template consistently for context, decision, alternatives considered, and consequences. Record both proposals and the selection rationale under alternatives considered, or cite the operator's prior ruling. A ruling settles the decision. Keep consequences assumed in the body until observed.
 
+### Coordinate missing prerequisites
+
+Agree on the design, paths, and proof for each missing command, live verification recipe, or artifact. If `tasks/` exists, check for an active unfinished ticket that creates the prerequisite. If none exists, identify a working verification command in the guidelines or document one first. Ask Stage 4 to record and validate the ticket using that command. Wait for the ticket before writing the declaration or sidecar.
+
+Before the first plan, you can describe planned prerequisites without ticket IDs. Coordinate the owner links with Stage 4 as it prepares the first tickets. In both cases, validate the linked records before Stage 4 adds consumers.
+
 ### Select contract and data model artifacts
 
 Start with the architecture boundaries and priority `P0` flows. Trace every flow to its actual interfaces and durable data. For each shipped or integration surface and each durable shape the system owns, choose the artifact that the build, runtime, or consumers use. Record its format and location in the layout. Don't create artifacts for absent surfaces.
@@ -96,7 +102,7 @@ Start with the architecture boundaries and priority `P0` flows. Trace every flow
 
 Keep raw artifacts in the code, outside `.constitution/`. In `tech-spec/contracts/` or `tech-spec/data-models/`, write one `<name>.meta.yaml` sidecar per artifact using `meta.schema.json`. Set `surface`, `flows`, `boundaries`, the repository-relative `artifact_path`, certainty, and `validate_with` when available. For purpose or invariants the artifact can't express, link a Markdown file with the same stem through `companion`.
 
-For a planned artifact, use `assumed` and state the `assumption`, or use `open` for a pending decision. Describe the decisive observation in `settles_when`. Omit `owner` until a ticket exists. After Stage 4 starts, a missing artifact needs an active unfinished creator. Stage 4 can include `artifact_path` in that ticket's `scope.in` without editing the sidecar.
+For a planned artifact, use `assumed` and state the `assumption`, or use `open` for a pending decision. Describe the decisive observation in `settles_when`. When `tasks/` exists, name the creating ticket in `owner` or verify that its `scope.in` covers `artifact_path` (`TS-007`).
 
 When concurrent epics depend on one shape, set `pinned: true`. Record only the required entities, fields, meanings, and allowed values in the companion. Have Stage 4 schedule the artifact and decisive interface verification before its consumers. Settle a sidecar only when behavior through the public interface exercises the artifact. Cite the relevant evidence from execution.
 
@@ -110,7 +116,7 @@ Use `guidelines.schema.json` for the front matter of `tech-spec/guidelines.md`. 
 - Record `commit_convention` and any applicable `safety_standard`. Include coding, linting, formatting, observability, deployment, and migration rules in the body.
 - For each significant guarantee, identify the operation that can violate it. Choose the earliest reliable enforcement mechanism. Specify a command, a failure it must detect, a valid case it must preserve, and the observable evidence. Reuse effective controls. Explain what still needs judgment.
 - In `verification_commands`, declare each command's name, bare command, and `exists` flag. Assume an active environment. Reserve bootstrap prefixes for tooling tickets.
-- For missing commands and recipes, coordinate an active creating ticket with Stage 4 and record its ID as `owner` by the time `tasks/` exists. Validation checks command resolution and active ownership (`TS-001` and `TS-002`). A command that resolves still needs evidence that it checks the intended behavior.
+- For missing commands and recipes, set `exists: false`. When `tasks/` exists, set `owner` to the creating ticket's ID. Validation checks command resolution and active ownership (`TS-001` and `TS-002`). A command that resolves still needs evidence that it checks the intended behavior.
 
 Record the owner's development and contribution model, policy, and sources. Preserve required project gates. Apply engineering and verification guidance to comments and tests. Don't impose testing or coverage quotas.
 
@@ -135,13 +141,15 @@ If a bounded experiment is necessary, send the proposed scope, budget, and decis
 For an authorized alignment pass, review the routed items against the merged implementation.
 
 1. Inspect `derive` and `validate` results. Reuse the wave's completed reconciliation and derivation. For an independent, authorized correction of unambiguous mechanical drift, use `derive --write` for pin versions and layout flags. Resolve ambiguous discrepancies through a ruling. Don't repeat wave commands or bypass validation.
-2. For each routed `code_decisions` item, cite the observed dependency, pattern, convention, or contract shape and its location. Recommend adoption in guidelines or an ADR, or propose a defect for Stage 4. Obtain the operator's ruling. Cite the ruling and repository evidence for adopted decisions. Route confirmed defects to Stage 4.
+2. Trace each unresolved code decision to `closeout.code_decisions` in the source epic. Cite the observed dependency, pattern, convention, or contract shape and its location. Recommend adoption in guidelines or an ADR, or propose a defect for Stage 4. Obtain the operator's ruling. Cite the ruling and repository evidence for adopted decisions. Route confirmed defects to Stage 4.
 3. Point sidecars at verified artifact paths. Use closeout evidence to settle only claims it establishes. Update observed ADR consequences and preserve the decisions.
 
 ## Close the pass
 
 For a change to stage records, update `tech-spec/changelog.yaml` under `changelog.schema.json` with the semantic version and `upstream` versions of `product` and `architecture`. Don't duplicate changes already recorded by tooling.
 
-Run `validate` and resolve errors within scope. Report warnings, outstanding decisions, and routed work. Check that every flow maps to a contract and, where relevant, a data model. Confirm that each planned artifact, command, and recipe has the required evidence or a clear path to verification.
+Run `validate` and resolve errors within scope. Report warnings, outstanding decisions, and routed work. Confirm that each planned artifact, command, and recipe has the required evidence or a clear path to verification.
+
+Check which tickets or sidecars reference each flow (`ARC-003`). A ticket alone can cover an internal flow without a contract or durable data. If that flow lacks a ticket, flag it for Stage 4. Don't invent a contract to clear a warning.
 
 As a leaf, return the uncommitted changes, evidence, and blockers to your lead. When authorized to commit as the stage owner, keep the stage change in an identifiable constitution commit separate from code. Preserve stage ownership and upstream order if related changes share a pull request. For an authorized pull request, run `pr-review-fix-loop` in `documents` mode for constitution-only work and use full review for implementation.
