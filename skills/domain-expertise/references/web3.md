@@ -16,7 +16,9 @@ If a user authorizes a change, specify the account, network, intended effect, an
 
 Use a `state` view to distinguish [submission acknowledgment](https://solana.com/developers/docs/rpc/http/sendtransaction), execution result, and finality. Record how to correlate the user's intent with each attempt across restarts. A timeout or [missing status](https://solana.com/developers/docs/rpc/http/getsignaturestatuses) can leave the outcome unknown. Reconcile with authoritative history before [retrying a change](https://solana.com/developers/cookbook/transactions/retry) that might take effect twice. If the evidence is inconclusive, preserve the unresolved state and identify who can resolve it.
 
-For a transfer client, simulate a lost reply after successful execution and restart the client in an isolated test. Verify that the client reports the recorded outcome and the recipient receives one credit. For a rejected transfer, check that no credit appears. If cost matters, measure computation and [fees](https://ethereum.org/developers/docs/gas/) separately, including charges for failed execution where applicable.
+In an isolated test, interrupt submission before the client learns whether the network accepted the request. Restart the client and try to submit the same intent again while the outcome is unknown. Check what the user sees. Exercise both a delayed success and an attempt that never took effect. Verify that recovery permits a safe retry when warranted and the intended change takes effect at most once.
+
+For a transfer, also lose the reply after successful execution. Verify that the client reports the recorded outcome and the recipient receives one credit. For a rejected transfer, check that no credit appears. If cost matters, measure computation and [fees](https://ethereum.org/developers/docs/gas/) separately, including charges for failed execution where applicable.
 
 ## Enforce contract rules
 

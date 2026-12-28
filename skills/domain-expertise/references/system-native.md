@@ -8,7 +8,9 @@ An offline image converter can finish late and produce the correct file. Compare
 
 Live audio can drop out when a single buffer arrives late. If a consumer sets the pace, identify the frame, tick, or buffer deadline and the response to a miss. Keep work with unbounded waits outside that path. See [Apple's audio timing analysis](https://developer.apple.com/documentation/audiotoolbox/analyzing-audio-performance-with-instruments).
 
-Average throughput can hide interruptions. For a `benchmark`, record the target, load, cycle times, missed deadlines, and resulting gaps against the product meter. If responsiveness matters, measure input-to-output latency separately. [Larger buffers can prevent gaps but increase latency](https://developer.android.com/ndk/guides/audio/aaudio/aaudio).
+Average throughput can hide interruptions. Measure delivery where the consumer needs the result. If a device sets the deadline, exercise the actual output device under the supported load. A timing trace that ends when computation finishes leaves the handoff unverified.
+
+For a `benchmark`, record the target, load, cycle times, missed deadlines, and resulting gaps against the product meter. If responsiveness matters, measure input-to-output latency separately. [Larger buffers can prevent gaps but increase latency](https://developer.android.com/ndk/guides/audio/aaudio/aaudio).
 
 For a discrete outcome such as denying a request, a `gherkin` scenario can show what the caller observes. For frame appearance, `visual_regression` can compare the output with an independent baseline. A matching image says nothing about delivery time.
 
