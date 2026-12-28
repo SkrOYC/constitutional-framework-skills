@@ -50,12 +50,29 @@ function closeout(doc: EpicDoc, patch: CloseoutPatch): void {
   };
 }
 
-test("area comparison proves incompatible wildcard suffixes disjoint without assuming file types", () => {
+test("area comparison checks wildcard intersections without assuming file types", () => {
   expect(areasOverlap("src/*.ts", "src/*.rs")).toBe(false);
   expect(areasOverlap("src/*-test.ts", "src/*test.ts")).toBe(true);
   expect(areasOverlap("src/file?.ts", "src/file*.ts")).toBe(true);
+  expect(areasOverlap("packages/api-*", "packages/ui-*")).toBe(false);
+  expect(areasOverlap("packages/api-*", "packages/*-core")).toBe(true);
+  expect(areasOverlap("src/a?c*", "src/ab?d*")).toBe(true);
+  expect(areasOverlap("src/a?c*", "src/abdx*.rs")).toBe(false);
+  expect(areasOverlap("src/a*", "src/*b/child")).toBe(true);
   expect(areasOverlap("src/**/*.ts", "src/readme.md")).toBe(true);
   expect(areasOverlap("src/**/generated/*.ts", "src/live/other.rs")).toBe(true);
+});
+
+test("scheduling keeps disjoint wildcard code areas concurrent and orders intersecting areas", () => {
+  const { model, c, d } = fixture();
+  c.data.scope.paths = ["packages/api-*"];
+  d.data.scope.paths = ["packages/ui-*"];
+  expect(errors(model).filter(({ id }) => id === "TSK-009")).toEqual([]);
+  expect(waves(model)).toEqual([["C", "D"]]);
+
+  d.data.scope.paths = ["packages/*-core"];
+  expect(errors(model).some(({ id }) => id === "TSK-009")).toBe(true);
+  expect(waves(model)).toEqual([["C"], ["D"]]);
 });
 
 test("concurrent grants require one writer even with an exception, while a dependency orders the edits", () => {

@@ -28,6 +28,26 @@ export function overlaps(a: string, b: string): boolean {
   return x === y || x.startsWith(y + "/") || y.startsWith(x + "/");
 }
 
+/** Whether two single-segment patterns can match the same string. */
+function segmentPatternsOverlap(a: string, b: string): boolean {
+  const pending: [number, number][] = [[0, 0]];
+  const visited = new Set<string>();
+  while (pending.length > 0) {
+    const [i, j] = pending.pop()!;
+    const key = `${i},${j}`;
+    if (visited.has(key)) continue;
+    visited.add(key);
+    if (i === a.length && j === b.length) return true;
+    if (a[i] === "*") pending.push([i + 1, j]);
+    if (b[j] === "*") pending.push([i, j + 1]);
+    if (i === a.length || j === b.length) continue;
+    if (a[i] === "*" && b[j] !== "*") pending.push([i, j + 1]);
+    else if (b[j] === "*" && a[i] !== "*") pending.push([i + 1, j]);
+    else if (a[i] !== "*" && b[j] !== "*" && (a[i] === "?" || b[j] === "?" || a[i] === b[j])) pending.push([i + 1, j + 1]);
+  }
+  return false;
+}
+
 /** Compare repository areas conservatively: an area includes descendants of a match. */
 export function areasOverlap(a: string, b: string): boolean {
   const segments = (path: string) => {
@@ -47,12 +67,7 @@ export function areasOverlap(a: string, b: string): boolean {
     if (!xPattern && !yPattern && x !== y) return false;
     if (xPattern && !yPattern && !globToRegExp(x).test(y)) return false;
     if (!xPattern && yPattern && !globToRegExp(y).test(x)) return false;
-    if (xPattern && yPattern) {
-      const xSuffix = x.slice(Math.max(x.lastIndexOf("*"), x.lastIndexOf("?")) + 1);
-      const ySuffix = y.slice(Math.max(y.lastIndexOf("*"), y.lastIndexOf("?")) + 1);
-      if (!xSuffix.endsWith(ySuffix) && !ySuffix.endsWith(xSuffix)) return false;
-    }
-    // Two patterns in one segment may intersect; do not claim disjointness.
+    if (xPattern && yPattern && !segmentPatternsOverlap(x, y)) return false;
   }
   return true;
 }
