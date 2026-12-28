@@ -104,7 +104,7 @@ function close(root: string, id: "D" | "E", grants: PatchGrant[], patches: Close
     candidate_terms: [], follow_ups: [], settled: [],
   };
   const text = toBlockYaml({ ...epic, scope, closeout });
-  writeFileSync(path, (opts.partial ? text : text.replace("status: planned", "status: done")) + "\n");
+  writeFileSync(path, (opts.partial ? text : text.replace(/status: (planned|in_progress)/, "status: done")) + "\n");
   commit(root, `Close EPIC-${id}`);
 }
 
@@ -204,6 +204,106 @@ test("a partial closeout is applied only once and a subsequent closeout can fini
   expect(reconcile(root, { date: DATE }).archived).toEqual(["EPIC-D"]);
   expect(loadModel(root).changelogs.product?.data.entries).toHaveLength(3);
 }));
+
+for (const stage of ["product", "tech-spec"] as const) {
+  test(`ticket updates preserve a partial ${stage} correction without recording it twice`, () => fixture((root) => {
+    const correction = grant(stage, stage === "product" ? VISION : GUIDELINES);
+    if (stage === "tech-spec") drift(root);
+    appendFileSync(pathIn(root, correction.path), "\nClarify the audience.\n");
+    const evidence = patch(correction, commit(root, "Clarify the audience"));
+    close(root, "D", [correction], [evidence], { partial: true });
+    expect(reconcile(root, { date: DATE }).archived).toEqual([]);
+    expect(derive(root, { write: true, date: DATE }).written).toEqual([]);
+    const log = read(root, `${stage}/changelog.yaml`);
+    const content = read(root, correction.path);
+    expect(log).toContain(evidence.commit);
+    if (stage === "tech-spec") expect(log).toContain("layout src/core now exists");
+
+    replace(root, "tasks/epics/EPIC-D-toc.yaml", "status: planned", "status: in_progress");
+    commit(root, "Start the remaining ticket");
+    expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+    const before = snapshot(root);
+    expect(() => reconcile(root, { date: DATE })).toThrow("nothing to reconcile");
+    expect(snapshot(root)).toEqual(before);
+
+    close(root, "D", [correction], [evidence]);
+    const result = reconcile(root, { date: DATE });
+    expect(result.archived).toEqual(["EPIC-D"]);
+    expect(result.versions).toEqual({ tasks: "v0.0.4" });
+    expect(read(root, `${stage}/changelog.yaml`)).toBe(log);
+    expect(read(root, correction.path)).toBe(content);
+    expect(read(root, "tasks/completed/EPIC-D-toc.yaml")).toContain(evidence.commit);
+    expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+  }));
+}
+
+test("completion retains a partial legacy correction without repeating its Stage 3 entry", () => fixture((root) => {
+  appendFileSync(pathIn(root, GUIDELINES), "\nClarify the operator.\n");
+  const revision = commit(root, "Clarify the operator");
+  const legacy = [{ path: `.constitution/${GUIDELINES}`, commit: revision, summary: "Clarify the operator" }];
+  close(root, "D", [], [], { partial: true, legacy });
+  expect(reconcile(root, { date: DATE }).versions).toEqual({ "tech-spec": "v0.0.3", tasks: "v0.0.3" });
+  const log = read(root, "tech-spec/changelog.yaml");
+  close(root, "D", [], [], { legacy });
+  expect(reconcile(root, { date: DATE }).versions).toEqual({ tasks: "v0.0.4" });
+  expect(read(root, "tech-spec/changelog.yaml")).toBe(log);
+  expect(read(root, "tasks/completed/EPIC-D-toc.yaml")).toContain(revision);
+}));
+
+test("completing a partial closeout records only the newly applied correction", () => fixture((root) => {
+  const first = grant("product", VISION);
+  appendFileSync(pathIn(root, VISION), "\nClarify the audience.\n");
+  const previous = patch(first, commit(root, "Clarify the audience"));
+  close(root, "D", [first], [previous], { partial: true });
+  reconcile(root, { date: DATE });
+  const second = grant("product", "product/actors.md");
+  appendFileSync(pathIn(root, second.path), "\nClarify the operator.\n");
+  const next = patch(second, commit(root, "Clarify the operator"));
+  close(root, "D", [first, second], [previous, next]);
+  expect(reconcile(root, { date: DATE }).versions).toEqual({ product: "v0.1.2", tasks: "v0.0.4" });
+  const entries = loadModel(root).changelogs.product?.data.entries;
+  expect(entries[0].changed).toEqual([expect.stringContaining(next.commit)]);
+  expect(entries[1].changed).toEqual([expect.stringContaining(previous.commit)]);
+}));
+
+test("the previously derived guidelines still reject an unrelated overwrite before completion", () => fixture((root) => {
+  const correction = grant("tech-spec", GUIDELINES);
+  drift(root);
+  appendFileSync(pathIn(root, GUIDELINES), "\nReviewed note.\n");
+  const evidence = patch(correction, commit(root, "Clarify the guidelines"));
+  close(root, "D", [correction], [evidence], { partial: true });
+  reconcile(root, { date: DATE });
+  replace(root, GUIDELINES, "Reviewed note.", "Unreviewed replacement.");
+  commit(root, "Overwrite the previous correction");
+  close(root, "D", [correction], [evidence]);
+  const before = snapshot(root);
+  expect(validate(root).some((finding) => finding.id === "TSK-025")).toBe(true);
+  expect(() => reconcile(root, { date: DATE })).toThrow("TSK-025");
+  expect(snapshot(root)).toEqual(before);
+}));
+
+for (const mixed of [false, true]) {
+  test(`a nested project ${mixed ? "rejects a sibling edit" : "accepts its own correction"} when reconciling`, () => fixture((root) => {
+    const project = join(root, "nested project");
+    cpSync(FIXTURE, project, { recursive: true });
+    commit(root, "Create a nested project");
+    const correction = grant("product", VISION);
+    appendFileSync(pathIn(project, VISION), "\nClarify the audience.\n");
+    if (mixed) appendFileSync(pathIn(root, VISION), "\nChange the outer project too.\n");
+    const original = commit(root, "Clarify the audience");
+    close(project, "D", [correction], [patch(correction, original)], { partial: true });
+    const before = snapshot(root);
+    if (mixed) {
+      expect(() => reconcile(project, { date: DATE })).toThrow("TSK-025");
+      expect(snapshot(root)).toEqual(before);
+      return;
+    }
+    expect(reconcile(project, { date: DATE }).versions).toEqual({ product: "v0.1.1", tasks: "v0.0.3" });
+    expect(read(project, "product/changelog.yaml")).toContain(original);
+    expect(() => reconcile(project, { date: DATE })).toThrow("nothing to reconcile");
+    expect(validate(project).filter((finding) => finding.severity === "error")).toEqual([]);
+  }));
+}
 
 test("the epic's own approved correction survives ticket completion and a squash merge", () => fixture((root) => {
   const path = "tasks/epics/EPIC-D-toc.yaml";
@@ -341,8 +441,9 @@ for (const mismatch of ["file", "shared field", "file content", "field value"] a
   }));
 }
 
-for (const strategy of ["rebase", "squash"] as const) {
-  test(`one owner can correct both shared fields in separate commits before a ${strategy} merge`, () => fixture((root) => {
+for (const scenario of ["rebase", "squash", "squash with a partial closeout"] as const) {
+  test(`one owner can correct both shared fields in separate commits before a ${scenario}`, () => fixture((root) => {
+    const partial = scenario === "squash with a partial closeout";
     git(root, "checkout", "-qb", "feat/epic-d");
     const product = grant("product", CONFIG, { field: "archetype" });
     const tasks = grant("tasks", CONFIG, { field: "concurrency" });
@@ -350,9 +451,9 @@ for (const strategy of ["rebase", "squash"] as const) {
     const first = commit(root, "Correct the archetype rationale");
     replace(root, CONFIG, "merge: rebase", "merge: squash");
     const second = commit(root, "Correct the merge strategy");
-    close(root, "D", [product, tasks], [patch(tasks, second), patch(product, first)]);
+    close(root, "D", [product, tasks], [patch(tasks, second), patch(product, first)], { partial });
     expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
-    const merged = mergeLane(root, "D", strategy);
+    const merged = mergeLane(root, "D", scenario === "rebase" ? "rebase" : "squash");
     const result = reconcile(root, { date: DATE });
     expect(result.versions).toEqual({ product: "v0.1.1", tasks: "v0.0.3" });
     expect(result.commitMappings).toHaveLength(2);
@@ -360,6 +461,17 @@ for (const strategy of ["rebase", "squash"] as const) {
     expect(read(root, "product/changelog.yaml")).toContain("constitution.yaml#archetype");
     expect(read(root, "tasks/changelog.yaml")).toContain("constitution.yaml#concurrency");
     expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+    if (partial) {
+      expect(result.archived).toEqual([]);
+      close(root, "D", [product, tasks], [patch(tasks, merged), patch(product, merged)]);
+      const completed = reconcile(root, { date: DATE });
+      expect(completed.versions).toEqual({ tasks: "v0.0.4" });
+      expect(completed.archived).toEqual(["EPIC-D"]);
+      expect(read(root, "tasks/changelog.yaml").match(/constitution\.yaml#concurrency/g)).toHaveLength(1);
+      const archived = loadModel(root).epics.find((epic) => !epic.active && epic.data.id === "D");
+      expect(archived?.data.closeout.patches).toEqual([patch(tasks, merged), patch(product, merged)]);
+      expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+    }
   }));
 }
 

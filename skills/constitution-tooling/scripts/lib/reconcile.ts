@@ -7,9 +7,11 @@ import { plainScalarDigitCommentFindings, runChecks } from "./checks.ts";
 import { CommitRecorder, type ReconcileCommitMapping } from "./commit-recorder.ts";
 import { bumpPatch, deriveLayout } from "./derive.ts";
 import { globToRegExp, overlaps } from "./glob.ts";
-import { commandResolves, commitFiles, commitParents, isAncestorOf, looksLikeFullCommitId, looksLikeObjectPrefix, resolveCommitObject, sameTreeOnPaths } from "./repo.ts";
+import { commandResolves, looksLikeFullCommitId, looksLikeObjectPrefix, resolveCommitObject } from "./repo.ts";
 import { RECONCILIATION_REPORT_RE, RECORD_LIST_KEYS, STAGE_DIRS, certaintyRecord, loadModel, recordPath, recordProblem, repositoryPath, requireCurrentLayout, type EpicDoc, type Finding, type Model, type StageId } from "./model.ts";
-import { equivalentPatch, patchCommitProblem, patchOwnership, targetKey, type CloseoutPatch, type PatchGrant } from "./patches.ts";
+import { priorCloseout } from "./partial-closeout.ts";
+import { lastSharedCommit } from "./patch-history.ts";
+import { equivalentPatch, patchOwnership, targetKey, type CloseoutPatch, type PatchGrant } from "./patches.ts";
 import { renderCriticalPath } from "./render.ts";
 import { SchemaSet } from "./schema.ts";
 import { loadFrontMatter, loadYamlFile, parseYaml, prependChangelogEntry, roundTripProblem, toBlockYaml } from "./yaml.ts";
@@ -178,21 +180,8 @@ function hasOpenTicket(ticket: { status: string }): boolean {
   return ticket.status !== "done" && ticket.status !== "deferred";
 }
 
-/** A partial closeout stays active. Skip it only while its last edit is the recorded reconciliation itself. */
-function appliedPartial(m: Model, doc: EpicDoc): boolean {
-  const measured = doc.data.closeout?.actuals?.merged_commit;
-  if (typeof measured !== "string" || !doc.data.tickets?.some(hasOpenTicket)) return false;
-  const [last, parent, other] = git(m.root, ["log", "-1", "--format=%H %P", "--", doc.path]).trim().split(" ");
-  if (!last || !parent || other || !parent.startsWith(measured)) return false;
-  const entries: { by?: string; fast_lane_through?: string }[] = m.changelogs.tasks?.data?.entries ?? [];
-  return entries.some((entry) => entry.by === "reconcile" && entry.fast_lane_through === parent)
-    && commitFiles(m.root, last).includes(".constitution/tasks/changelog.yaml");
-}
-
 /** A subject or patch id identifies a candidate. It cannot establish what the approved correction actually changed. */
-function mapCorrection(root: string, commits: CommitRecorder, doc: EpicDoc, record: string, patch: CloseoutPatch, authority?: PatchGrant["approved_by"]): string {
-  const problem = patchCommitProblem(root, patch, authority);
-  if (problem) throw new Error(`TSK-025 ${record}: ${problem}`);
+function mapCorrection(root: string, commits: CommitRecorder, doc: EpicDoc, record: string, patch: CloseoutPatch): string {
   const mapped = commits.record(record, patch.commit, doc.path);
   if (patch.commit !== mapped && !equivalentPatch(root, patch, mapped)) {
     throw new Error(`TSK-025 ${record}: ${mapped} lacks the approved ${targetKey(patch)} correction at ${patch.commit}`);
@@ -200,27 +189,17 @@ function mapCorrection(root: string, commits: CommitRecorder, doc: EpicDoc, reco
   return mapped;
 }
 
-/** A single epic can change both shared fields in separate commits. The file must pass intact between them. */
-function lastSharedCommit(root: string, doc: EpicDoc, patches: CloseoutPatch[]): string | undefined {
-  const [first, second] = patches.filter((patch) => patch.field);
-  if (!first || !second || first.commit === second.commit) return first?.commit;
-  const [earlier, later] = isAncestorOf(root, first.commit, second.commit) ? [first, second] : [second, first];
-  const [parent] = commitParents(root, later.commit);
-  if (!parent || !isAncestorOf(root, earlier.commit, parent) || !sameTreeOnPaths(root, earlier.commit, parent, [".constitution/constitution.yaml"])) {
-    throw new Error(`TSK-025 ${doc.path}: preserve constitution.yaml between the corrections to ${earlier.field} and ${later.field}`);
-  }
-  return later.commit;
-}
-
 /** Check the source records before two distinct revisions could collapse to one squash commit. */
 function mapPatchCommits(m: Model, candidates: EpicDoc[], commits: CommitRecorder, schemas: SchemaSet): void {
   const records = m.epics.filter((e) => e.active && (e.data?.scope?.patches !== undefined || e.data?.closeout?.patches !== undefined));
-  if (!records.length) return;
+  if (!records.length && !candidates.some((doc) => doc.data.closeout.spec_patches?.length)) return;
   for (const doc of records) {
     const errors = schemas.validate("epic.schema.json", doc.data);
     requireValidReconciliation(errors.map(({ pointer, message }) => ({ id: "SCH-001", severity: "error", file: doc.path, pointer, message })), "patch input");
   }
 
+  requireValidReconciliation(patchOwnership(m, undefined, { mapped: false }).findings, "patch input");
+  if (!records.length) return;
   const selected = new Map(candidates.map((doc) => [doc.data.id, doc]));
   for (const doc of records) {
     const grants: PatchGrant[] = doc.data.scope.patches ?? [];
@@ -241,50 +220,20 @@ function mapPatchCommits(m: Model, candidates: EpicDoc[], commits: CommitRecorde
       handoff.revision = commits.record(`${doc.path} scope.patches[${i}].handoff.revision`, handoff.revision, previous.path);
       if (prior) {
         const record = `${previous.path} closeout.spec_patches[${legacy.indexOf(prior)}].commit`;
-        prior.commit = mapCorrection(m.root, commits, previous, record, { ...prior, stage: "tech-spec", path }, "epic_lead");
+        prior.commit = mapCorrection(m.root, commits, previous, record, { ...prior, stage: "tech-spec", path });
       }
     }
   }
 
   for (const doc of candidates) {
     const patches: CloseoutPatch[] = doc.data.closeout.patches ?? [];
-    const grants: PatchGrant[] = doc.data.scope.patches ?? [];
-    const authorities = new Map(grants.map((grant) => [targetKey(grant), grant.approved_by]));
-    const targets = new Map<string, Set<string>>();
-    for (const patch of patches) {
-      const paths = targets.get(patch.commit) ?? new Set<string>();
-      paths.add(`.constitution/${patch.path}`);
-      targets.set(patch.commit, paths);
-    }
-    const legacy: Pick<CloseoutPatch, "path" | "commit">[] = doc.data.closeout.spec_patches ?? [];
-    for (const patch of legacy) targets.get(patch.commit)?.add(`.constitution/${patch.path.replace(/^\.constitution\//, "")}`);
     for (const [i, patch] of patches.entries()) {
       const record = `${doc.path} closeout.patches[${i}].commit`;
-      const mapped = mapCorrection(m.root, commits, doc, record, patch, authorities.get(targetKey(patch)));
-      const paths = targets.get(patch.commit);
-      const extra = commitFiles(m.root, patch.commit).find((file) => !paths?.has(file));
-      if (extra) throw new Error(`TSK-025 ${record}: ${patch.commit} also changes ${extra}. Commit the recorded corrections separately`);
-      patch.commit = mapped;
+      patch.commit = mapCorrection(m.root, commits, doc, record, patch);
     }
   }
   // Recheck the mapped edits, grants, and transfer order on the default branch before any archive moves.
-  const ownership = patchOwnership(m, undefined, { mapped: true });
-  requireValidReconciliation(ownership.findings, "mapped patch input");
-  for (const doc of candidates) {
-    const active = new Set(ownership.paths(doc));
-    const patches: CloseoutPatch[] = doc.data.closeout.patches ?? [];
-    const lastShared = lastSharedCommit(m.root, doc, patches);
-    for (const patch of patches) {
-      // A successor may have legitimately extended the first edit. The epic file itself gains a closeout.
-      const path = `.constitution/${patch.path}`;
-      const target = targetKey(patch);
-      if (!active.has(target) || (patch.field && patch.commit !== lastShared)) continue;
-      const retained = path === doc.path ? equivalentPatch(m.root, patch, "HEAD") : sameTreeOnPaths(m.root, patch.commit, "HEAD", [path]);
-      if (!retained) {
-        throw new Error(`TSK-025 ${doc.path}: HEAD no longer contains the recorded correction to ${target} at ${patch.commit}`);
-      }
-    }
-  }
+  requireValidReconciliation(patchOwnership(m, undefined, { mapped: true }).findings, "mapped patch input");
 }
 
 /**
@@ -509,7 +458,9 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
 
   // --epic accepts C and EPIC-C alike.
   const wantedEpics = opts.epics?.map((id) => id.trim().replace(/^EPIC-/, "")).filter(Boolean);
-  const pending = m.epics.filter((e) => e.active && e.data?.closeout && !appliedPartial(m, e));
+  const active = m.epics.filter((e) => e.active && e.data?.closeout);
+  const previous = new Map(active.map((doc) => [doc, priorCloseout(m, doc)]));
+  const pending = active.filter((doc) => !previous.get(doc)?.unchanged || !doc.data.tickets?.some(hasOpenTicket) || doc.data.decisions?.length);
   const candidates = pending.filter((e) => !wantedEpics || wantedEpics.includes(e.data.id));
   const fastCommits = fastLaneCommits(root, fastLaneWatermark(m.changelogs.tasks?.data));
   if (!candidates.length && !fastCommits.length) {
@@ -533,6 +484,7 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
 
   for (const e of candidates) {
     const d = e.data; const co = d.closeout; const id = d.id;
+    const prior = previous.get(e);
     const tickets: any[] = d.tickets ?? [];
     // 1. actuals from git
     co.actuals = { ...actualsFor(root, tickets.map((t) => t.id), exclusions), merged_commit: head, measured_at: date };
@@ -584,11 +536,11 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
     }
     for (const [i, sp] of (co.spec_patches ?? []).entries()) {
       if (typeof sp?.commit === "string") sp.commit = commits.record(`${e.path} closeout.spec_patches[${i}].commit`, sp.commit, e.path);
-      add("tech-spec", "changed", `${sp.path}: ${sp.summary} (${sp.commit}, EPIC-${id})`);
+      if (!prior?.applied(sp)) add("tech-spec", "changed", `${sp.path}: ${sp.summary} (${sp.commit}, EPIC-${id})`);
     }
     const patches: CloseoutPatch[] = co.patches ?? [];
     for (const patch of patches) {
-      add(patch.stage, "changed", `${targetKey(patch)}: ${patch.summary} (${patch.commit}, EPIC-${id})`);
+      if (!prior?.applied(patch)) add(patch.stage, "changed", `${targetKey(patch)}: ${patch.summary} (${patch.commit}, EPIC-${id})`);
     }
     for (const r of co.routed_upstream ?? []) result.routed.push({ stage: r.stage, item: r.item, from: id });
     // Code decisions are Stage 3's to rule on: adopt into guidelines or an ADR, or file a defect.

@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { validate } from "./cli.ts";
 import { loadModel, type EpicDoc, type Model } from "./lib/model.ts";
 import { patchCommitProblem, patchOwnership, type PatchGrant } from "./lib/patches.ts";
 import { checkPlan } from "./lib/plan.ts";
+import { reconcile } from "./lib/reconcile.ts";
+import { planActive } from "./lib/render.ts";
 import { SchemaSet } from "./lib/schema.ts";
 import { toBlockYaml } from "./lib/yaml.ts";
 
@@ -264,3 +267,165 @@ test("check-plan requires a positive wave and a unique earlier sibling for every
   const earlier = { epic: "EPIC-C", lead: "Lead C", branch: "feat/first", merge_position: 2 };
   expect(check(m, d, { merge_position: 1, siblings: [earlier] })[0]?.message).toContain("merge first");
 }));
+
+function errors(m: Model) {
+  return validate(m.root).filter((finding) => finding.severity === "error");
+}
+
+for (const restore of [true, false]) {
+  test(restore ? "a neighboring rewrite cannot restore a deleted line" : "another correction can insert new text at a deletion", () => fixture((m, c, d) => {
+    appendFileSync(join(m.cdir, VISION.path), "\nKeep this.\nObsolete.\nFollow-up.\n");
+    initialize(m);
+    const revision = correct(m, VISION.path, (s) => s.replace("Obsolete.\n", ""));
+    c.data.scope.patches = [VISION];
+    c.data.closeout = closeout(VISION, revision);
+    d.data.scope.patches = [{ ...VISION, handoff: { from: "C", revision } }];
+    const next = correct(m, VISION.path, (s) => s.replace("Follow-up.", restore
+      ? "Obsolete.\nUpdated follow-up." : "Independent clarification.\nFollow-up."));
+    d.data.closeout = closeout(VISION, next);
+    const findings = check(m, d);
+    if (restore) {
+      expect(findings).toContainEqual(expect.objectContaining({ id: "PLAN-009", message: expect.stringContaining("preserve") }));
+      expect(errors(m)).toContainEqual(expect.objectContaining({ id: "TSK-025", message: expect.stringContaining("preserve") }));
+    } else {
+      expect(findings).toEqual([]);
+      expect(errors(m)).toEqual([]);
+    }
+  }));
+}
+
+test("check-plan rejects concurrent patch claims even when a dependency orders them in the rendered plan", () => fixture((m, c, d) => {
+  c.data.scope.patches = [VISION];
+  d.data.scope.patches = [VISION];
+  d.data.depends_on = ["C"];
+  const findings = check(m, d);
+  expect(errors(m)).toEqual([]);
+  expect(planActive(m).waves.map((wave) => wave.map((epic) => epic.id))).toEqual([["C"], ["D"]]);
+  expect(findings).toContainEqual(expect.objectContaining({ id: "PLAN-009", message: expect.stringContaining(VISION.path) }));
+  const path = join(m.root, "plan.md");
+  const planD = readFileSync(path, "utf8");
+  check(m, c, { merge_position: 1, siblings: [{ epic: "EPIC-D", lead: "Lead D", branch: "feat/second", merge_position: 2 }] });
+  const planC = readFileSync(path, "utf8");
+  writeFileSync(path, "<!-- plan: EPIC-C -->\n" + planC + "\n<!-- plan: EPIC-D -->\n" + planD);
+  expect(checkPlan(m.root, path, schemas).some((f) => f.id === "PLAN-009")).toBe(true);
+  expect(check(m, c, { merge_position: 1, lanes_in_wave: 1, siblings: [] })).toEqual([]);
+}));
+
+test("patch grants collide with another lane's code paths, including globs and the repository root", () => fixture((m, c, d) => {
+  d.data.scope.patches = [VISION];
+  for (const path of [".constitution/product/**", ".", ".constitution/."]) {
+    c.data.scope.paths = [path];
+    expect(check(m, d).some((f) => f.id === "PLAN-009")).toBe(true);
+    expect(errors(m).some((f) => f.id === "TSK-009")).toBe(true);
+    expect(planActive(m).waves).toHaveLength(2);
+  }
+}));
+
+for (const extra of [true, false]) {
+  test(extra ? "active closeout rejects a mixed patch commit" : "active closeout rejects overwritten patch content", () => fixture((m, _c, d) => {
+    initialize(m);
+    if (extra) appendFileSync(join(m.cdir, "product/actors.md"), "\nOutside the grant.\n");
+    const revision = correct(m, VISION.path, (s) => s + "\nAuthorized edit.\n");
+    d.data.scope.patches = [VISION];
+    d.data.closeout = closeout(VISION, revision);
+    if (!extra) correct(m, VISION.path, (s) => s.replace("Authorized edit.", "Unapproved change."));
+    const message = expect.stringContaining(extra ? "actors.md" : "no longer contains");
+    expect(check(m, d)).toContainEqual(expect.objectContaining({ id: "PLAN-009", message }));
+    expect(errors(m)).toContainEqual(expect.objectContaining({ id: "TSK-025", message }));
+    expect(planActive(m).blocked.map((lane) => lane.epic.id)).toEqual(["D"]);
+  }));
+}
+
+for (const mixed of [false, true]) {
+  test(`legacy Stage 3 evidence cannot cover a Product edit ${mixed ? "alongside a correction" : "on its own"}`, () => fixture((m, _c, d) => {
+    initialize(m);
+    const path = "tech-spec/guidelines.md";
+    if (mixed) appendFileSync(join(m.cdir, path), "\nClarify the layout.\n");
+    const revision = correct(m, VISION.path, (s) => s + "\nUnapproved product correction.\n");
+    d.data.scope.tech_spec_patchable = [path];
+    d.data.closeout = { ...closeout(VISION, revision), patches: [], spec_patches: [{ path, summary: "Clarify the layout", commit: revision }] };
+    delete d.data.closeout.patches;
+    expect(check(m, d, { patches: [] })).toContainEqual(expect.objectContaining({ id: "PLAN-009", message: expect.stringContaining(VISION.path) }));
+    expect(errors(m)).toContainEqual(expect.objectContaining({ id: "TSK-025", message: expect.stringContaining(VISION.path) }));
+    commit(m, "Record the legacy reference");
+    const head = git(m, "rev-parse", "HEAD");
+    expect(() => reconcile(m.root)).toThrow("TSK-025");
+    expect(git(m, "rev-parse", "HEAD")).toBe(head);
+    expect(git(m, "status", "--porcelain")).toBe("");
+  }));
+}
+
+test("uncommitted work on the authorized handoff can pass the pre-commit checks", () => fixture((m, c, d) => {
+  transfer(m, c, d);
+  const file = join(m.cdir, VISION.path);
+  appendFileSync(file, "\nIndependent example for the next writer.\n");
+  expect(check(m, d)).toEqual([]);
+  expect(errors(m)).toEqual([]);
+  writeFileSync(file, readFileSync(file, "utf8").replace("First correction.", "Reversed in the worktree."));
+  expect(check(m, d)).toContainEqual(expect.objectContaining({ id: "PLAN-009", message: expect.stringContaining("preserve") }));
+  expect(errors(m)).toContainEqual(expect.objectContaining({ id: "TSK-025", message: expect.stringContaining("preserve") }));
+}));
+
+test("the first correction remains protected through a chain of transfers", () => fixture((m, c, d) => {
+  appendFileSync(join(m.cdir, VISION.path), "\nKeep this.\nObsolete.\nFollow-up.\n");
+  initialize(m);
+  const revision = correct(m, VISION.path, (s) => s.replace("Obsolete.\n", ""));
+  c.data.scope.patches = [VISION];
+  c.data.closeout = closeout(VISION, revision);
+  d.data.scope.patches = [{ ...VISION, handoff: { from: "C", revision } }];
+  const second = correct(m, VISION.path, (s) => s + "\nAnother correction.\n");
+  d.data.closeout = closeout(VISION, second);
+  const e = structuredClone(d);
+  e.fileId = e.data.id = "E";
+  e.path = e.path.replace("EPIC-D", "EPIC-E");
+  e.data.scope.patches = [{ ...VISION, handoff: { from: "D", revision: second } }];
+  e.data.closeout = closeout(VISION, correct(m, VISION.path, (s) => s.replace("Keep this.", "Updated opening.\nObsolete.")));
+  m.epics.push(e);
+  expect(patchOwnership(m).findings).toContainEqual(expect.objectContaining({ message: expect.stringContaining(`preserve the edit at ${revision}`) }));
+}));
+
+test("a closed correction must still be present in the worktree", () => fixture((m, _c, d) => {
+  initialize(m);
+  const revision = correct(m, VISION.path, (s) => s + "\nApproved wording.\n");
+  d.data.scope.patches = [VISION];
+  d.data.closeout = closeout(VISION, revision);
+  expect(check(m, d)).toEqual([]);
+  const file = join(m.cdir, VISION.path);
+  writeFileSync(file, readFileSync(file, "utf8").replace("Approved wording.", "Unapproved wording."));
+  expect(check(m, d)).toContainEqual(expect.objectContaining({ id: "PLAN-009", message: expect.stringContaining("worktree") }));
+  expect(errors(m)).toContainEqual(expect.objectContaining({ id: "TSK-025", message: expect.stringContaining("worktree") }));
+}));
+
+test("a planning patch survives routine status and closeout edits but not an unapproved title change", () => fixture((m, _c, d) => {
+  const path = d.path.replace(/^\.constitution\//, "");
+  const grant: PatchGrant = { ...VISION, stage: "tasks", path };
+  d.data.scope.patches = [grant];
+  writeFileSync(join(m.root, d.path), toBlockYaml(d.data));
+  initialize(m);
+  const revision = correct(m, path, (s) => s.replace("Table of contents", "Document contents"));
+  d.data.name = "Document contents";
+  d.data.tickets[0].status = "in_progress";
+  d.data.closeout = closeout(grant, revision);
+  expect(check(m, d)).toEqual([]);
+  expect(errors(m)).toEqual([]);
+  commit(m, "Record delivery progress");
+  d.data.name = "Another title";
+  expect(check(m, d)).toContainEqual(expect.objectContaining({ id: "PLAN-009", message: expect.stringContaining("worktree") }));
+}));
+
+test("a valid handoff cannot override dependency order or an inconsistent bundle", () => fixture((m, c, d) => {
+  transfer(m, c, d);
+  const path = join(m.root, "plan.md");
+  const sibling = { epic: "EPIC-D", lead: "Lead D", branch: "feat/second", merge_position: 2 };
+  expect(check(m, c, { merge_position: 1, siblings: [sibling] })).toEqual([]);
+  const first = readFileSync(path, "utf8");
+  expect(check(m, d)).toEqual([]);
+  const second = readFileSync(path, "utf8");
+  const bundle = "<!-- plan: EPIC-C -->\n" + first + "\n<!-- plan: EPIC-D -->\n" + second;
+  writeFileSync(path, bundle);
+  expect(checkPlan(m.root, path, schemas)).toEqual([]);
+  writeFileSync(path, bundle.replace("wave: 1", "wave: 2"));
+  expect(checkPlan(m.root, path, schemas).some((f) => f.message.includes("same wave number"))).toBe(true);
+  d.data.depends_on = ["C"];
+  expect(check(m, d)).toContainEqual(expect.objectContaining({ id: "PLAN-009", message: expect.stringContaining("rendered plan") }));
+}), 30000);

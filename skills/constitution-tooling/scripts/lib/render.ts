@@ -95,7 +95,7 @@ function dependencyBlockers(epic: EpicView, byId: Map<string, EpicView>, duplica
   return [...reasons.values()];
 }
 
-export function planActive(m: Model): ActivePlan {
+export function planActive(m: Model, patches = patchOwnership(m)): ActivePlan {
   const completed = new Set<string>();
   const duplicates = new Set<string>();
   const allIds = new Set<string>();
@@ -107,7 +107,6 @@ export function planActive(m: Model): ActivePlan {
     if (!doc.active) completed.add(data.id);
   }
   for (const id of duplicates) completed.delete(id);
-  const patches = patchOwnership(m);
   const patchErrors = new Map<string, string[]>();
   for (const finding of patches.findings) {
     if (finding.severity !== "error") continue;

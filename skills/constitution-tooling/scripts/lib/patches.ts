@@ -1,11 +1,13 @@
 // The same ownership decision drives validation, wave construction, plan checks and reconciliation.
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { CommitRecorder } from "./commit-recorder.ts";
-import { overlaps } from "./glob.ts";
+import { matchesAny, overlaps } from "./glob.ts";
 import { isStageId, STAGE_LAYOUT, type EpicDoc, type Finding, type Model, type StageId } from "./model.ts";
-import { commitParents, isAncestorOf, resolveCommitObject, sameTreeOnPaths } from "./repo.ts";
+import { priorCloseout } from "./partial-closeout.ts";
+import { changedSinceHead, lastSharedCommit, preservesEdit, sourceProblems } from "./patch-history.ts";
+import { commitParents, gitText, isAncestorOf, resolveCommitObject, sameTreeOnPaths } from "./repo.ts";
 import { parseYaml } from "./yaml.ts";
 
 interface PatchTarget {
@@ -31,6 +33,7 @@ interface Claim {
   patch?: CloseoutPatch;
   ambiguous?: boolean;
   released?: boolean;
+  reconciledAt?: string;
 }
 
 interface PatchConflict {
@@ -119,14 +122,6 @@ function fileProblem(m: Model, doc: EpicDoc, path: string, legacyDirectory = fal
     if ((stat.isFile() || (legacyDirectory && stat.isDirectory())) && realpathSync(full) === join(realpathSync(m.cdir), file)) return;
   } catch { /* fall through */ }
   return `name an existing regular file under .constitution/ without symlinks: ${path}`;
-}
-
-function gitText(root: string, ...args: string[]): string {
-  const result = Bun.spawnSync(["git", "--no-optional-locks", ...args], {
-    cwd: root, stdout: "pipe", stderr: "pipe", env: { ...process.env, GIT_NO_LAZY_FETCH: "1" },
-  });
-  if (result.exitCode !== 0) throw new Error(result.stderr.toString().trim());
-  return result.stdout.toString();
 }
 
 function gitFile(root: string, revision: string, path: string): string {
@@ -253,7 +248,25 @@ function collectClaims(m: Model, doc: EpicDoc, report: Report, mapped: boolean):
   }
 
   if (!closeout) return claims;
-  for (const [i, item] of list(closeout.spec_patches).entries()) {
+  const patches = list(closeout.patches);
+  const explicit = patches.filter(applied);
+  const legacy = list(closeout.spec_patches);
+  let prior: ReturnType<typeof priorCloseout>;
+  let problems = new Map<string, string>();
+  try {
+    if (explicit.length || legacy.length) prior = priorCloseout(m, doc);
+    if (!mapped) {
+      const references = legacy.flatMap((item) => {
+        if (!record(item) || typeof item.path !== "string" || typeof item.commit !== "string" || !legacyPath(item.path.replace(PREFIX, ""))) return [];
+        const patch = { path: item.path, commit: item.commit };
+        return prior?.applied(patch) ? [] : [patch];
+      });
+      problems = sourceProblems(m.root, explicit.filter((patch) => !prior?.applied(patch)), references);
+    }
+  } catch (error) {
+    report(doc, "/closeout", `cannot verify patch history: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  for (const [i, item] of legacy.entries()) {
     if (!record(item) || typeof item.path !== "string") continue;
     const path = item.path.replace(PREFIX, "");
     const pointer = `/closeout/spec_patches/${i}`;
@@ -265,12 +278,13 @@ function collectClaims(m: Model, doc: EpicDoc, report: Report, mapped: boolean):
     const problem = fileProblem(m, doc, path);
     if (problem) { report(doc, pointer, problem); continue; }
     if (typeof item.commit === "string" && typeof item.summary === "string") {
+      const problem = problems.get(item.commit);
+      if (problem) report(doc, pointer, problem);
       if (delegatedPin(m, path, item.commit)) report(doc, pointer, `escalate the pinned sidecar ${path} and record approved edits in closeout.patches`);
       if (claim.patch) claim.ambiguous = true;
       claim.patch = { stage: "tech-spec", path, commit: item.commit, summary: item.summary };
     }
   }
-  const patches = list(closeout.patches);
   for (const [i, item] of patches.entries()) {
     const pointer = `/closeout/patches/${i}`;
     if (!applied(item)) { report(doc, pointer, "supply stage, exact path, summary and full patch commit"); continue; }
@@ -281,7 +295,9 @@ function collectClaims(m: Model, doc: EpicDoc, report: Report, mapped: boolean):
     }
     if (claim.patch) report(doc, pointer, `record one correction commit for ${item.path}`);
     claim.patch = item;
-    const problem = patchCommitProblem(m.root, item, claim.grant.approved_by, mapped ? patches.filter(applied) : []);
+    if (prior?.applied(item)) claim.reconciledAt = prior.revision;
+    const problem = patchCommitProblem(m.root, item, claim.grant.approved_by, mapped || claim.reconciledAt ? explicit : [])
+      ?? problems.get(item.commit);
     if (problem) report(doc, pointer, problem);
   }
   for (const { path, grant, patch } of claims.values()) {
@@ -290,37 +306,12 @@ function collectClaims(m: Model, doc: EpicDoc, report: Report, mapped: boolean):
   return claims;
 }
 
-// Compare the predecessor's inserted lines with ranges removed since then. Both are
-// positions in the same file revision, so identical values in other records remain independent.
-const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm;
-
-function preservesEdit(root: string, revision: string, path: string): boolean {
-  const changes = (a: string, b: string) => {
-    const diff = gitText(root, "diff", "--unified=0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff",
-      "--no-textconv", "--no-renames", a, b, "--", ".constitution/" + path);
-    const hunks = [...diff.matchAll(HUNK)];
-    if (diff && !hunks.length) throw new Error(`cannot compare text changes in ${path}`);
-    return hunks;
-  };
-  const later = changes(revision, "HEAD");
-  return changes(revision + "^", revision).every((prior) => {
-    const first = Number(prior[3]);
-    const added = Number(prior[4] ?? 1);
-    return later.every((edit) => {
-      const start = Number(edit[1]);
-      const removed = Number(edit[2] ?? 1);
-      if (!added) return start !== first || removed > 0;
-      return !removed || first + added <= start || start + removed <= first;
-    });
-  });
-}
-
 function transferProblem(root: string, prior: EpicDoc, sources: Claim[], recipient: EpicDoc,
   targets: Claim[], revision: string, last: boolean): string | undefined {
   const path = sources[0]?.path;
   const patches = sources.flatMap((source) => source.patch ? [source.patch] : []);
   if (!path || patches.length !== sources.length || sources.some((s) => s.ambiguous) || !patches.some((p) => p.commit === revision)) {
-    return `handoff must pin the previous writer's recorded ${path} patch commit`;
+    return `handoff.revision must pin the previous writer's recorded ${path} patch commit`;
   }
   if (sources.some((s) => s.grant?.approved_by === "standalone_lead")) return "a standalone assignment cannot transfer to a sibling";
   try {
@@ -347,21 +338,64 @@ function transferProblem(root: string, prior: EpicDoc, sources: Claim[], recipie
     if (!sameTreeOnPaths(root, predecessor, base, files)) {
       return `stale handoff for ${path}. Start from revision ${revision} with the previous edit intact`;
     }
-    if (!first) return;
-    if (last && !edits.some((next) => sameTreeOnPaths(root, next, "HEAD", files))) {
+    const dirty = changedSinceHead(root, path);
+    if (!first && !dirty) return;
+    if (first && last && !edits.some((next) => sameTreeOnPaths(root, next, "HEAD", files))) {
       return `stale handoff for ${path}. HEAD must contain the successor's recorded correction`;
     }
     for (const edit of mapped) {
-      if (!preservesEdit(root, edit.commit, path)) return `the successor's correction to ${path} must preserve the edit at ${revision}`;
+      if (!preservesEdit(root, edit.commit, path, dirty)) return `the successor's correction to ${path} must preserve the edit at ${revision}`;
     }
   } catch (error) {
     return `cannot verify handoff for ${path}: ${error instanceof Error ? error.message : String(error)}`;
   }
 }
 
+/** Rewritten commits must still contain the approved change. Compare the last writer
+ * with HEAD, allowing ordinary status and closeout edits to the epic itself. */
+function retainedProblem(root: string, doc: EpicDoc, claims: Claim[]): string | undefined {
+  const corrections = claims.flatMap(({ grant, patch, reconciledAt }) => grant && patch ? [{ grant, patch, reconciledAt }] : []);
+  if (!corrections.length) return;
+  try {
+    const recorder = new CommitRecorder(root, "HEAD");
+    const mapped = corrections.map(({ patch }) => ({
+      ...patch, commit: recorder.record("closeout.patches", patch.commit, doc.path),
+    }));
+    const lastShared = lastSharedCommit(root, doc, mapped);
+    for (const [i, { grant, patch, reconciledAt }] of corrections.entries()) {
+      const edit = mapped[i];
+      if (!edit) return `cannot map the correction to ${patch.path}`;
+      if (edit.commit !== patch.commit) {
+        const problem = patchCommitProblem(root, edit, grant.approved_by, mapped);
+        if (problem) return problem;
+        if (!equivalentPatch(root, patch, edit.commit)) return `${edit.commit} lacks the approved ${targetKey(patch)} correction at ${patch.commit}`;
+      }
+      if (patch.field && edit.commit !== lastShared) continue;
+      const revision = reconciledAt ?? edit.commit;
+      const epic = patch.path.startsWith("tasks/epics/");
+      const retained = epic
+        ? equivalentPatch(root, { ...edit, commit: revision }, "HEAD")
+        : sameTreeOnPaths(root, revision, "HEAD", [`.constitution/${patch.path}`]);
+      if (!retained) return `HEAD no longer contains the recorded correction to ${targetKey(patch)} at ${patch.commit}`;
+      if (changedSinceHead(root, patch.path)) {
+        const working = readFileSync(join(root, ".constitution", patch.path), "utf8");
+        if (!epic || !isDeepStrictEqual(planningContent(working, patch.path), planningContent(gitFile(root, revision, patch.path), patch.path))) {
+          return `the worktree no longer contains the recorded correction to ${targetKey(patch)} at ${patch.commit}`;
+        }
+      }
+    }
+  } catch (error) {
+    return `cannot verify the recorded correction: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
 function overlapsCode(doc: EpicDoc, path: string): boolean {
-  return list(doc.data?.scope?.paths).some((raw) => typeof raw === "string"
-    && overlaps(posix.normalize(raw), `.constitution/${path}`));
+  return list(doc.data?.scope?.paths).some((raw) => {
+    if (typeof raw !== "string") return false;
+    const scope = posix.normalize(raw).replace(/\/$/, "");
+    const file = `.constitution/${path}`;
+    return scope === "." || overlaps(scope, file) || matchesAny(file, [scope]);
+  });
 }
 
 export function patchOwnership(m: Model, closingEpicIds?: ReadonlySet<string>, options: { mapped?: boolean } = {}): PatchOwnership {
@@ -372,7 +406,10 @@ export function patchOwnership(m: Model, closingEpicIds?: ReadonlySet<string>, o
     invalid.add(doc);
   };
   const docs = m.epics.filter((doc) => doc.data?.id && (doc.active || closingEpicIds?.has(doc.data.id)));
-  const claims = new Map(docs.map((doc) => [doc, collectClaims(m, doc, report, options.mapped === true || closingEpicIds?.has(doc.data.id) === true)]));
+  // Reconciliation checks original commits before mapping. Its proposed archive and
+  // partial closeouts then contain mapped commits that may include a squash.
+  const mapped = options.mapped ?? m.cdir !== join(m.root, ".constitution");
+  const claims = new Map(docs.map((doc) => [doc, collectClaims(m, doc, report, mapped || closingEpicIds?.has(doc.data.id) === true)]));
   const all = (doc: EpicDoc): Claim[] => [...(claims.get(doc)?.values() ?? [])];
   const transfers = docs.flatMap((doc) => {
     const files = new Map<string, { from: string; revision: string }>();
@@ -397,6 +434,14 @@ export function patchOwnership(m: Model, closingEpicIds?: ReadonlySet<string>, o
     const problem = transferProblem(m.root, prior, sources, doc, targets, revision, last);
     if (problem) report(doc, "/scope/patches", problem);
     else verified.push(...sources);
+  }
+  for (const doc of docs) {
+    if (invalid.has(doc)) continue;
+    // transferProblem checks each predecessor against the next writer's base and
+    // verifies preservation through HEAD. Only the final writer must match exactly.
+    const retained = all(doc).filter(({ path }) => !transfers.some((t) => t.from === doc.data.id && t.path === path));
+    const problem = retainedProblem(m.root, doc, retained);
+    if (problem) report(doc, "/closeout/patches", problem);
   }
   // A broken link keeps every writer in the affected chain blocked, regardless of epic file order.
   for (const source of verified) {

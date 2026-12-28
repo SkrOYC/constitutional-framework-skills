@@ -5,6 +5,7 @@ import { join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { layoutFinding, loadModel, type EpicDoc, type Finding, type Model } from "./model.ts";
 import { patchOwnership } from "./patches.ts";
+import { planActive } from "./render.ts";
 import type { SchemaSet } from "./schema.ts";
 import { splitFrontMatter } from "./yaml.ts";
 
@@ -42,9 +43,12 @@ export function checkPlan(root: string, planPath: string, schemas: SchemaSet): F
 function bundleSections(text: string): { id: string; text: string; startsWithFrontMatter: boolean }[] {
   const lines = text.split("\n");
   const starts: { id: string; line: number }[] = [];
-  lines.forEach((l, i) => { const mm = BUNDLE_MARKER.exec(l); if (mm) starts.push({ id: mm[1], line: i }); });
+  for (const [line, text] of lines.entries()) {
+    const id = BUNDLE_MARKER.exec(text)?.[1];
+    if (id) starts.push({ id, line });
+  }
   return starts.map((s, k) => {
-    const body = lines.slice(s.line + 1, k + 1 < starts.length ? starts[k + 1].line : lines.length).join("\n");
+    const body = lines.slice(s.line + 1, starts[k + 1]?.line).join("\n");
     return { id: s.id, text: body, startsWithFrontMatter: body.startsWith("---\n") };
   });
 }
@@ -54,8 +58,15 @@ function bundleChecks(ids: string[], plans: { id: string; data: any }[], err: Er
   const seen = new Set<string>();
   for (const id of ids) { if (seen.has(id)) err("PLAN-007", `${id}: the bundle has more than one plan marked ${id}`); seen.add(id); }
   const byId = new Map(plans.map((p) => [p.id, p.data]));
+  const patchWave = plans.find((p) => Array.isArray(p.data.patches) && p.data.patches.length);
   for (const p of plans) {
     if (typeof p.data.epic === "string" && p.data.epic !== p.id) err("PLAN-007", `${p.id}: the marker says ${p.id} but the front matter's epic is ${p.data.epic}`, "/epic");
+    if (patchWave) {
+      const lanes = lanePositions(p.id, p.data);
+      if (p.data.wave !== patchWave.data.wave || p.data.lanes_in_wave !== ids.length || ids.some((id) => !lanes.has(id))) {
+        err("PLAN-009", `${p.id}: list all lanes in this patch wave and use the same wave number`, "/siblings");
+      }
+    }
     (Array.isArray(p.data.siblings) ? p.data.siblings : []).forEach((s: any, i: number) => {
       if (typeof s?.epic !== "string") return;
       if (s.epic === p.id) err("PLAN-007", `${p.id}: sibling ${s.epic} is this plan itself; siblings are the other lanes`, `/siblings/${i}`);
@@ -117,47 +128,69 @@ interface PatchPlan extends InvocationPlan {
   merge_position?: unknown;
 }
 
+function lanePositions(epic: string, data: PatchPlan): Map<string, unknown> {
+  const positions = new Map<string, unknown>([[epic, data.merge_position]]);
+  const siblings: unknown[] = Array.isArray(data.siblings) ? data.siblings : [];
+  for (const sibling of siblings) {
+    if (sibling && typeof sibling === "object" && "epic" in sibling && typeof sibling.epic === "string" && "merge_position" in sibling) {
+      positions.set(sibling.epic, sibling.merge_position);
+    }
+  }
+  return positions;
+}
+
 function patchChecks(m: Model, doc: EpicDoc, data: PatchPlan, err: Err): void {
   const ownership = patchOwnership(m);
-  const grants = ownership.grants(doc);
+  const positions = lanePositions(`EPIC-${doc.fileId}`, data);
+  const lanes = m.epics.filter((lane) => lane.active && positions.has(`EPIC-${lane.data?.id}`));
   for (const finding of ownership.findings) {
     if (finding.file === doc.path) err("PLAN-009", finding.message, "/patches");
+    else if (lanes.some((lane) => lane.path === finding.file)) err("PLAN-009", `${finding.file}: ${finding.message}`, "/siblings");
   }
   if (!isDeepStrictEqual(data.patches ?? [], doc.data.scope?.patches ?? [])) {
     err("PLAN-009", "copy the approved scope.patches into this plan exactly and revalidate any amendment", "/patches");
   }
-  if (!grants.length) return;
+  if (!lanes.some((lane) => ownership.grants(lane).length)) return;
   const mode = invocationMode(data);
   const siblings: unknown[] = Array.isArray(data.siblings) ? data.siblings : [];
   const standalone = mode === "standalone" && data.planned_by === "self" && data.wave === 0 && data.lanes_in_wave === 1 && !siblings.length;
   const wave = data.planned_by === "wave_lead" && typeof data.wave === "number" && data.wave > 0
     && (mode === "orchestrated" || (mode === "single_epic_wave" && !siblings.length));
   if (!standalone && !wave) err("PLAN-009", "patch grants require an explicit invocation consistent with the approving lead and wave", "/invocation");
-  const positions = new Set([data.merge_position]);
-  const ids = new Set([doc.data.id]);
-  for (const sibling of siblings) {
-    if (!sibling || typeof sibling !== "object" || !("merge_position" in sibling) || !("epic" in sibling)) continue;
-    positions.add(sibling.merge_position);
-    if (typeof sibling.epic === "string") ids.add(sibling.epic.replace(/^EPIC-/, ""));
-  }
   const count = siblings.length + 1;
-  if (data.lanes_in_wave !== count || ids.size !== count || positions.size !== count
-    || [...positions].some((n) => typeof n !== "number" || n < 1 || n > count)) {
+  if (data.lanes_in_wave !== count || lanes.length !== count || positions.size !== count || new Set(positions.values()).size !== count
+    || [...positions.values()].some((n) => typeof n !== "number" || n < 1 || n > count)) {
     err("PLAN-009", "list every lane exactly once with a unique merge position within the wave", "/siblings");
   }
-  for (const [i, { approved_by, handoff }] of grants.entries()) {
-    if ((approved_by === "standalone_lead" && !standalone) || (approved_by === "wave_lead" && !wave)) {
-      err("PLAN-009", `${approved_by} cannot approve a patch for this invocation`, `/patches/${i}/approved_by`);
+  for (const lane of lanes) {
+    const id = `EPIC-${lane.fileId}`;
+    for (const [i, { approved_by, handoff }] of ownership.grants(lane).entries()) {
+      if ((approved_by === "standalone_lead" && !standalone) || (approved_by === "wave_lead" && !wave)) {
+        err("PLAN-009", `${approved_by} cannot approve a patch for ${id} in this invocation`, lane === doc ? `/patches/${i}/approved_by` : "/siblings");
+      }
+      if (!handoff) continue;
+      const from = "EPIC-" + handoff.from;
+      const earlier = positions.get(from);
+      const later = positions.get(id);
+      if (mode !== "orchestrated" || typeof earlier !== "number" || typeof later !== "number" || earlier >= later) {
+        err("PLAN-009", `the handoff from ${from} to ${id} requires ${from} to merge first`, lane === doc ? `/patches/${i}/handoff` : "/siblings");
+      }
     }
-    if (!handoff) continue;
-    const from = "EPIC-" + handoff.from;
-    const prior = siblings.filter((s) => s && typeof s === "object" && "epic" in s && s.epic === from);
-    const [sibling] = prior;
-    if (mode !== "orchestrated" || prior.length !== 1 || !sibling || typeof sibling !== "object"
-      || !("merge_position" in sibling) || typeof sibling.merge_position !== "number" || typeof data.merge_position !== "number"
-      || sibling.merge_position >= data.merge_position) {
-      err("PLAN-009", `the handoff from ${from} requires that sibling to merge first`, `/patches/${i}/handoff`);
+  }
+  if (lanes.length < 2) return;
+  // An ordered pair can pass validate because it belongs to different waves. A plan
+  // listing the pair as siblings is a concurrent assignment, regardless of merge order.
+  for (const [i, lane] of lanes.entries()) {
+    for (const other of lanes.slice(i + 1)) {
+      const conflict = ownership.conflict(lane, other);
+      if (!conflict) continue;
+      err("PLAN-009", `EPIC-${lane.fileId} and EPIC-${other.fileId} both claim ${conflict.path}. Use separate waves or a verified handoff`, "/siblings");
+      return;
     }
+  }
+  const { waves } = planActive(m, ownership);
+  if (!waves.some((group) => lanes.every((lane) => group.some((entry) => entry.doc === lane)))) {
+    err("PLAN-009", "assign patch siblings together only when the rendered plan permits them in the same wave", "/siblings");
   }
 }
 

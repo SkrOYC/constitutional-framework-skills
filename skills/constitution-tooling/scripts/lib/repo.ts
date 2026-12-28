@@ -1,6 +1,6 @@
 // Repository-facing lookups shared by validate, reconcile, and derive: command resolution and lockfile pins.
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { exists, readText, type Model } from "./model.ts";
 
 // A compound command resolves only when every segment joined by &&, || or ; resolves, and every script
@@ -134,6 +134,13 @@ function gitRun(root: string, args: string[], stdin?: string): GitRun {
   return { status: result.exitCode ?? 1, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
 }
 
+/** Read local Git output without changing the index or fetching missing objects. */
+export function gitText(root: string, ...args: string[]): string {
+  const result = gitRun(root, args);
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim()}`);
+  return result.stdout;
+}
+
 /** Full object id of the commit `sha` names, or null when no such commit exists locally or it is not a commit id. */
 export function resolveCommitId(root: string, sha: string): string | null {
   if (!looksLikeCommitId(sha)) return null;
@@ -236,11 +243,11 @@ export function commitsSinceMergeBase(root: string, original: string, branch: st
   });
 }
 
-/** Repository-root-relative paths changed by a commit. */
+/** Paths relative to the selected project, including changes outside a nested --root. */
 export function commitFiles(root: string, sha: string): string[] {
-  const result = gitRun(root, ["diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "--no-renames", sha]);
-  if (result.status !== 0) throw new Error(`git diff-tree ${sha} failed: ${result.stderr.trim()}`);
-  return result.stdout.split("\n").map((line) => line.trim()).filter(Boolean);
+  const prefix = gitText(root, "rev-parse", "--show-prefix").replace(/\n$/, "");
+  const names = gitText(root, "diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "--no-renames", "--no-relative", "-z", sha);
+  return names.split("\0").filter(Boolean).map((name) => posix.relative(prefix, name));
 }
 
 /** Parent object ids of a commit, empty for a root commit. */
