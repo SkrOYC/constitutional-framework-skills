@@ -134,13 +134,15 @@ export class CommitRecorder {
       this.mappings.push({ record, from: full, to: patchMatch, method: "patch-id" });
       return patchMatch;
     }
-    if (subjectMatches.length === 1 && subjectMatches[0]) {
+    // A squash can retain the original subject. Its verified lane tree accounts
+    // for the code and closeout files that an ordinary subject match cannot.
+    const squashMatch = this.squashCounterpart(full, epicFile);
+    if (subjectMatches.length === 1 && subjectMatches[0] && subjectMatches[0] !== squashMatch) {
       const mapped = subjectMatches[0];
       this.known.set(full, { mapped, method: "subject" });
       this.mappings.push({ record, from: full, to: mapped, method: "subject" });
       return mapped;
     }
-    const squashMatch = this.squashCounterpart(full, epicFile);
     if (squashMatch) {
       this.known.set(full, { mapped: squashMatch, method: "squash" });
       this.mappings.push({ record, from: full, to: squashMatch, method: "squash" });

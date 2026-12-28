@@ -429,3 +429,115 @@ test("a valid handoff cannot override dependency order or an inconsistent bundle
   d.data.depends_on = ["C"];
   expect(check(m, d)).toContainEqual(expect.objectContaining({ id: "PLAN-009", message: expect.stringContaining("rendered plan") }));
 }), 30000);
+
+test("a legacy abbreviation and an explicit grant can document two approved files in one commit", () => fixture((m, _c, d) => {
+  initialize(m);
+  const path = "tech-spec/guidelines.md";
+  appendFileSync(join(m.cdir, path), "\nApproved technical clarification.\n");
+  const revision = correct(m, VISION.path, (s) => s + "\nApproved name.\n");
+  d.data.scope.patches = [VISION];
+  d.data.scope.tech_spec_patchable = [path];
+  d.data.closeout = { ...closeout(VISION, revision), spec_patches: [{ path, summary: "Technical clarification", commit: revision.slice(0, 12) }] };
+  expect(check(m, d)).toEqual([]);
+  expect(errors(m)).toEqual([]);
+}));
+
+for (const restore of [true, false]) {
+  test(`a replacement hunk ${restore ? "protects its deleted lines" : "permits unrelated adjacent text"}`, () => fixture((m, c, d) => {
+    appendFileSync(join(m.cdir, VISION.path), "\nKeep this.\nObsolete.\nFollow-up.\n");
+    initialize(m);
+    const revision = correct(m, VISION.path, (s) => s.replace("Obsolete.\nFollow-up.", "Edited follow-up."));
+    c.data.scope.patches = [VISION];
+    c.data.closeout = closeout(VISION, revision);
+    d.data.scope.patches = [{ ...VISION, handoff: { from: "C", revision } }];
+    const text = restore ? "Obsolete." : "A new clarification.";
+    d.data.closeout = closeout(VISION, correct(m, VISION.path, (s) => s.replace("Edited follow-up.", text + "\nEdited follow-up.")));
+    const findings = check(m, d);
+    if (restore) {
+      expect(findings).toContainEqual(expect.objectContaining({ id: "PLAN-009", message: expect.stringContaining("preserve") }));
+      expect(errors(m)).toContainEqual(expect.objectContaining({ id: "TSK-025", message: expect.stringContaining("preserve") }));
+    } else {
+      expect(findings).toEqual([]);
+      expect(errors(m)).toEqual([]);
+    }
+  }));
+}
+
+for (const kind of ["legacy merge", "legacy subject", "explicit subject"] as const) {
+  for (const extra of [true, false]) {
+    test(`${kind} ${extra ? "rejects a different stage's edit" : "accepts the approved correction"}`, () => fixture((m, _c, d) => {
+      initialize(m);
+      const path = kind === "explicit subject" ? VISION.path : "tech-spec/guidelines.md";
+      const unrelated = kind === "explicit subject" ? "architecture/strategy.md" : VISION.path;
+      const subject = "Clarify the example";
+      const file = join(m.cdir, path);
+      const approved = readFileSync(file, "utf8") + "\nApproved correction.\n";
+      git(m, "checkout", "-qb", "feat/fixture");
+      if (kind === "legacy merge" && extra) appendFileSync(join(m.cdir, unrelated), "\nUnexpected change.\n");
+      else writeFileSync(file, approved);
+      const original = commit(m, subject);
+      git(m, "checkout", "-q", "main");
+      let revision = original;
+      if (kind === "legacy merge") {
+        git(m, "merge", "--no-ff", "-m", "Integrate the lane", "feat/fixture");
+        revision = git(m, "rev-parse", "HEAD");
+      } else {
+        // Change the base so even the valid counterpart needs the subject fallback.
+        correct(m, path, (s) => s + "\nInterim wording.\n");
+        if (kind === "explicit subject" || !extra) writeFileSync(file, approved);
+        if (extra) appendFileSync(join(m.cdir, unrelated), "\nUnexpected change.\n");
+        commit(m, subject);
+      }
+      if (kind === "explicit subject") {
+        d.data.scope.patches = [VISION];
+        d.data.closeout = closeout(VISION, revision);
+      } else {
+        d.data.scope.tech_spec_patchable = [path];
+        d.data.closeout = { ...closeout(VISION, revision), spec_patches: [{ path, summary: subject, commit: revision }] };
+        delete d.data.closeout.patches;
+      }
+      const findings = check(m, d, { patches: d.data.scope.patches ?? [] });
+      const head = commit(m, "Record the closeout");
+      if (extra) {
+        expect(findings).toContainEqual(expect.objectContaining({ id: "PLAN-009", message: expect.stringContaining(unrelated) }));
+        expect(errors(m)).toContainEqual(expect.objectContaining({ id: "TSK-025", message: expect.stringContaining(unrelated) }));
+        expect(() => reconcile(m.root)).toThrow("TSK-025");
+        expect(git(m, "rev-parse", "HEAD")).toBe(head);
+        expect(git(m, "status", "--porcelain")).toBe("");
+      } else {
+        expect(findings).toEqual([]);
+        expect(errors(m)).toEqual([]);
+        const result = reconcile(m.root);
+        expect(result.versions).toHaveProperty(kind === "explicit subject" ? "product" : "tech-spec");
+        if (kind !== "legacy merge") expect(result.commitMappings[0]?.method).toBe("subject");
+      }
+    }), 30000);
+  }
+}
+
+for (const authorized of [true, false]) {
+  test(`a legacy squash ${authorized ? "can carry another approved patch with its original subject" : "cannot conceal an unapproved Product edit"}`, () => fixture((m, _c, d) => {
+    initialize(m);
+    git(m, "checkout", "-qb", "feat/fixture");
+    const path = "tech-spec/guidelines.md";
+    const legacy = correct(m, path, (s) => s + "\nClarification.\n");
+    const product = correct(m, VISION.path, (s) => s + "\nProduct change.\n");
+    d.data.scope.tech_spec_patchable = [path];
+    if (authorized) d.data.scope.patches = [VISION];
+    d.data.closeout = { ...closeout(VISION, product), spec_patches: [{ path, summary: "Technical clarification", commit: legacy }] };
+    if (!authorized) delete d.data.closeout.patches;
+    writeFileSync(join(m.root, d.path), toBlockYaml(d.data));
+    writeFileSync(join(m.root, "src/core/toc.ts"), "export const toc = [];\n");
+    commit(m, "Record the closeout");
+    git(m, "checkout", "-q", "main");
+    git(m, "merge", "--squash", "-q", "feat/fixture");
+    commit(m, authorized ? "Correct " + VISION.path : "Complete the epic");
+    if (authorized) {
+      expect(errors(m)).toEqual([]);
+      expect(reconcile(m.root).versions).toMatchObject({ product: "v0.1.1", "tech-spec": "v0.0.3" });
+    } else {
+      expect(errors(m)).toContainEqual(expect.objectContaining({ id: "TSK-025", message: expect.stringContaining(VISION.path) }));
+      expect(() => reconcile(m.root)).toThrow("TSK-025");
+    }
+  }), 30000);
+}

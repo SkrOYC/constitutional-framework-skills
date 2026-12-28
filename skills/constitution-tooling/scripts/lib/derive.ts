@@ -25,7 +25,7 @@ interface LayoutRow {
 }
 
 /** DRV-002 only. The caller writes the updated guidelines and records the changes in its own Stage 3 entry. */
-export function deriveLayout(m: Model, write: boolean): { findings: DeriveFinding[]; changes: string[] } {
+export function deriveLayout(m: Model, write: boolean, pathExists: (path: string) => boolean = (path) => exists(m, path)): { findings: DeriveFinding[]; changes: string[] } {
   const findings: DeriveFinding[] = [];
   const changes: string[] = [];
   const guidelines = m.guidelines;
@@ -33,7 +33,7 @@ export function deriveLayout(m: Model, write: boolean): { findings: DeriveFindin
   const rows: LayoutRow[] = guidelines.data?.layout ?? [];
   for (const [i, row] of rows.entries()) {
     if (typeof row.generated_by === "string" && row.generated_by.trim()) continue;
-    const present = exists(m, row.path);
+    const present = pathExists(row.path);
     if (present === (row.exists !== false)) continue;
     const message = present
       ? `layout path ${row.path} exists but is marked exists: false`

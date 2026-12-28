@@ -1,8 +1,9 @@
 // History shared by active patch checks and reconciliation. Source commits are bounded even
 // when a later squash combines their corrections with code and closeout records.
+import { CommitRecorder, type ReconcileCommitMapping } from "./commit-recorder.ts";
 import type { EpicDoc } from "./model.ts";
 import type { CloseoutPatch } from "./patches.ts";
-import { commitFiles, commitParents, gitText, isAncestorOf, resolveCommitObject, sameTreeOnPaths } from "./repo.ts";
+import { commitFiles, commitParents, gitText, isAncestorOf, sameTreeOnPaths } from "./repo.ts";
 
 interface SourcePatch {
   path: string;
@@ -11,23 +12,69 @@ interface SourcePatch {
 
 const CROSS_STAGE = /^\.constitution\/(?:constitution\.yaml$|(?:product|architecture|tasks)\/)/;
 
+/** A legacy reference may identify a merge. Plain diff-tree omits the changes a
+ * merge introduced to its first parent, so compare those trees explicitly. */
+function changedFiles(root: string, revision: string): string[] {
+  const [first, second] = commitParents(root, revision);
+  if (!first || !second) return commitFiles(root, revision);
+  return gitText(root, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--relative", "--name-only", "-z",
+    first, revision, "--", ".constitution").split("\0").filter(Boolean);
+}
+
 /** Original corrections may share a commit only with other recorded corrections. Legacy
  * references can also point at code or be unavailable, but cannot authorize another stage. */
-export function sourceProblems(root: string, patches: CloseoutPatch[], legacy: SourcePatch[]): Map<string, string> {
+export function sourceProblems(root: string, doc: EpicDoc, patches: CloseoutPatch[], legacy: SourcePatch[]): Map<string, string> {
   const targets = new Map<string, Set<string>>();
   const typed = new Set(patches.map((patch) => patch.commit));
   const problems = new Map<string, string>();
+  const mappings: ReconcileCommitMapping[] = [];
+  const recorder = new CommitRecorder(root, "HEAD", mappings);
+  const squashes = new Map<string, Set<string>>();
   for (const { path, commit } of [...patches, ...legacy]) {
     const paths = targets.get(commit) ?? new Set<string>();
     paths.add(".constitution/" + path.replace(/^\.constitution\//, ""));
     targets.set(commit, paths);
   }
   for (const [commit, paths] of targets) {
-    const explicit = typed.has(commit);
-    const revision = explicit ? commit : resolveCommitObject(root, commit);
-    if (!revision) continue;
-    const extra = commitFiles(root, revision).find((file) => !paths.has(file) && (explicit || CROSS_STAGE.test(file)));
-    if (extra) problems.set(commit, `${commit} also changes ${extra}. Commit the recorded corrections separately`);
+    const unexpected = (file: string) => !paths.has(file) && (typed.has(commit) || CROSS_STAGE.test(file));
+    const original = changedFiles(root, commit);
+    const extra = original.find(unexpected);
+    if (extra) {
+      problems.set(commit, `${commit} also changes ${extra}. Commit the recorded corrections separately`);
+      continue;
+    }
+    const counterpart = recorder.record("closeout", commit, doc.path);
+    if (counterpart === commit) continue;
+    const squashed = mappings.some((mapping) => mapping.from === commit && mapping.method === "squash");
+    const changed = changedFiles(root, counterpart);
+    if (squashed) {
+      const allowed = squashes.get(counterpart) ?? new Set([doc.path]);
+      for (const path of paths) allowed.add(path);
+      squashes.set(counterpart, allowed);
+    } else {
+      const extra = changed.find(unexpected);
+      if (extra) {
+        problems.set(commit, `${counterpart} also changes ${extra}. Verify the counterpart of ${commit}`);
+        continue;
+      }
+    }
+    // Legacy references to code carry no assertion about the technical record's
+    // contents. When the record was actually edited, verify that edit after mapping.
+    for (const file of paths) {
+      if (file.startsWith(".constitution/tech-spec/") && original.includes(file)
+        && (!changed.includes(file) || !sameTreeOnPaths(root, commit, counterpart, [file]))) {
+        problems.set(commit, `${counterpart} lacks the approved correction to ${file} at ${commit}`);
+      }
+    }
+  }
+  // A verified squash can include implementation and delivery work. Other stages
+  // still need grants whose source commits map to this same squash.
+  for (const [counterpart, allowed] of squashes) {
+    const extra = commitFiles(root, counterpart).find((file) => CROSS_STAGE.test(file) && !allowed.has(file));
+    if (!extra) continue;
+    for (const { from, to } of mappings) {
+      if (to === counterpart) problems.set(from, `${counterpart} also changes ${extra}. Record the approved correction before merging`);
+    }
   }
   return problems;
 }
@@ -80,9 +127,9 @@ export function preservesEdit(root: string, revision: string, path: string, dirt
   if (dirty) later.push(...changes(root, path, revision));
   return changes(root, path, revision + "^", revision).every(({ after, removed }) =>
     later.every(({ before, added }) => {
-      if (after.start === after.end) {
-        return before.start > after.start || before.end < after.start || !added.some((line) => removed.has(line));
-      }
-      return before.start === before.end || after.end <= before.start || before.end <= after.start;
+      if (before.start > after.end || before.end < after.start) return true;
+      // A replacement can both insert protected lines and remove obsolete ones.
+      if (added.some((line) => removed.has(line))) return false;
+      return after.start === after.end || before.start === before.end || after.end <= before.start || before.end <= after.start;
     }));
 }

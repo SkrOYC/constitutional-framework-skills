@@ -80,6 +80,7 @@ function patch({ stage, path, field }: PatchGrant, commit: string): CloseoutPatc
 
 interface CloseoutOptions {
   legacy?: { path: string; summary: string; commit: string }[];
+  techChanges?: string[];
   referrals?: boolean;
   partial?: boolean;
 }
@@ -99,7 +100,8 @@ function close(root: string, id: "D" | "E", grants: PatchGrant[], patches: Close
   const closeout = {
     tickets_completed: opts.partial ? [] : [`FIX-${id}001`], tickets_deferred: [], points_completed: opts.partial ? 0 : 3,
     spec_patches: legacy, ...(patches.length ? { patches } : {}),
-    changelog_entries: opts.referrals ? [{ directory: "architecture", type: "changed", text: "Review module boundaries" }] : [],
+    changelog_entries: opts.referrals ? [{ directory: "architecture", type: "changed", text: "Review module boundaries" }]
+      : (opts.techChanges ?? []).map((text) => ({ directory: "tech-spec", type: "changed", text })),
     routed_upstream: opts.referrals ? [{ stage: "product", item: "Consider a new audience" }] : [],
     candidate_terms: [], follow_ups: [], settled: [],
   };
@@ -237,18 +239,83 @@ for (const stage of ["product", "tech-spec"] as const) {
   }));
 }
 
-test("completion retains a partial legacy correction without repeating its Stage 3 entry", () => fixture((root) => {
-  appendFileSync(pathIn(root, GUIDELINES), "\nClarify the operator.\n");
-  const revision = commit(root, "Clarify the operator");
-  const legacy = [{ path: `.constitution/${GUIDELINES}`, commit: revision, summary: "Clarify the operator" }];
-  close(root, "D", [], [], { partial: true, legacy });
-  expect(reconcile(root, { date: DATE }).versions).toEqual({ "tech-spec": "v0.0.3", tasks: "v0.0.3" });
-  const log = read(root, "tech-spec/changelog.yaml");
-  close(root, "D", [], [], { legacy });
-  expect(reconcile(root, { date: DATE }).versions).toEqual({ tasks: "v0.0.4" });
-  expect(read(root, "tech-spec/changelog.yaml")).toBe(log);
-  expect(read(root, "tasks/completed/EPIC-D-toc.yaml")).toContain(revision);
-}));
+for (const path of [`.constitution/${GUIDELINES}`, GUIDELINES]) {
+  test(`completion retains the legacy correction at ${path} without repeating its Stage 3 entry`, () => fixture((root) => {
+    appendFileSync(pathIn(root, GUIDELINES), "\nClarify the operator.\n");
+    const revision = commit(root, "Clarify the operator");
+    const evidence = { path: `.constitution/${GUIDELINES}`, commit: revision, summary: "Clarify the operator" };
+    close(root, "D", [], [], { partial: true, legacy: [evidence] });
+    expect(reconcile(root, { date: DATE }).versions).toEqual({ "tech-spec": "v0.0.3", tasks: "v0.0.3" });
+    const log = read(root, "tech-spec/changelog.yaml");
+    close(root, "D", [], [], { legacy: [{ ...evidence, path }] });
+    expect(reconcile(root, { date: DATE }).versions).toEqual({ tasks: "v0.0.4" });
+    expect(read(root, "tech-spec/changelog.yaml")).toBe(log);
+    expect(read(root, "tasks/completed/EPIC-D-toc.yaml")).toContain(revision);
+  }));
+}
+
+for (const extra of [false, true]) {
+  test(`completion ${extra ? "adds a new Stage 3 entry once" : "leaves the Stage 3 changelog unchanged"} when a prior entry is retained`, () => fixture((root) => {
+    const correction = grant("tech-spec", GUIDELINES);
+    drift(root);
+    appendFileSync(pathIn(root, GUIDELINES), "\nReviewed note.\n");
+    const evidence = patch(correction, commit(root, "Correct the guidelines"));
+    const previous = "Clarify the command invocation.";
+    const next = "Describe the new command.";
+    close(root, "D", [correction], [evidence], { partial: true, techChanges: [previous] });
+    reconcile(root, { date: DATE });
+    close(root, "D", [correction], [evidence], { techChanges: extra ? [previous, next] : [previous] });
+    const result = reconcile(root, { date: DATE });
+    expect(result.versions["tech-spec"]).toBe(extra ? "v0.0.4" : undefined);
+    const log = loadModel(root).changelogs["tech-spec"]?.data.entries;
+    expect(log[extra ? 1 : 0].changed).toContain(previous);
+    if (extra) expect(log[0].changed).toEqual([next]);
+  }));
+}
+
+for (const trigger of ["standalone", "folded"] as const) {
+  test(`a later ${trigger} layout derivation preserves an active partial correction`, () => fixture((root) => {
+    const correction = grant("tech-spec", GUIDELINES);
+    drift(root);
+    appendFileSync(pathIn(root, GUIDELINES), "\nReviewed note.\n");
+    const evidence = patch(correction, commit(root, "Correct the guidelines"));
+    close(root, "D", [correction], [evidence], { partial: true });
+    reconcile(root, { date: DATE });
+    writeFileSync(join(root, "future"), "The planned library.\n");
+    commit(root, "Create the planned file");
+    if (trigger === "folded") {
+      const stack = grant("tech-spec", "tech-spec/stack.yaml");
+      appendFileSync(pathIn(root, stack.path), "\n# Describe the selected tools.\n");
+      close(root, "E", [stack], [patch(stack, commit(root, "Clarify the stack"))]);
+    } else close(root, "E", [], []);
+    reconcile(root, { date: DATE, epics: ["E"] });
+    const derived = derive(root, { write: true, date: DATE });
+    expect(derived.version).toBe(trigger === "standalone" ? "v0.0.4" : null);
+    expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+    if (derived.written.length) commit(root, "Update the layout");
+    expect(read(root, GUIDELINES)).toContain("Reviewed note.");
+    expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+
+    replace(root, GUIDELINES, "Reviewed note.", "Unapproved replacement.");
+    expect(validate(root).some((finding) => finding.id === "TSK-025")).toBe(true);
+    replace(root, GUIDELINES, "Unapproved replacement.", "Reviewed note.");
+    if (trigger === "standalone") {
+      replace(root, GUIDELINES, "Planned library", "Unapproved purpose");
+      commit(root, "Overwrite a layout description");
+      expect(validate(root).some((finding) => finding.id === "TSK-025")).toBe(true);
+      replace(root, GUIDELINES, "Unapproved purpose", "Planned library");
+      commit(root, "Restore the approved description");
+    } else {
+      rmSync(join(root, "future"));
+      commit(root, "Remove the planned file after the layout update");
+      expect(derive(root).findings.some((finding) => finding.id === "DRV-002")).toBe(true);
+      expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+    }
+    close(root, "D", [correction], [evidence]);
+    expect(reconcile(root, { date: DATE }).versions).toEqual({ tasks: "v0.0.5" });
+    expect(read(root, "tasks/completed/EPIC-D-toc.yaml")).toContain(evidence.commit);
+  }), 60000);
+}
 
 test("completing a partial closeout records only the newly applied correction", () => fixture((root) => {
   const first = grant("product", VISION);

@@ -531,8 +531,9 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
     delete d.decisions;
     // 4. changelog entries and routing
     for (const ce of co.changelog_entries ?? []) {
-      if (ce.directory === "tech-spec" || ce.directory === "tasks") add(ce.directory, ce.type, ce.text);
-      else result.routed.push({ stage: ce.directory, item: ce.text, from: id });
+      if (ce.directory === "tech-spec" || ce.directory === "tasks") {
+        if (!prior?.recordedChange(ce)) add(ce.directory, ce.type, ce.text);
+      } else result.routed.push({ stage: ce.directory, item: ce.text, from: id });
     }
     for (const [i, sp] of (co.spec_patches ?? []).entries()) {
       if (typeof sp?.commit === "string") sp.commit = commits.record(`${e.path} closeout.spec_patches[${i}].commit`, sp.commit, e.path);

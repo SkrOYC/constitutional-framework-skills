@@ -143,9 +143,10 @@ function patchChecks(m: Model, doc: EpicDoc, data: PatchPlan, err: Err): void {
   const ownership = patchOwnership(m);
   const positions = lanePositions(`EPIC-${doc.fileId}`, data);
   const lanes = m.epics.filter((lane) => lane.active && positions.has(`EPIC-${lane.data?.id}`));
-  for (const finding of ownership.findings) {
+  const invalid = ownership.findings.filter((finding) => lanes.some((lane) => lane.path === finding.file));
+  for (const finding of invalid) {
     if (finding.file === doc.path) err("PLAN-009", finding.message, "/patches");
-    else if (lanes.some((lane) => lane.path === finding.file)) err("PLAN-009", `${finding.file}: ${finding.message}`, "/siblings");
+    else err("PLAN-009", `${finding.file}: ${finding.message}`, "/siblings");
   }
   if (!isDeepStrictEqual(data.patches ?? [], doc.data.scope?.patches ?? [])) {
     err("PLAN-009", "copy the approved scope.patches into this plan exactly and revalidate any amendment", "/patches");
@@ -177,7 +178,7 @@ function patchChecks(m: Model, doc: EpicDoc, data: PatchPlan, err: Err): void {
       }
     }
   }
-  if (lanes.length < 2) return;
+  if (invalid.length || lanes.length < 2) return;
   // An ordered pair can pass validate because it belongs to different waves. A plan
   // listing the pair as siblings is a concurrent assignment, regardless of merge order.
   for (const [i, lane] of lanes.entries()) {

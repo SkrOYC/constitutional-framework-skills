@@ -1,8 +1,10 @@
+import { posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { deriveLayout } from "./derive.ts";
 import type { EpicDoc, Model } from "./model.ts";
 import type { CloseoutPatch } from "./patches.ts";
 import { commitFiles, gitText, looksLikeCommitId } from "./repo.ts";
-import { parseYaml } from "./yaml.ts";
+import { parseYaml, splitFrontMatter } from "./yaml.ts";
 
 type PatchEvidence = Pick<CloseoutPatch, "path" | "commit"> & Partial<Pick<CloseoutPatch, "stage" | "field">>;
 
@@ -10,10 +12,35 @@ interface AppliedCloseout {
   revision: string;
   unchanged: boolean;
   applied(patch: PatchEvidence): boolean;
+  recordedChange(entry: unknown): boolean;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const LEGACY_PREFIX = /^\.constitution\//;
+const GUIDELINES = ".constitution/tech-spec/guidelines.md";
+
+function pathsAtLayoutUpdate(root: string, layout: unknown[]): (path: string) => boolean {
+  const revision = gitText(root, "log", "-1", "--format=%H", "--", GUIDELINES).trim();
+  const paths = layout.flatMap((row) => record(row) && typeof row.path === "string" ? [row.path] : []);
+  // Include tree entries as well as files when layout paths are nested inside each other.
+  const names = gitText(root, "--literal-pathspecs", "ls-tree", "-t", "-z", "--name-only", revision, "--", ...paths);
+  const present = new Set(names.split("\0"));
+  present.add(".");
+  return (path) => present.has(posix.normalize(path).replace(/\/$/, ""));
+}
+
+/** Replay DRV-002 on a private copy. A committed layout describes the tree at its last update,
+ * even if later work has created or removed another planned path. */
+export function derivedGuidelines(m: Model, before: string, after: string, source: "HEAD" | "worktree"): boolean {
+  const previous = splitFrontMatter(before, GUIDELINES);
+  const current = splitFrontMatter(after, GUIDELINES);
+  if (!record(previous.data) || !Array.isArray(previous.data.layout) || previous.body !== current.body) return false;
+  const pathExists = source === "HEAD" ? pathsAtLayoutUpdate(m.root, previous.data.layout) : undefined;
+  const replay = deriveLayout({ ...m, guidelines: { path: GUIDELINES, ...previous } }, true, pathExists);
+  return replay.changes.length > 0 && isDeepStrictEqual(previous.data, current.data);
 }
 
 /** Find the committed partial closeout even if later ticket updates replaced its generated actuals. */
@@ -44,9 +71,16 @@ export function priorCloseout(m: Model, doc: EpicDoc): AppliedCloseout | undefin
       revision,
       unchanged: isDeepStrictEqual(closeout, doc.data.closeout),
       applied(patch) {
-        const records = patch.stage ? closeout.patches : closeout.spec_patches;
-        return Array.isArray(records) && records.some((item) => record(item)
+        if (patch.stage === undefined) {
+          const path = patch.path.replace(LEGACY_PREFIX, "");
+          return Array.isArray(closeout.spec_patches) && closeout.spec_patches.some((item) => record(item)
+            && typeof item.path === "string" && item.path.replace(LEGACY_PREFIX, "") === path && item.commit === patch.commit);
+        }
+        return Array.isArray(closeout.patches) && closeout.patches.some((item) => record(item)
           && item.stage === patch.stage && item.field === patch.field && item.path === patch.path && item.commit === patch.commit);
+      },
+      recordedChange(entry) {
+        return Array.isArray(closeout.changelog_entries) && closeout.changelog_entries.some((prior) => isDeepStrictEqual(prior, entry));
       },
     };
   }
