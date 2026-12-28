@@ -165,6 +165,8 @@ bunx skillprism@0.6.0 add SkrOYC/constitutional-framework-skills \
 
 Leave every other skill in those directories alone. `add` writes only the skills from this source.
 
+For an upgrade from the former 14-skill catalog, inspect prior source ownership and report stale names or resources. Overwriting a skill can leave retired files in place. Preserve unrelated or modified skills and obtain authorization before removing obsolete copies.
+
 To confirm, run:
 
 ```bash

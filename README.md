@@ -69,7 +69,9 @@ Update custom prompts, automation, and explicit skill paths. The three renamed s
 - `audit-improvements` becomes `constitution-audit`.
 - `upgrading-constitution-repos` becomes `upgrading-constitution`.
 
-Historical report names remain valid. Use the full catalog when adopting these changes. Check for obsolete installed copies. Verify their source and preserve unrelated or locally modified skills before removing anything.
+Historical report names remain valid. Upgrade all participating agents together. With skillprism 0.6.0, overwriting a catalog can leave retired names and resources in place. An obsolete overview can survive inside a skill that kept its name.
+
+For a project upgrade, inventory each harness with `bunx skillprism@0.6.0 list --target project` and the version pin in [Build and verify](#build-and-verify). Check each installation's source and preserve local changes. Rehearse a clean installation in an isolated project before replacing confirmed framework copies. If removal is authorized, name only the verified framework skills and the intended harness and scope. Preserve unrelated skills and verify the final catalog against the reviewed revision.
 
 The structured project schema remains version 2. Upgrade every participating agent and tool before using explicit stage patch grants. Earlier schema readers reject the additional fields. For unmodified projects, the legacy Stage 3 lists remain valid. Use [execution records](skills/constitution-tooling/references/execution.md.j2) for authority, ordered transfers, and closeout evidence. Use [record ownership](skills/constitution-tooling/references/records.md) for stage boundaries and certainty.
 
