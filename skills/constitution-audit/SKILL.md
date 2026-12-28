@@ -36,7 +36,9 @@ Honor the requested revision, scope, resource limits, and stopping point. Depth 
 
 Handle small checks directly. For substantive independent questions, assign fresh agents within host limits. Tell each to load `constitution-audit` by name or its installed path for a read-only investigation. Include the question, revision, source pointers, owner decisions, constraints, exclusions, evidence needed, and stop condition. Require findings and evidence back to you. Prohibit project execution, edits, secret disclosure, commits, pushes, and further delegation.
 
-If you receive such an assignment, return only your findings, sources, and coverage limits to the auditor. Leave validation of the combined findings, writing, and handoff to the auditor.
+{% if harness.id == "gemini-app" %}Before delegation, use `skills/user/` in the assigned workspace as `<skills-root>` for managed skills, or the absolute `dist/gemini-app/` directory for a rendered checkout. For managed skills, retrieve `references/gemini-app.md` from `user:constitution-tooling` with `get_skill_resources`. Read `<skills-root>/constitution-tooling/references/gemini-app.md` and provide its pinned independent checkout setup in each fresh generalist's brief. Permit the checkout and framework rendering needed for setup, while prohibiting execution of project code and changes to the target project.
+
+{% endif %}If you receive such an assignment, return only your findings, sources, and coverage limits to the auditor. Leave validation of the combined findings, writing, and handoff to the auditor.
 
 ## Establish what the project requires
 
