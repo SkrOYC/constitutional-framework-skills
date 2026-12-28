@@ -16,7 +16,7 @@ Map the client, service, and any downstream owner of protected data. Where acces
 
 ## Decide when a retry is safe
 
-Classify the [intended effect](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2). Repeating a read-only search needs no duplicate suppression. If transient failures justify retries, cap attempts within the caller's deadline and stagger retries to avoid amplifying overload. Check attempt counts and elapsed time with a slow dependency. See [Timeouts, retries, and backoff with jitter](https://builder.aws.com/content/3EumjoZascWd1oZiEgL8ORlv3qE/timeouts-retries-and-backoff-with-jitter).
+Classify the [intended effect](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) and check for [side effects](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.1). A read-only search needs no duplicate suppression if a retry can't trigger a second charge or repeat another consequential effect. If transient failures justify retries, cap attempts within the caller's deadline and stagger retries to avoid amplifying overload. Check attempt counts and elapsed time with a slow dependency. See [Timeouts, retries, and backoff with jitter](https://builder.aws.com/content/3EumjoZascWd1oZiEgL8ORlv3qE/timeouts-retries-and-backoff-with-jitter).
 
 A timeout can hide a completed charge. Before resubmitting, establish that the operation didn't take effect or that repetition is safe. If another service owns the effect, verify its retry guarantee. When the outcome remains uncertain and repetition can cause harm, reconcile it with that service first.
 

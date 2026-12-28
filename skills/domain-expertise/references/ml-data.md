@@ -20,6 +20,10 @@ If several consumers need a shared pipeline, establish any missing steps with a 
 
 For replay, record the input snapshot, cutoff, transformation revision, any model version, and expected output. If [retries can repeat writes](https://docs.cloud.google.com/dataflow/docs/concepts/exactly-once), interrupt publication in a test run and resume. Compare published records and totals with an uninterrupted run. Check that a late correction affects only the intended history.
 
-For a statistical quality target, use `stat_threshold` with the product metric, baseline, threshold, and representative [held-out data](https://developers.google.com/machine-learning/crash-course/overfitting/dividing-datasets). Keep test examples out of training and tuning. For forecasts, evaluate later observations using only inputs available at prediction time. Report sample sizes and [uncertainty](https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.100-1.pdf) for groups where errors have different consequences.
+For a statistical quality target, use `stat_threshold` with the product metric, baseline, and threshold. To verify a count for the entire population, check all eligible records without splitting the data.
 
-For live recommendations, compare [training and serving inputs](https://developers.google.com/machine-learning/crash-course/production-ml-systems/monitoring) for the same example. Use a `benchmark` under representative load for timing promises. Delay one source and check the agreed fallback, then verify recovery. Offline scores alone can't establish live response times.
+To test generalization to unseen examples, use representative [held-out data](https://developers.google.com/machine-learning/crash-course/overfitting/dividing-datasets). Keep test examples out of training and tuning. For forecasts, evaluate later observations using only inputs available at prediction time. Report sample sizes and [uncertainty](https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.100-1.pdf) for groups where errors have different consequences.
+
+If live recommendations use a trained model, compare [training and serving inputs](https://developers.google.com/machine-learning/crash-course/production-ml-systems/monitoring) for the same example.
+
+Use a `benchmark` under representative load for timing promises. Delay one source and check the agreed fallback, then verify recovery. Offline scores alone can't establish live response times.

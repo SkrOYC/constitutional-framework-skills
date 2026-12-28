@@ -8,7 +8,7 @@ metadata:
 
 # Select domain expertise
 
-Start with the decision, the part of the product it affects, and the failure that matters. If the project declares primary and secondary archetypes, respect them and read the rationale for each. During discovery, use intended capabilities and user interactions to identify candidate domains. Only the product owner can settle the classification through the product workflow.
+Start with the decision, the part of the product it affects, and the failure that matters. Honor the project's declared primary archetype and any declared secondary archetypes. Read the rationale for the classification. During discovery, use intended capabilities and user interactions to identify candidate domains. Route classification decisions to the authorized Stage 1 owner.
 
 ## Choose a reference
 
