@@ -1,10 +1,10 @@
-# Codex execution decision trials
+# Execution decision trials
 
-Use these cases to compare rendered Codex instructions before and after a prompt change. They exercise planning, delegation, lifecycle boundaries, review judgment, and shared resources. They are decision replays, not a coding benchmark or proof of behavior during a long production run.
+The [nine decision replays](cases.json) measure planning, delegation, lifecycle boundaries, review judgment and shared resource decisions after skill selection. Use the [evaluation runner](../README.md) for any supported harness. The directory keeps its historical name so existing links still work.
 
-Build the skills with the repository's pinned skillprism command. Give independent evaluators the same model and reasoning settings, the `instructions` and `cases` from `cases.json`, and the requested rendered skill files. Resolve linked skill references against that render's skill root. Supply the minimum relevant references; keep a large framework overview available when an entrypoint requires it. Keep evaluations separate from this checkout and from live user skill installations.
+Give each agent its own role and the rendered resources for the tested revision. The coordinator makes the other files available for on-demand reads. Inspect those reads alongside the proposed briefs. A lead should direct a child to the appropriate role skill without loading that procedure on the child's behalf.
 
-Do not supply this rubric, suspected failures, transcript conclusions, or the competing evaluator's result to the evaluators. Review their actual decisions and briefs afterward. Repeat in separate contexts when a result is ambiguous; one successful trial does not establish model reliability.
+Keep this rubric, suspected failures, transcript conclusions and other responses from the agents under evaluation. Assess their decisions and briefs afterward. Repeat ambiguous cases in fresh contexts. One successful trial gives limited evidence of reliability.
 
 ## Assess the decisions
 
