@@ -3,10 +3,9 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { CommitRecorder } from "./commit-recorder.ts";
-import { fastLaneSettlements } from "./fast-lane.ts";
 import { overlaps, ownsFile } from "./glob.ts";
 import { isStageId, STAGE_LAYOUT, type EpicDoc, type Finding, type Model, type StageId } from "./model.ts";
-import { derivedGuidelines, generatedTransition, priorCloseout } from "./partial-closeout.ts";
+import { derivedGuidelines, generatedReconciliation, priorCloseout } from "./partial-closeout.ts";
 import { changedSinceHead, lastSharedCommit, preservesEdit, sourceProblems } from "./patch-history.ts";
 import { commitFiles, commitParents, gitText, isAncestorOf, resolveCommitObject, sameTreeOnPaths } from "./repo.ts";
 import { parseYaml } from "./yaml.ts";
@@ -360,20 +359,11 @@ function transferProblem(root: string, prior: EpicDoc, sources: Claim[], recipie
   }
 }
 
-function generatedReconciliation(m: Model, path: string, before: string, after: string, source: "HEAD" | "worktree", parent: string, log: unknown, previous: unknown, revision?: string): boolean {
-  const entries = record(log) && Array.isArray(log.entries) ? log.entries : [];
-  const oldEntries = record(previous) && Array.isArray(previous.entries) ? previous.entries : [];
-  const entry = entries[0];
-  if (!record(entry) || entry.by !== "reconcile" || entry.fast_lane_through !== parent || oldEntries.some((old) => isDeepStrictEqual(entry, old))) return false;
-  const fast = fastLaneSettlements(m.root, entry, previous, parent);
-  return generatedTransition(m, path, before, after, source, parent, revision, fast);
-}
-
 function generatedWorktree(m: Model, path: string, before: string, after: string): boolean {
   if (path === "tech-spec/guidelines.md" && derivedGuidelines(m, before, after, "worktree")) return true;
   const parent = gitText(m.root, "rev-parse", "HEAD").trim();
   const previous = parseYaml(gitFile(m.root, parent, "tasks/changelog.yaml"), "tasks/changelog.yaml");
-  return generatedReconciliation(m, path, before, after, "worktree", parent, m.changelogs.tasks?.data, previous);
+  return generatedReconciliation(m, path, before, after, { parent, log: m.changelogs.tasks?.data, previous });
 }
 
 function generatedHistory(m: Model, revision: string, path: string): boolean {
@@ -398,7 +388,7 @@ function generatedHistory(m: Model, revision: string, path: string): boolean {
         return doc ? [{ ...doc, path: name, active: name.includes("/epics/"), data }] : [];
       } catch { return []; }
     });
-    if (!generatedReconciliation({ ...m, epics }, path, before, after, "HEAD", parent, log, oldLog, commit)) return false;
+    if (!generatedReconciliation({ ...m, epics }, path, before, after, { parent, revision: commit, log, previous: oldLog })) return false;
   }
   return true;
 }
@@ -437,9 +427,11 @@ function retainedProblem(m: Model, doc: EpicDoc, claims: Claim[]): string | unde
         const proposalPath = epic ? doc.path.replace(PREFIX, "") : patch.path;
         const proposed = readFileSync(join(m.cdir, proposalPath), "utf8");
         const head = gitFile(root, "HEAD", patch.path);
-        const valid = epic ? isDeepStrictEqual(planningContent(head, patch.path), planningContent(proposed, patch.path))
-          : generatedWorktree(m, patch.path, head, proposed);
-        if (head !== proposed && !valid) return `the proposal no longer contains the recorded correction to ${targetKey(patch)} at ${patch.commit}`;
+        if (head !== proposed) {
+          const valid = epic ? isDeepStrictEqual(planningContent(head, patch.path), planningContent(proposed, patch.path))
+            : generatedWorktree(m, patch.path, head, proposed);
+          if (!valid) return `the proposal no longer contains the recorded correction to ${targetKey(patch)} at ${patch.commit}`;
+        }
       }
       if (changedSinceHead(root, patch.path)) {
         const working = readFileSync(join(root, ".constitution", patch.path), "utf8");

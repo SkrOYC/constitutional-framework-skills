@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { deriveLayout } from "./derive.ts";
+import { fastLaneSettlements } from "./fast-lane.ts";
 import { certaintyRecord, RECORD_LIST_KEYS, type EpicDoc, type Model } from "./model.ts";
 import type { CloseoutPatch } from "./patches.ts";
 import { commitFiles, gitText, looksLikeCommitId } from "./repo.ts";
@@ -86,17 +87,41 @@ export function priorCloseout(m: Model, doc: EpicDoc): AppliedCloseout | undefin
   }
 }
 
-/** Verify only the mechanical changes made by reconciliation or layout derivation. */
-export function generatedTransition(m: Model, path: string, before: string, after: string, source: "HEAD" | "worktree", parent: string, revision?: string, additional: { record: string; evidence: object }[] = []): boolean {
+interface ReconciliationSnapshot {
+  parent: string;
+  /** Omitted for a proposal or an uncommitted reconciliation. */
+  revision?: string;
+  log: unknown;
+  previous: unknown;
+}
+
+function settlementTarget(data: Record<string, unknown>, path: string, id?: string): unknown {
+  const key = RECORD_LIST_KEYS[path];
+  if (!key) return path.endsWith(".yaml") ? data : certaintyRecord(data, id);
+  const rows = data[key];
+  return Array.isArray(rows) ? rows.find((row) => record(row) && (row.id === id || row.name === id)) : undefined;
+}
+
+/** Replay a reconciliation from its parent and compare the whole protected record. */
+export function generatedReconciliation(m: Model, path: string, before: string, after: string, snapshot: ReconciliationSnapshot): boolean {
+  const { parent, revision, log, previous } = snapshot;
+  const entry = record(log) && Array.isArray(log.entries) ? log.entries[0] : undefined;
+  const oldEntries = record(previous) && Array.isArray(previous.entries) ? previous.entries : [];
+  if (!record(entry) || entry.by !== "reconcile" || entry.fast_lane_through !== parent || oldEntries.some((old) => isDeepStrictEqual(entry, old))) return false;
+  const applied = m.epics.filter((doc) => {
+    const measured = doc.data.closeout?.actuals?.merged_commit;
+    return looksLikeCommitId(measured) && parent.startsWith(measured);
+  });
   try {
     const markdown = path.endsWith(".md");
     const old = markdown ? splitFrontMatter(before, path) : { data: parseYaml(before, path), body: "" };
     const next = markdown ? splitFrontMatter(after, path) : { data: parseYaml(after, path), body: "" };
     if (!record(old.data) || !record(next.data) || old.body !== next.body) return false;
     if (path === "tech-spec/guidelines.md" && Array.isArray(old.data.layout)) {
-      const pathExists = source === "HEAD" ? pathsAtLayoutUpdate(m.root, old.data.layout, revision) : undefined;
+      const pathExists = revision ? pathsAtLayoutUpdate(m.root, old.data.layout, revision) : undefined;
       deriveLayout({ ...m, guidelines: { path: GUIDELINES, ...old } }, true, pathExists);
-      const archived = new Set(m.epics.filter((doc) => !doc.active && looksLikeCommitId(doc.data.closeout?.actuals?.merged_commit) && parent.startsWith(doc.data.closeout.actuals.merged_commit)).flatMap((doc) => (doc.data.tickets ?? []).map((ticket: { id: string }) => ticket.id)));
+      const archived = new Set(applied.filter((doc) => !doc.active)
+        .flatMap((doc) => (doc.data.tickets ?? []).map((ticket: { id: string }) => ticket.id)));
       for (const key of ["verification_commands", "live_verification"]) {
         const rows = old.data[key];
         if (!Array.isArray(rows)) continue;
@@ -110,18 +135,15 @@ export function generatedTransition(m: Model, path: string, before: string, afte
         }
       }
     }
-    const settlements = [...additional, ...m.epics.flatMap((doc) => {
-      if (!looksLikeCommitId(doc.data.closeout?.actuals?.merged_commit) || !parent.startsWith(doc.data.closeout.actuals.merged_commit)) return [];
-      return doc.data.closeout?.settled ?? [];
-    })];
+    const settlements = [
+      ...fastLaneSettlements(m.root, entry, previous, parent),
+      ...applied.flatMap((doc) => doc.data.closeout?.settled ?? []),
+    ];
     for (const item of settlements) {
       if (typeof item?.record !== "string" || item.record.replace(LEGACY_PREFIX, "").split("#")[0] !== path) continue;
       const id = item.record.split("#")[1];
-      const key = RECORD_LIST_KEYS[path];
-      const target = key ? (Array.isArray(old.data[key]) ? old.data[key].find((row: unknown) => record(row) && (row.id === id || row.name === id)) : null)
-        : path.endsWith(".yaml") ? old.data : certaintyRecord(old.data, id);
-      const nextTarget = key ? (Array.isArray(next.data[key]) ? next.data[key].find((row: unknown) => record(row) && (row.id === id || row.name === id)) : null)
-        : path.endsWith(".yaml") ? next.data : certaintyRecord(next.data, id);
+      const target = settlementTarget(old.data, path, id);
+      const nextTarget = settlementTarget(next.data, path, id);
       if (!record(target) || !record(nextTarget) || nextTarget.certainty !== "settled" || !isDeepStrictEqual(nextTarget.evidence, item.evidence)) continue;
       target.certainty = "settled";
       target.evidence = item.evidence;
