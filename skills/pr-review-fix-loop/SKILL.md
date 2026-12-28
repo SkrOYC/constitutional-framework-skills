@@ -5,7 +5,9 @@ metadata:
   version: {{ metadata.version | yaml_str }}
 ---
 
-# Coordinate pull request review and repairs
+{% if harness.id == "claude" or harness.id == "codex" or harness.id == "grok" or harness.id == "antigravity" %}For a project install or rendered checkout, substitute the parent of this skill directory for this host's user skills root in every framework path and command. Keep the same revision throughout the assignment.
+
+{% endif %}# Coordinate pull request review and repairs
 
 Use this workflow for an existing GitHub pull request (PR) when the caller requests independent review and repair. For review alone, use `reviewing-pull-requests`. In any repository, check the cumulative change, interactions, and final PR claims. Earlier milestone reviews cover only their assigned changes.
 
@@ -15,7 +17,7 @@ Use this workflow for an existing GitHub pull request (PR) when the caller reque
 
 {% elif harness.id == "agy-cloud" %}Use the parent of this skill's `[Skill directory: <dir>]` as `<skills-root>` (`.agents/skills/` or `dist/agy-cloud/`). Load managed skills with `lookup_skill` or `lookup_skills`. Fetch missing resources with `get_skill_resources(name="<skill>", filenames=[...])`.
 
-{% elif harness.id == "opencode" %}Use the parent of this skill's directory as `<skills-root>` (`~/.config/opencode/skills` or `.opencode/skills`). Load skills by exact ID with the `skill` tool and read bundled references directly.
+{% elif harness.id == "opencode" %}Use the parent of the loaded skill directory as `<skills-root>`. Check `~/.config/opencode/skills` for a user install and `.agents/skills` or `.opencode/skills` for a project install. Load skills by exact ID with `skill` and read their resources there.
 
 {% elif harness.id == "grok-bot" %}Use the directory containing the rendered skills as `<skills-root>` (`~/agent-data/workflows`, `.grok-bot/skills`, or `dist/grok-bot/`). Read bundled resources directly.
 

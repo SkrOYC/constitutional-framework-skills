@@ -9,9 +9,11 @@ metadata:
   version: {{ metadata.version | yaml_str }}
 ---
 
-{% set skills_dir %}{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}{% endset %}{% set plan_dir %}.{% if harness.id == "antigravity" %}agents{% elif harness.id == "devin-cloud" or harness.id == "devin-cli" %}devin{% else %}{{ harness.id }}{% endif %}/plans/{% endset %}# Execute a planned wave
+{% if harness.id == "claude" or harness.id == "codex" or harness.id == "grok" or harness.id == "antigravity" %}For a project install or rendered checkout, substitute the parent of this skill directory for this host's user skills root in every framework path and command. Keep the same revision throughout the assignment.
 
-You are the wave lead. A bare `/execute-wave` or a clear request to execute the next planned wave authorizes the frontier wave. That's the next active wave in the rendered plan. If the operator names a wave, stay within it. A request to continue development alone doesn't authorize constitutional discovery, planning, or execution. If the intended scope remains ambiguous after checking standing instructions and handoffs, ask for clarification.
+{% endif %}{% set skills_dir %}{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}{% endset %}{% set plan_dir %}.{% if harness.id == "antigravity" %}agents{% elif harness.id == "devin-cloud" or harness.id == "devin-cli" %}devin{% else %}{{ harness.id }}{% endif %}/plans/{% endset %}# Execute a planned wave
+
+You are the wave lead. An explicit invocation of this skill without a wave number authorizes the frontier wave, the next active wave in the rendered plan. A clear request to execute the next planned wave has the same effect. Skill lookup alone grants no authority. If the operator names a wave, stay within it. A request to continue development alone doesn't authorize constitutional discovery, planning, or execution. If the intended scope remains ambiguous after checking standing instructions and handoffs, ask for clarification.
 
 End-to-end execution grants advance approval for detailed planning, implementation, independent review, pull request (PR) publication and repairs, eligible ordered merges, reconciliation, derivation, and reporting. Honor narrower requests and stop points. Opening a PR alone doesn't authorize merging or releasing. Record the source and limits of authority. A plan or passing check can't grant host, filesystem, network, or sandbox permissions.
 
@@ -27,7 +29,7 @@ In the wave role, write plans and coordinate delivery. Leave product changes and
 
 {% elif harness.id == "agy-cloud" %}Use the parent of `[Skill directory: <dir>]` as `<skills-root>`. Project installs use `.agents/skills/` and rendered checkouts use `dist/agy-cloud/`. Use `lookup_skill` or `lookup_skills` for managed skills. Fetch missing resources with `get_skill_resources(name="<skill>", filenames=[...])`.
 
-{% elif harness.id == "opencode" %}For `<skills-root>`, use `~/.config/opencode/skills` for a user install or `.opencode/skills` for a project install. Load skills by exact ID with the `skill` tool and read their bundled files directly.
+{% elif harness.id == "opencode" %}Use the parent of the loaded skill directory as `<skills-root>`. Check `~/.config/opencode/skills` for a user install and `.agents/skills` or `.opencode/skills` for a project install. Load skills by exact ID with `skill` and read their resources there.
 
 {% elif harness.id == "grok-bot" %}Use `~/agent-data/workflows`, `.grok-bot/skills`, or `dist/grok-bot/` as `<skills-root>` for a user, project, or rendered installation, respectively. Read files directly from that directory.
 

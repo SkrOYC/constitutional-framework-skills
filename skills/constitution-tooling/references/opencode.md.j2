@@ -4,9 +4,9 @@ OpenCode V2 runs skills as composable instructions in the current session and de
 
 ## Skills and paths
 
-- **Skill roots.** User skills live at `~/.config/opencode/skills/<name>/SKILL.md`; project skills live at `.opencode/skills/<name>/SKILL.md`. OpenCode also discovers compatible `.claude/skills` and `.agents/skills` roots, both globally and from the workspace toward the filesystem root. Use `<skills-root>` for the installed root (`~/.config/opencode/skills` for a user install, `.opencode/skills` for a project install).
+- **Skill roots.** Resolve `<skills-root>` from the parent of the invoked skill directory. User skills live under `~/.config/opencode/skills/`. The pinned launcher installs project skills in `.agents/skills/`. OpenCode also supports `.opencode/skills/` and compatible roots. Use a single catalog revision.
 - **Loading.** The model loads a skill by exact ID with the `skill` tool; a user can mention `@<skill-id>` in a prompt. Skill IDs are path-derived and case-sensitive, not the frontmatter `name`. Loaded skill instructions provide the skill's base directory and a sample of bundled file paths; read referenced files directly from `<skills-root>/<skill>/references/...`.
-- **Installation.** `opencode` is a skillprism built-in harness, registered in `skillprism.yaml` without a `harnesses/opencode.yaml` override. Install it at user scope (`~/.config/opencode/skills`) or project scope (`.opencode/skills`).
+- **Installation.** OpenCode uses the built-in `opencode` harness. Keep projects for different renders separate when they target the same directory.
 
 ## Plan in Plan or Build
 

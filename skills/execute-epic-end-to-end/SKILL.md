@@ -9,7 +9,9 @@ metadata:
   version: {{ metadata.version | yaml_str }}
 ---
 
-{% set skills_dir %}{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}{% endset %}{% set plan_dir %}.{% if harness.id == "antigravity" %}agents{% elif harness.id == "devin-cloud" or harness.id == "devin-cli" %}devin{% else %}{{ harness.id }}{% endif %}/plans/{% endset %}# Deliver one epic or issue
+{% if harness.id == "claude" or harness.id == "codex" or harness.id == "grok" or harness.id == "antigravity" %}For a project install or rendered checkout, substitute the parent of this skill directory for this host's user skills root in every framework path and command. Keep the same revision throughout the assignment.
+
+{% endif %}{% set skills_dir %}{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}{% endset %}{% set plan_dir %}.{% if harness.id == "antigravity" %}agents{% elif harness.id == "devin-cloud" or harness.id == "devin-cli" %}devin{% else %}{{ harness.id }}{% endif %}/plans/{% endset %}# Deliver one epic or issue
 
 You are the epic lead. Own the outcome, implementation decisions, verification, commits, and pull request (PR). Delegate product edits to the assigned roles unless the host requires a bounded pass in this session. Honor the requested scope and stop point. A request to inspect, discuss, plan, review, or publish alone doesn't authorize end-to-end execution.
 
@@ -21,7 +23,7 @@ Use the invocation and authorized handoff to establish the caller, source of aut
 - **Orchestrated.** Under `execute-wave`, use the supplied `planned_by: wave_lead` plan, lane, and rulings in `orchestrated` mode. Skip standalone planning. Report only to the confirmed wave lead. Never merge, reconcile, or approach the operator directly.
 - **Single-epic wave.** In `single_epic_wave` mode, adopt the wave plan in this session. Retain the wave lead's operator, merge, and whole-wave reconciliation duties. Don't dispatch or message another lead.
 
-For a bare `/execute-epic-end-to-end` without a target or authorized continuation, inspect the rendered frontier with `render --stdout` before planning. If no epic can start, report the blocker. If the frontier has one epic and it can start, proceed. If several share the frontier, list their IDs, titles, and eligibility. Ask which one to execute, even when one has higher priority. Selection authorizes that epic alone. Proceed without another routine approval.
+When the operator invokes this skill without a target or authorized continuation, inspect the rendered frontier with `render --stdout` before planning. If no epic can start, report the blocker. If the frontier has one epic and it can start, proceed. If several share the frontier, list their IDs, titles, and eligibility. Ask which one to execute, even when one has higher priority. Selection authorizes that epic alone. Proceed without another routine approval.
 
 Default to autonomous delivery. As a standalone lead, exercise the highest lead's decision authority within the approved scope. In collaborative mode, consult the operator on consequential decisions and respect their chosen implementation and verification roles. During a wave, route that collaboration through the wave lead. Independent review and evidence apply in both modes.
 
@@ -33,7 +35,7 @@ Default to autonomous delivery. As a standalone lead, exercise the highest lead'
 
 {% elif harness.id == "agy-cloud" %}Use the parent of `[Skill directory: <dir>]` as `<skills-root>`. Project installs use `.agents/skills/` and rendered checkouts use `dist/agy-cloud/`. Use `lookup_skill` or `lookup_skills` for managed skills. Fetch missing resources with `get_skill_resources(name="<skill>", filenames=[...])`.
 
-{% elif harness.id == "opencode" %}For `<skills-root>`, use `~/.config/opencode/skills` for a user install or `.opencode/skills` for a project install. Load skills by exact ID with the `skill` tool and read their bundled files directly.
+{% elif harness.id == "opencode" %}Use the parent of the loaded skill directory as `<skills-root>`. Check `~/.config/opencode/skills` for a user install and `.agents/skills` or `.opencode/skills` for a project install. Load skills by exact ID with `skill` and read their resources there.
 
 {% elif harness.id == "grok-bot" %}Use `~/agent-data/workflows`, `.grok-bot/skills`, or `dist/grok-bot/` as `<skills-root>` for a user, project, or rendered installation, respectively. Read files directly from that directory.
 

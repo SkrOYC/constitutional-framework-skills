@@ -6,7 +6,9 @@ metadata:
   version: {{ metadata.version | yaml_str }}
 ---
 
-{% set skills_dir %}{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}{% endset %}# Apply a bounded constitution patch
+{% if harness.id == "claude" or harness.id == "codex" or harness.id == "grok" or harness.id == "antigravity" %}For a project install or rendered checkout, substitute the parent of this skill directory for this host's user skills root in every framework path and command. Keep the same revision throughout the assignment.
+
+{% endif %}{% set skills_dir %}{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}{% endset %}# Apply a bounded constitution patch
 
 Apply a settled decision to the exact records the caller authorizes. Skip the full stage workflow, interview, and replanning for a bounded correction. If the change would alter product scope or redesign logical boundaries, return it to the owning stage.
 
@@ -20,7 +22,7 @@ Read [Verification principles](../verification-principles/SKILL.md). For a corre
 
 {% elif harness.id == "agy-cloud" %}`<skills-root>` is the parent of `[Skill directory: <dir>]` in `.agents/skills/` or `dist/agy-cloud/`. Use `lookup_skill` and fetch missing files with `get_skill_resources(name="<skill>", filenames=[...])`.
 
-{% elif harness.id == "opencode" %}Load each skill by ID with `skill`. Use `~/.config/opencode/skills` or the project's `.opencode/skills` as `<skills-root>`.
+{% elif harness.id == "opencode" %}Use the parent of the loaded skill directory as `<skills-root>`. Check `~/.config/opencode/skills` for a user install and `.agents/skills` or `.opencode/skills` for a project install. Load skills by exact ID with `skill` and read their resources there.
 
 {% elif harness.id == "grok-bot" %}Use `~/agent-data/workflows`, the project's `.grok-bot/skills`, or the rendered `dist/grok-bot/` as `<skills-root>`.
 

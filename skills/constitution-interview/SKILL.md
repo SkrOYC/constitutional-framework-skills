@@ -7,7 +7,9 @@ metadata:
   version: {{ metadata.version | yaml_str }}
 ---
 
-# Interview the operator about the constitution
+{% if harness.id == "claude" or harness.id == "codex" or harness.id == "grok" or harness.id == "antigravity" %}For a project install or rendered checkout, substitute the parent of this skill directory for this host's user skills root in every framework path and command. Keep the same revision throughout the assignment.
+
+{% endif %}# Interview the operator about the constitution
 
 Use this conversation to prepare decisions for a requested stage or to realign a running project. Preserve prior answers, the operator's reasoning, and the limits of the request. Leave stage records, code, tickets, and `constitution.yaml` to their owners. An interview doesn't authorize stage changes or execution.
 
@@ -19,7 +21,7 @@ If you received a bounded research assignment, follow the [research instructions
 
 {% elif harness.id == "agy-cloud" %}`<skills-root>` is the parent of this skill's `[Skill directory: <dir>]` in `.agents/skills/` or `dist/agy-cloud/`. List and load managed skills with `lookup_skill` or `lookup_skills`. Fetch missing files with `get_skill_resources(name="<skill>", filenames=[...])`.
 
-{% elif harness.id == "opencode" %}Use the user directory `~/.config/opencode/skills` or the project directory `.opencode/skills` as `<skills-root>`. Read bundled files directly and load skills by exact ID with `skill`.
+{% elif harness.id == "opencode" %}Use the parent of the loaded skill directory as `<skills-root>`. Check `~/.config/opencode/skills` for a user install and `.agents/skills` or `.opencode/skills` for a project install. Load skills by exact ID with `skill` and read their resources there.
 
 {% elif harness.id == "grok-bot" %}Use the user directory `~/agent-data/workflows`, the project directory `.grok-bot/skills`, or the rendered `dist/grok-bot/` as `<skills-root>`. Read bundled files directly.
 
