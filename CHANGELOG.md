@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.3.0
+
+### Upgrade notes
+
+- Update explicit invocations of `interview`, `audit-improvements`, and `upgrading-constitution-repos` to `constitution-interview`, `constitution-audit`, and `upgrading-constitution`. The previous names have no aliases. Follow the [catalog upgrade instructions](README.md#upgrade-from-the-previous-catalog) to remove obsolete framework resources safely.
+- A clear request to execute a wave or epic authorizes delivery through eligible merges and reconciliation within the operator's limits. Request a planning checkpoint explicitly when you want one. A vague request to continue development leaves constitutional execution inactive. A bare epic request with several eligible epics asks the operator to choose.
+- Existing version 2 projects can keep their Stage 3 patch lists. Upgrade the catalog on all participating hosts before using explicit cross-stage grants. Older validators reject the new fields.
+- Replace references to the retired framework overview with [record ownership](skills/constitution-tooling/references/records.md) or [execution guidance](skills/constitution-tooling/references/execution.md.j2). The [epic plan template](skills/constitution-tooling/references/epic-plan.md.j2) and [upgrade survey](skills/constitution-tooling/scripts/survey.ts) now live in `constitution-tooling`. The [spike template](skills/conducting-spikes/assets/templates/spike.md) lives in `conducting-spikes`.
+
+### Added
+
+- The catalog grows from 14 to 23 skills. `operational-principles`, `engineering-principles`, and `verification-principles` separate decision authority, engineering standards, and proof. `domain-expertise` provides conditional guidance for ten product archetypes, hybrid work, and gaps that require research.
+- `implementing-milestones` and `fixing-review-findings` give workers and fresh repair agents bounded assignments. `conducting-spikes`, `exploring-design-alternatives`, and `patching-constitution` support focused tasks across workflows.
+- Gemini App, Antigravity Cloud, OpenCode, and Grok Bot bring the supported harness count to ten. The build verifies exact catalog membership, references, host-specific resources, versions, and installation paths.
+- The [evaluation procedure](evals/README.md) covers activation, delegation, review consistency, and domain decisions. The [migration report](evals/acceptance.md) records the comparison and the private two-epic delivery trial.
+
+### Changed
+
+- The wave lead owns shared decisions and integration. Epic leads own delivery. Workers escalate unplanned decisions, reviewers diagnose causes, and fresh fixers apply authorized repairs. Independent review covers the published revision and affected interactions after a rebase.
+- Constitutional audits trace recurring failures to missing controls. Findings carry evidence and prevention recommendations through the Tasks interview and planning.
+- Reconciliation verifies authorized corrections and ordered handoffs across all four stages. It preserves attribution through rebases and squashes, checks pending and repeated closeouts, and combines Stage 3 corrections and layout updates into one version increment.
+- Project upgrades preserve raw contracts and use the repository's default branch. Scheduling and fast-lane routing recognize normalized ownership, wildcard paths, renamed files, and Unicode filenames.
+
 ## v0.2.0
 
 ### Fixed
