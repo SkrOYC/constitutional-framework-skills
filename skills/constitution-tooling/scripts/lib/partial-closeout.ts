@@ -87,7 +87,7 @@ export function priorCloseout(m: Model, doc: EpicDoc): AppliedCloseout | undefin
 }
 
 /** Verify only the mechanical changes made by reconciliation or layout derivation. */
-export function generatedTransition(m: Model, path: string, before: string, after: string, source: "HEAD" | "worktree", parent?: string, revision?: string, additional: { record: string; evidence: object }[] = []): boolean {
+export function generatedTransition(m: Model, path: string, before: string, after: string, source: "HEAD" | "worktree", parent: string, revision?: string, additional: { record: string; evidence: object }[] = []): boolean {
   try {
     const markdown = path.endsWith(".md");
     const old = markdown ? splitFrontMatter(before, path) : { data: parseYaml(before, path), body: "" };
@@ -96,7 +96,7 @@ export function generatedTransition(m: Model, path: string, before: string, afte
     if (path === "tech-spec/guidelines.md" && Array.isArray(old.data.layout)) {
       const pathExists = source === "HEAD" ? pathsAtLayoutUpdate(m.root, old.data.layout, revision) : undefined;
       deriveLayout({ ...m, guidelines: { path: GUIDELINES, ...old } }, true, pathExists);
-      const archived = new Set(m.epics.filter((doc) => !doc.active && (!parent || (looksLikeCommitId(doc.data.closeout?.actuals?.merged_commit) && parent.startsWith(doc.data.closeout.actuals.merged_commit)))).flatMap((doc) => (doc.data.tickets ?? []).map((ticket: { id: string }) => ticket.id)));
+      const archived = new Set(m.epics.filter((doc) => !doc.active && looksLikeCommitId(doc.data.closeout?.actuals?.merged_commit) && parent.startsWith(doc.data.closeout.actuals.merged_commit)).flatMap((doc) => (doc.data.tickets ?? []).map((ticket: { id: string }) => ticket.id)));
       for (const key of ["verification_commands", "live_verification"]) {
         const rows = old.data[key];
         if (!Array.isArray(rows)) continue;
@@ -111,7 +111,7 @@ export function generatedTransition(m: Model, path: string, before: string, afte
       }
     }
     const settlements = [...additional, ...m.epics.flatMap((doc) => {
-      if (parent && (!looksLikeCommitId(doc.data.closeout?.actuals?.merged_commit) || !parent.startsWith(doc.data.closeout.actuals.merged_commit))) return [];
+      if (!looksLikeCommitId(doc.data.closeout?.actuals?.merged_commit) || !parent.startsWith(doc.data.closeout.actuals.merged_commit)) return [];
       return doc.data.closeout?.settled ?? [];
     })];
     for (const item of settlements) {

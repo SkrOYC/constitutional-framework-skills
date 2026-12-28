@@ -679,3 +679,25 @@ test("a later live-verification owner archival preserves a partial guideline cor
   expect(read(root, GUIDELINES)).toContain("Clarify the operator.");
   expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
 }));
+
+test("an uncommitted settlement retains a partial correction only with a fresh reconciliation entry", () => fixture((root) => {
+  const correction = grant("product", "product/capabilities.yaml");
+  replace(root, correction.path, "The core job.", "The main job.");
+  const evidence = patch(correction, commit(root, "Clarify one capability"));
+  close(root, "D", [correction], [evidence], { partial: true });
+  reconcile(root, { date: DATE });
+  close(root, "E", [], []);
+  const proof = git(root, "rev-parse", "HEAD");
+  replace(root, "tasks/epics/EPIC-E-toc.yaml", "settled: []", `settled: [{record: "product/capabilities.yaml#CAP-002", evidence: {kind: repository, ref: src/core/render.ts, version: "${proof}", date: "2026-09-02"}}]`);
+  const parent = commit(root, "Record E settlement");
+  const oldLog = read(root, "tasks/changelog.yaml");
+  expect(reconcile(root, { date: DATE, epics: ["E"], commit: false }).settled).toContain("product/capabilities.yaml#CAP-002");
+  expect(git(root, "rev-parse", "HEAD")).toBe(parent);
+  expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+
+  replace(root, correction.path, "The main job.", "An unapproved replacement.");
+  expect(validate(root).some((finding) => finding.id === "TSK-025")).toBe(true);
+  replace(root, correction.path, "An unapproved replacement.", "The main job.");
+  writeFileSync(pathIn(root, "tasks/changelog.yaml"), oldLog);
+  expect(validate(root).some((finding) => finding.id === "TSK-025")).toBe(true);
+}));
