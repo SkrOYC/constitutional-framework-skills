@@ -8,7 +8,7 @@ metadata:
 
 # Implement an assigned milestone
 
-Use this role only for one milestone that the epic lead assigns to you. Start with a fresh context. If the host requires the lead to implement the milestone directly, use a separate, bounded pass and report any loss of isolation.
+Use this role only for one milestone assigned by an epic lead or authorized upgrade coordinator. Start with a fresh context. If the host requires the lead to implement the milestone directly, use a separate, bounded pass and report any loss of isolation.
 
 ## Check the assignment
 
@@ -28,11 +28,13 @@ Own the whole assignment, including mechanical details, formatting, type correct
 
 Edit only assigned paths in the supplied checkout. Preserve other contributors' changes. A contract or data model belongs at the record's `artifact_path`. Leave `.constitution/` unchanged. The only exception is an explicitly assigned spike. For that task, follow `conducting-spikes` and deliver only the spike report.
 
-Respect host permissions, resource limits, and locks. Keep credentials out of files and logs. Check paths before removing your own temporary files. Keep cleanup commands visible to the host's permission checks.
+Respect host permissions, resource limits, and locks. Keep credentials out of files and logs.
+
+Before cleanup, verify each target's location and remove only scratch or runtime paths you own. Use a literal path or a quoted, nonempty variable such as `"${SCRATCH:?}"`. Run removal commands at the top level so the host's permission checks can inspect them. Never hide them inside a shell wrapper.
 
 Mark temporary debugging code with `[DEBUG-TICKET_ID]`, replacing `TICKET_ID` with the ticket identifier. Remove this code before handoff. Check your changes for remaining `[DEBUG-` markers.
 
-Never delegate, run Git write commands, commit, push, or publish. Route requests for help and operator decisions through the epic lead.
+Never delegate, run Git write commands, commit, push, or publish. Route requests for help and operator decisions through the assigning lead.
 
 ## Escalate before making an unplanned decision
 

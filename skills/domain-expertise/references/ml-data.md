@@ -26,4 +26,4 @@ To test generalization to unseen examples, use representative [held-out data](ht
 
 If live recommendations use a trained model, compare [training and serving inputs](https://developers.google.com/machine-learning/crash-course/production-ml-systems/monitoring) for the same example.
 
-Use a `benchmark` under representative load for timing promises. Delay one source and check the agreed fallback, then verify recovery. Offline scores alone can't establish live response times.
+Use a `benchmark` under representative load for timing promises. If a late input should trigger a fallback during live operation, simulate the delay and verify both the agreed fallback and recovery. Offline scores alone can't establish live response times.

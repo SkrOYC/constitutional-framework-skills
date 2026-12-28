@@ -36,7 +36,9 @@ Correct the confirmed cause through the approved interface. Preserve unaffected 
 
 Edit only the assigned paths. Preserve other contributors' work. Under `.constitution/`, change only explicitly assigned bookkeeping in the owning epic's file. Refer any stage correction to the lead for a separate `patching-constitution` assignment.
 
-Respect host permissions, resource limits, and locks. Keep credentials out of files and logs. Check paths before removing your own temporary files. Keep cleanup commands visible to the host's permission checks.
+Respect host permissions, resource limits, and locks. Keep credentials out of files and logs.
+
+Before cleanup, verify each target's location and remove only scratch or runtime paths you own. Use a literal path or a quoted, nonempty variable such as `"${SCRATCH:?}"`. Run removal commands at the top level so the host's permission checks can inspect them. Never hide them inside a shell wrapper.
 
 Mark temporary debugging code with `[DEBUG-TICKET_ID]`, replacing `TICKET_ID` with the ticket identifier. Remove this code before handoff. Check your changes for remaining `[DEBUG-` markers.
 
