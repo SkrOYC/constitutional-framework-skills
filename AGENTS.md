@@ -12,7 +12,7 @@ A **skillprism v0.6.0** project. `skills/<name>/{skill.yaml,SKILL.md}` is the so
 - Keep stage ownership and terminology in `constitution-tooling/references/records.md`, execution rules in `references/execution.md.j2`, and the plan format in `references/epic-plan.md.j2` under the same skill. Give agents direct, focused pointers. The shared framework overview is retired.
 - Follow the [delegation principles](skills/operational-principles/SKILL.md#delegate-a-bounded-outcome) when assigning work. A parent names the child skill. The child reads it. Preserve independence, bounded writes, escalation before unplanned decisions, and separate operator authorization from actual host permissions.
 - When correcting a mistake, prefer structural prevention and a focused regression that fails on a realistic bad case and passes on a legitimate one. Keep prose for intent, scope, and judgment. Maintain technology-independent domain references and their source notes in `research/domains/`.
-- The project schema remains version 2. Stage 1 uses `product/`. Use `upgrading-constitution` for authorized upgrades. Before using explicit cross-stage patches, update the whole catalog on participating hosts. Earlier validators reject the added fields.
+- The project schema remains version 2. Stage 1 uses `product/`. Use `upgrading-constitution` for authorized upgrades. Update the whole catalog on participating hosts before using any explicit patch grant, including a Stage 3 grant. Earlier validators reject the added fields.
 - Read the framework version from `VERSION`. Each skill also has a version in its own metadata.
 
 ## Harnesses
