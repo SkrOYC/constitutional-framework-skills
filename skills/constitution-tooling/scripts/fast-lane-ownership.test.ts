@@ -2,16 +2,20 @@ import { expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fastLaneCommits } from "./lib/fast-lane.ts";
+import { fastLaneCommits, fastLaneSettlements } from "./lib/fast-lane.ts";
 import { reconcile } from "./lib/reconcile.ts";
 
-test("fast-lane ownership includes both rename paths and unquoted Unicode paths", () => {
-  const root = mkdtempSync(join(tmpdir(), "fast-ownership-"));
-  const git = (...args: string[]) => {
-    const result = Bun.spawnSync(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
+function fixtureGit(root: string) {
+  return (...args: string[]) => {
+    const result = Bun.spawnSync(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
     if (result.exitCode !== 0) throw new Error(result.stderr.toString());
     return result.stdout.toString().trim();
   };
+}
+
+test("fast-lane ownership includes both rename paths and unquoted Unicode paths", () => {
+  const root = mkdtempSync(join(tmpdir(), "fast-ownership-"));
+  const git = fixtureGit(root);
   const write = (path: string, text: string) => {
     const file = join(root, path);
     mkdirSync(dirname(file), { recursive: true });
@@ -55,6 +59,38 @@ test("fast-lane ownership includes both rename paths and unquoted Unicode paths"
       ["Unicode crossing", "routed", undefined],
       ["Rename crossing", "routed", undefined],
     ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("replay binds repeated subjects to the uniquely resolved recorded prefix", () => {
+  const root = mkdtempSync(join(tmpdir(), "fast-replay-"));
+  const git = fixtureGit(root);
+  try {
+    git("init", "-q", "-b", "main");
+    writeFileSync(join(root, "proof"), "initial\n");
+    git("add", ".");
+    git("commit", "-qm", "Baseline");
+    const baseline = git("rev-parse", "HEAD");
+    git("config", "core.abbrev", "4");
+    for (const record of ["first", "second"]) {
+      writeFileSync(join(root, "proof"), record);
+      git("add", ".");
+      git("commit", "-qm", "Repeated subject", "-m", `Constitution-Lane: fast\nSettles: ${record}\nEvidence: proof`);
+    }
+    const commits = fastLaneCommits(root, baseline);
+    expect(commits.every((commit) => commit.short.length >= 7)).toBe(true);
+    const first = commits[0]!;
+    const previous = { entries: [{ fast_lane_through: baseline }] };
+    const replay = (line: string) => fastLaneSettlements(root, { date: "2026-09-03", fixed: [line] }, previous, "HEAD");
+    const expected = [{ record: "first", evidence: { kind: "repository", ref: "proof", version: first.short, date: "2026-09-03" } }];
+    expect(replay(`Repeated subject (${first.short}, fast lane)`)).toEqual(expected);
+    expect(replay(`Repeated subject (${first.short.slice(0, 6)}, fast lane)`)).toEqual([]);
+    expect(replay(`Different subject (${first.short}, fast lane)`)).toEqual([]);
+    expect(replay(`Repeated subject (${git("rev-parse", "--short=7", baseline)}, fast lane)`)).toEqual([]);
+    git("branch", first.short);
+    expect(replay(`Repeated subject (${first.short}, fast lane)`)).toEqual([]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -659,6 +659,33 @@ test("a partial correction survives owner archival, fast-lane settlement and lat
   expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
 }));
 
+test("fast-lane replay preserves the recorded commit prefix across abbreviation changes", () => fixture((root) => {
+  git(root, "config", "core.abbrev", "7");
+  const correction = grant("product", "product/capabilities.yaml");
+  replace(root, correction.path, "The core job.", "The principal job.");
+  const revision = commit(root, "Correct the capability");
+  close(root, "D", [correction], [patch(correction, revision)], { partial: true });
+  reconcile(root, { date: DATE });
+  appendFileSync(join(root, "src/core/render.ts"), "\n// Handle an edge case.\n");
+  git(root, "add", ".");
+  git(root, "commit", "-qm", "Fix rendering", "-m", "Constitution-Lane: fast\nSettles: product/capabilities.yaml#CAP-002\nEvidence: src/core/render.ts");
+  const proof = git(root, "rev-parse", "HEAD");
+  const short = git(root, "rev-parse", "--short", "HEAD");
+  const wrong = git(root, "rev-parse", "--short", "HEAD^");
+  expect(reconcile(root, { date: DATE, commit: false }).settled).toEqual(["product/capabilities.yaml#CAP-002"]);
+  expect(git(root, "rev-parse", "HEAD")).toBe(proof);
+  expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+  replace(root, "tasks/changelog.yaml", `${short}, fast lane`, `${wrong}, fast lane`);
+  expect(validate(root).some((finding) => finding.id === "TSK-025")).toBe(true);
+  replace(root, "tasks/changelog.yaml", `${wrong}, fast lane`, `${short}, fast lane`);
+  commit(root, "Accept the verified settlement");
+  git(root, "config", "core.abbrev", "12");
+  expect(git(root, "rev-parse", "--short", proof)).not.toBe(short);
+  expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+  replace(root, correction.path, short, wrong);
+  expect(validate(root).some((finding) => finding.id === "TSK-025")).toBe(true);
+}));
+
 test("a later live-verification owner archival preserves a partial guideline correction", () => fixture((root) => {
   replace(root, GUIDELINES, "owner: FIX-C001", "owner: FIX-E001");
   replace(root, GUIDELINES, "launch: bun run build", "launch: bun test");

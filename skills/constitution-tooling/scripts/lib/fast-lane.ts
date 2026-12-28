@@ -1,4 +1,4 @@
-import { commitFiles, gitText } from "./repo.ts";
+import { commitFiles, gitText, resolveCommitObject } from "./repo.ts";
 
 export type FastLaneCommit = {
   sha: string;
@@ -24,7 +24,7 @@ export function fastLaneCommits(root: string, watermark: string | null, head = "
   if (watermark && Bun.spawnSync(["git", "cat-file", "-e", `${watermark}^{commit}`], { cwd: root }).exitCode !== 0) throw new Error(`fast_lane_through ${watermark} in tasks/changelog.yaml is not a commit in this repository; correct the watermark`);
   const fmt = "--format=%H%x1f%h%x1f%s%x1f%b%x1f%(trailers:key=Constitution-Lane,valueonly,separator=%x1d)%x1f%(trailers:key=Settles,valueonly,separator=%x1d)%x1f%(trailers:key=Evidence,valueonly,separator=%x1d)%x1e";
   const out: FastLaneCommit[] = [];
-  for (const rec of gitText(root, "log", "--reverse", fmt, watermark ? `${watermark}..${head}` : head).split("\x1e")) {
+  for (const rec of gitText(root, "log", "--reverse", "--abbrev=7", fmt, watermark ? `${watermark}..${head}` : head).split("\x1e")) {
     const [sha, short, subject, body, lane, settles, evidence] = rec.replace(/^\n/, "").split("\x1f");
     if (!sha || !lane?.split("\x1d").some((v) => v.trim().toLowerCase() === "fast")) continue;
     const files = commitFiles(root, sha);
@@ -50,7 +50,14 @@ export function fastLaneSettlements(root: string, entry: unknown, previous: unkn
   if (!Array.isArray(log.fixed) || typeof log.date !== "string") return [];
   const fixed = log.fixed;
   return fastLaneCommits(root, fastLaneWatermark(previous), parent).flatMap((commit) => {
-    if (!fixed.includes(`${commit.subject} (${commit.short}, fast lane)`) || evidenceProblem(root, commit) || !commit.evidence) return [];
-    return commit.settles.map((record) => ({ record, evidence: { kind: "repository", ref: commit.evidence, version: commit.short, date: log.date } }));
+    const start = `${commit.subject} (`;
+    const prefixes = new Set(fixed.flatMap((line) => {
+      if (typeof line !== "string" || !line.startsWith(start)) return [];
+      const match = /^([0-9a-f]{7,64}), fast lane\)$/.exec(line.slice(start.length));
+      return match && commit.sha.startsWith(match[1]!) ? [match[1]!] : [];
+    }));
+    const valid = [...prefixes].filter((prefix) => resolveCommitObject(root, prefix) === commit.sha);
+    if (valid.length !== 1 || evidenceProblem(root, commit) || !commit.evidence) return [];
+    return commit.settles.map((record) => ({ record, evidence: { kind: "repository", ref: commit.evidence, version: valid[0]!, date: log.date } }));
   });
 }
