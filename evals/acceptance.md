@@ -30,10 +30,16 @@ Both PRs passed independent agent review. The second PR retained all three patch
 
 The wave lead verified both merged trees, deleted both branches, and reconciled the two epics once. Three evidence references mapped to their rebased commits. The technical specification and Tasks versions each advanced once. Two architecture claims gained evidence without changing a design decision. Derivation found no drift. Validation reported zero errors or warnings, and no obligations remained.
 
-The private wave used `3d588fc`. Later tooling fixes left the rendered instructions unchanged through `44efa61`. A separate offline replay of the merged inputs with that candidate reproduced the complete reconciled tree and commit mappings. Review coverage came from the verdicts and reviewed revisions. The Git-derived counts of review rounds and milestones varied with commit wording.
+The private wave used the sources now preserved at `3d588fc`. Later tooling fixes left the rendered instructions unchanged through `44efa61`. A separate offline replay of the merged inputs with that candidate reproduced the complete reconciled tree and commit mappings. Review coverage came from the verdicts and reviewed revisions. The Git-derived counts of review rounds and milestones varied with commit wording.
 
 ## Tooling and distribution
 
 The functional candidate passed 944 source tests, six rendered bridge tests, and strict type checking across 55 TypeScript files. The checks covered conflicting grants, stale transfers, disjoint owners, rejection without writes, rebased and squashed commits, pending and repeated reconciliations, and layout derivation.
 
 Skillprism 0.6.0 validated all 23 skills on 10 harnesses. Eight isolated project installations matched their pinned builds. A clean upgrade removed retired names and preserved an unrelated skill. Two cloud packages were staged locally. The Devin Cloud plugin matched its render. The Gemini App package included the commit pin and used at most 57 entries per skill. Live workflow testing covered Codex only.
+
+## Compatibility with the previous catalog
+
+The original 806 source tests and six rendered bridge tests passed on both the baseline and [the compatibility revision](https://github.com/SkrOYC/constitutional-framework-skills/tree/4255894aa4a3aedd5a2cde77131658553a863f65). The same survey test file ran beside the relocated survey. A separate inventory traced all 14 original entrypoints across ten harnesses to their current names. The seven copies of the framework overview per harness gave way to shared record and execution guidance.
+
+Additional comparisons caught cases the original tests missed. Equivalent relative paths now identify the same active epic and legacy Stage 3 records. Disjoint recursive patterns and existing files can share a wave. Genuine overlap still prevents concurrent writes. Read-only scenarios also checked external lead selection, interrupted session recovery, and approved model changes on resumed work.
