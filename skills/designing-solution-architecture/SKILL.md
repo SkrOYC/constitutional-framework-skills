@@ -9,117 +9,114 @@ metadata:
   version: {{ metadata.version | yaml_str }}
 ---
 
-{% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}`<skills-root>` is the parent directory of this invoked skill’s `Base directory: <dir>`.
+{% set skills_dir %}{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}{% endset %}{% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}`<skills-root>` is the parent directory of this invoked skill's `Base directory: <dir>`.
 
-{% elif harness.id == "gemini-app" %}In a rendered checkout, use the absolute `dist/gemini-app/` directory as `<skills-root>` and read local files directly. For managed skills, use `skills/user/` in the assigned workspace. List resources with `lookup_skills` and fetch missing references with `get_skill_resources(name="user:<skill>", filenames=[...])`. For Bun, request the listed `constitution-tooling` CLI, `scripts/lib/*.ts` modules and `assets/schemas/*.schema.json` files by exact name in one batch. Reuse the files written to disk even if inline output truncates.
+{% elif harness.id == "gemini-app" %}In a rendered checkout, use the absolute `dist/gemini-app/` directory as `<skills-root>` and read local files directly. For managed skills, use `skills/user/` in the assigned workspace. List resources with `lookup_skills` and fetch missing references with `get_skill_resources(name="user:<skill>", filenames=[...])`. For Bun, request the listed `constitution-tooling` CLI, `scripts/lib/*.ts` modules, and `assets/schemas/*.schema.json` files by exact name in one batch. Reuse the files on disk even if the inline output cuts off.
 
-{% elif harness.id == "agy-cloud" %}`<skills-root>` is the parent directory of this skill’s `[Skill directory: <dir>]` path (`.agents/skills/` for project installs, or `dist/agy-cloud/` in a rendered checkout). List and load managed skills with `lookup_skill` / `lookup_skills`, and fetch missing bundled files with `get_skill_resources(name="<skill>", filenames=[...])`.
+{% elif harness.id == "agy-cloud" %}`<skills-root>` is the parent directory of this skill's `[Skill directory: <dir>]` path. Use `.agents/skills/` for project installs or `dist/agy-cloud/` in a rendered checkout. List and load managed skills with `lookup_skill` or `lookup_skills`. Fetch missing bundled files with `get_skill_resources(name="<skill>", filenames=[...])`.
 
-{% elif harness.id == "opencode" %}`<skills-root>` is the parent directory of this skill’s installed directory: `~/.config/opencode/skills` for a user install or `.opencode/skills` for a project install. Read bundled references and assets directly from there; load skills by their exact ID with the `skill` tool.
+{% elif harness.id == "opencode" %}`<skills-root>` is the parent directory of this installed skill. Use `~/.config/opencode/skills` for a user install or `.opencode/skills` for a project install. Read bundled references and assets directly from there. Load skills by their exact ID with the `skill` tool.
 
-{% elif harness.id == "grok-bot" %}`<skills-root>` is the directory containing the rendered `grok-bot` skills (`~/agent-data/workflows` for a user install, `.grok-bot/skills` for a project install, or `dist/grok-bot/` in a rendered checkout). Read bundled references, schemas, and scripts directly from there.
+{% elif harness.id == "grok-bot" %}`<skills-root>` is the directory containing the rendered `grok-bot` skills. Use `~/agent-data/workflows` for a user install, `.grok-bot/skills` for a project install, or `dist/grok-bot/` in a rendered checkout. Read bundled references, schemas, and scripts directly from there.
 
-{% endif %}# Designing solution architecture
+{% endif %}# Design the solution architecture
 
-Stage 2 of the four-stage documentation pipeline. It reads the product requirements under `.constitution/product/` and writes the logical system design under `.constitution/architecture/`, which binds Stages 3 and 4.
+Stage 2 translates `.constitution/product/` into a logical design in `.constitution/architecture/`. Identify which component owns each product guarantee and which operations can violate it. The design binds Stages 3 and 4.
 
-Read `references/framework-overview.md` before you start, and read the archetype block in `constitution.yaml` and the meters in `product/constraints.yaml` before choosing diagram types or resilience tactics; don't assume a web container topology. Schemas live in `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/assets/schemas/`; run `validate` before declaring the pass complete.
+## Establish scope
 
-## Inputs
+Start an Architecture pass only when the request, standing instructions, or an authorized handoff calls for constitutional architecture work. A general design discussion or the presence of `.constitution/` alone doesn't authorize a stage pass. For an interview or an assessment, stay within its scope and leave stage records unchanged.
 
-1. **Upstream requirements.** Every file in `product/`, plus the archetype. Jobs, capabilities, constraints, and the glossary are binding.
-2. **Codebase reality.** In Brownfield or Evolution mode, inspect the repository and describe what exists, citing paths as `repository` evidence on the boundaries they settle. Delegate the survey of a large repository to read-only subagents, naming the model or harness agent profile on each dispatch, and verify every path you cite yourself.
-3. **Conversation history.** Apply decisions already settled in the session as `ruling` evidence.
-4. **Open decisions.** Read `reports/open-decisions.yaml`; a boundary or flow that depends on an open entry is `certainty: open`.
-5. **Reconciliation routing.** Read every reconciliation report written since this directory's last changelog entry (`reports/<date>-reconciliation[-<n>].yaml`, ordered by date, then run number) for boundary or flow questions execution routed here.
+For a bounded correction that applies a settled decision, use `patching-constitution` and skip the full pass. Supply the authorization, ruling, revision, exact targets, constraints, evidence, and required checks. During a wave, an Architecture patch requires wave lead approval.
 
-## Layer boundaries
+Changes to responsibilities, trust boundaries, or protocol categories require an Architecture pass. Route changes to product scope, archetypes, or vocabulary to `defining-product-requirements` and continue independent work.
 
-### Allowed decisions
+Read the `SKILL.md` files for `operational-principles` and `engineering-principles`. Read `verification-principles` when a design depends on measurements, a proposed check, or evidence of behavior. Reuse guidance you already read in this context.
 
-- Architectural style and high-level topology
-- Logical boundaries and their responsibilities: containers, modules, processes, pipeline stages, or hardware partitions, whichever fits the archetype
-- Bounded contexts, domain separation, and trust boundaries
-- Communication patterns as logical categories: request-response, event, shared storage, file handoff, in-process, IPC, bus
-- Critical flows, one per P0 job
-- Resilience and observability requirements at the logical level
-- Logical risks, sensitivity points, and structural debt
+Read `{{ skills_dir }}/constitution-tooling/references/records.md` for record ownership, certainty, decisions, and versioning. Paths to project records are relative to `.constitution/`. Before writing a structured file, read its schema in `{{ skills_dir }}/constitution-tooling/assets/schemas/`.
 
-### Forbidden decisions
+## Assess the inputs
 
-- Selecting exact vendors, cloud products, managed services, frameworks, languages, or versions
-- Naming concrete database, cache, or message queue products
-- Requiring vendor review frameworks
-- Writing code-level interface contracts, APIs, data schemas, or physical table schemas
-- Changing or expanding the product scope that `product/` owns
-- Breaking work into task lists or tickets
+For a legacy `prd/` layout, follow `upgrading-constitution` before stage work. If Product is missing, route the prerequisite to Stage 1 before designing the system. Read all of `product/`, including the glossary, exclusions, jobs, capabilities, and constraint meters. Read the primary and secondary archetypes and their rationale in `constitution.yaml`.
 
-## Output contract
+Read `domain-expertise` and only the domain references relevant to the affected surfaces. Use the requirements, risks, and meters to assess which recommendations apply. An archetype alone can't dictate a topology, diagram, or resilience policy. For `Other` or a gap, research the missing guidance and route reusable findings and sources to the project documentation owner.
 
-If `architecture/` doesn't exist, run `init --stage architecture` for empty stubs or create the files in this pass.
+Select the pass that fits the project.
 
-### `architecture/boundaries.yaml`, schema `boundaries.schema.json`
+- **Greenfield.** Design from product requirements. Mark proposed boundaries and flows as `assumed` and state the assumptions.
+- **Brownfield.** If records are missing, incomplete, or stale, inspect the repository. Describe the implemented structure, cite verified paths, and report discrepancies with the requirements. Distinguish observed behavior from the intended design.
+- **Evolution.** When the code and records agree, inspect affected paths and revise only the requested design and related findings. Preserve identifiers unless the operator authorizes migration.
 
-One record per logical boundary: kind, a role label that fits the system, its single primary responsibility, inputs, outputs, dependencies, whether it is a trust boundary, and certainty; plus one edge per communication, labeled with its protocol category. Every boundary must pass the overview's two design-term gates, the Depth Standard and the Deletion Test; a named box with no responsibility isn't a boundary.
+For a large repository, delegate bounded, read-only surveys where permitted. Before dispatch, read `{{ skills_dir }}/constitution-tooling/references/execution.md` and name the approved model or host agent profile. Give each researcher a fresh context, the revision, and specific questions. Request evidence with paths and verify each path yourself. Leaf agents must ask their lead to coordinate any delegation.
 
-### `architecture/containers.md`
+Read every `reports/<date>-reconciliation[-<n>].yaml` since the last Architecture changelog entry. Order reports by date and then by run number, counting an unsuffixed report as run one. Include routed boundary and flow questions in the pass.
 
-Prose holding the structure diagram of logical boundaries, not necessarily C4 containers; the file name stays for pipeline stability. Fit the diagram to the system: C4-style boxes for Web/Cloud and distributed shapes, package or module diagrams for Library/SDK and CLI/Tooling, module plus process boundaries for System/Native, pipeline stage graphs for ML/Data, block or partition diagrams for Embedded/IoT, contract and trust edges for Web3, scene or tick partitions for Game/Sim, control plane versus data plane for IaC/Platform. When C4 vocabulary doesn't fit, use `flowchart` with explicit labels. Every diagram edge appears in `boundaries.yaml` with the same protocol category.
+Apply explicit decisions from the conversation and interview reports as `ruling` evidence for design choices. Read `reports/open-decisions.yaml`. For a boundary or flow that depends on an unresolved entry, set `certainty: open` and cite its `decision` ID. A ruling alone can't establish that a boundary exists or a flow works.
 
-### `architecture/flows/<slug>.md`, front matter schema `flow.schema.json`
+## Design the system
 
-One flow per P0 job in `product/jobs.yaml`, named for the job, with front matter naming the job, the capabilities the flow realizes, the boundaries it crosses, the view, and certainty. A flow is a story with consumers, not a diagram per capability; also write a P1 job's flow when it carries a real failure path worth designing. The validator requires every P0 capability in at least one flow and, once `tech-spec/` or `tasks/` is present, warns on a flow nothing references.
+If `architecture/` is absent, create its files in this pass or run `bun run {{ skills_dir }}/constitution-tooling/scripts/cli.ts init --root . --stage architecture`. Reread each file before editing and incorporate the operator's changes. Explain any inapplicable section in place.
 
-The body holds the behavior view that fits what must be reasoned about: `sequence` for request, message, or user-operation paths; `state` for lifecycle, protocol, or mode-rich behavior; `dag` for ML and ETL lineage; `timing` for deadline-bound embedded paths; `value-flow` for Web3 value movement. Every flow ends with a failure path: what happens when communication, hardware, or an invariant fails.
+Keep decisions logical. Leave vendors, managed products, languages, frameworks, versions, implementation contracts, endpoints, and physical schemas to Stage 3. Stage 3 also chooses enforcement mechanisms, commands, and proof. Don't mandate vendor review frameworks or plan tickets.
 
-### `architecture/strategy.md`
+### Strategy
 
-A short solution-strategy narrative: the pattern, why it fits the vision, archetype, and quantified constraints, and the trade-offs accepted. Decisions and reasons, not a diagram dump.
+In `architecture/strategy.md`, explain the pattern, topology, and communication choices. Trace each choice to the vision, relevant archetypes, and quantified constraints. State the trade-offs and cite the method, prior work, or source behind each choice.
 
-In greenfield, the pattern, the topology, and the protocol categories are the choices most likely to rest on habit rather than grounds. When you can't name the method, prior art, or source behind one, say so in place, state the question in register shape, and ask the user to rule now or to run `/interview for Architecture` for a design review. Stage 2 plans no spikes; route a question that measurement would answer to the interview, which can run it, or to Stage 3.
+If a choice lacks grounds, say so. Identify the question, blocked work, at least two options, trade-offs, recommendation, and closure path. Seek a ruling or route the question to `constitution-interview` for Architecture. When independent designs can clarify the choice, use `exploring-design-alternatives` and obtain the authorized ruling before recording it. Leave the decision register to the interview.
 
-### `architecture/resilience.md`
+### Boundaries and communication
 
-Cross-cutting logical design for security and identity, failure handling, telemetry, configuration, and state integrity. Default tactics by surface, adapted to the product meters:
+In `architecture/boundaries.yaml` (`boundaries.schema.json`), identify logical components, bounded contexts, and trust boundaries. Choose a `kind` that fits the system, such as a module, container, process, pipeline stage, or hardware partition. Give each boundary an ID, name, role in `type`, one primary responsibility, inputs, outputs, dependencies, trust status, and certainty.
 
-| Surfaces | Logical defaults |
-| :--- | :--- |
-| Web/Cloud, Mobile, IaC/Platform | Timeouts, bounded retries, fallbacks, isolation, degradation, idempotency; offline sync when local-first |
-| CLI/Tooling, Library/SDK | Clear error surfaces, partial-fail behavior, compatibility expectations under failure |
-| System/Native, Embedded/IoT | Watchdogs or safe mode, memory-exhaustion behavior, last-known-good |
-| ML/Data | Checkpoint and restart, poison-message handling, replay and backfill, model or data fallback |
-| Web3 | Oracle failure behavior, pause or upgrade posture, invariant-preserving failure |
-| Game/Sim | Frame or tick overrun policy, desync recovery, determinism boundaries |
+For each guarantee, identify one responsible boundary. Trace all operations that can violate the guarantee, including paths that bypass the owner. Describe how callers reach the owner through a narrow logical interface. Apply both tests from `engineering-principles` to each boundary.
 
-### `architecture/risks.md`
+- **Depth Standard.** Identify the complexity the interface hides from callers.
+- **Deletion Test.** Explain which responsibilities or decisions would spread to neighbors if you removed the boundary. Reconsider a boundary that only forwards calls.
 
-Structural risks and logical debt, each with a mitigation or follow-up, calling out assumptions whose failure would change a boundary, flow, or product meter. For a decision-changing uncertainty, name the cheapest executable pilot or probe and the dependent work it holds, and route its execution to the interview or Stage 3 rather than expanding speculative design to hide the uncertainty. Add STRIDE threat notes, with depth scaled to risk, when trust boundaries, multi-tenant data, money movement, or safety impact exist.
+Record each communication as an edge with a source, destination, and protocol category. Use `request-response`, `event`, `shared-storage`, `file-handoff`, `in-process`, `ipc`, `bus`, or `other`. Only `repository` evidence of the implemented component can settle a boundary.
 
-### `architecture/changelog.yaml`, schema `changelog.schema.json`
+In `architecture/containers.md`, diagram the structure with labels that fit the system. Keep the filename for all topologies. When the C4 model doesn't fit, use a labeled `flowchart`. Match each edge and protocol category to `boundaries.yaml`.
 
-Add this pass's entry with the SemVer bump and the `upstream` field naming the `product/` version it was written against.
+### Job flows
 
-## Certainty in Stage 2
+Write one `architecture/flows/<slug>.md` per `P0` job, named for the job. Cover every `P0` capability in at least one job flow. Also cover a `P1` job when its failure path needs design. Use `flow.schema.json` for the front matter. Include the job ID, capability IDs, crossed boundary IDs, view, and certainty.
 
-Greenfield boundaries and flows are `assumed`. A boundary settles only by `repository` evidence, never an external source, once the module, process, or partition exists in code. A flow settles when behavior verification exercises it through real interfaces, which execution reports in its closeout and reconcile applies; meaningful existing coverage or a focused probe suffices, without a new test per flow.
+Describe how the actor completes the job. Choose the view according to the behavior you need to explain.
 
-## Close the pass
+- Use `sequence` for interactions, requests, or messages.
+- Use `state` for lifecycle, mode, or protocol transitions.
+- Use `dag` for dependencies and lineage in a directed acyclic graph.
+- Use `timing` when deadlines determine correctness.
+- Use `value-flow` to trace transfers of value.
 
-Put this pass in an identifiable constitution commit with no code in it. It can share one coherent pull request with small related stage passes or patches; preserve stage ownership and upstream ordering, and split unrelated or unwieldy work when that improves review. Run `pr-review-fix-loop` in `documents` mode for a constitution-only PR, or full review when it includes implementation.
+End each flow with a failure path. Describe the observable result when communication, hardware, or an invariant fails. When `tech-spec/` or `tasks/` exists, investigate warnings about flows without a downstream reference.
 
-## Validation checklist
+Only verification through real interfaces can settle a flow. Reuse meaningful coverage or a focused probe when it exercises the behavior. You don't need a separate test per flow. During execution, the epic lead reports verification in the closeout and `reconcile` applies it.
 
-- [ ] `validate` reports no errors; warnings are listed in your closing report.
-- [ ] Every major design decision traces to a product record or repository evidence.
-- [ ] Archetype and constraint meters visibly shaped topology, views, and resilience choices.
-- [ ] Nothing from Forbidden decisions leaked in: no vendor or engine names, code-level contracts, or physical schemas.
-- [ ] Every P0 job has a flow and every P0 capability appears in one; no flow exists for a capability alone.
-- [ ] Boundary vocabulary fits the system rather than forcing web-only language.
-- [ ] Every boundary has a distinct responsibility, meets the Depth Standard, and passes the Deletion Test.
-- [ ] Every edge carries a protocol category in the diagram and in `boundaries.yaml`.
-- [ ] Every flow documents its failure path.
-- [ ] `strategy.md` carries a readable trade-off narrative.
-- [ ] Every pattern-level choice names its grounds or says plainly that it has none and routes the question.
-- [ ] Product scope is unchanged; if it shifted, stop and route to Stage 1.
-- [ ] Every settled record has validator-accepted evidence; every assumed record states its assumption.
-- [ ] `architecture/changelog.yaml` has this pass's entry with its upstream version.
+### Resilience and risk
+
+In `architecture/resilience.md`, cover identity and security, failure handling, telemetry, configuration, and state integrity. For each applicable risk, explain how the responsible boundary preserves the guarantee or limits failure. Tie recovery and degraded behavior to product meters.
+
+In `architecture/risks.md`, record structural risks and debt with a mitigation or follow-up for each. Include proportionate STRIDE threat analysis for trust boundaries, shared tenant data, money movement, or safety risks.
+
+Identify assumptions that can change a boundary, flow, or product meter. For each decision that needs measurement, name the least costly decisive pilot or probe, the observation needed, and the dependent work. Route execution to `constitution-interview` or Stage 3. Stage 2 neither plans nor runs spikes.
+
+### Change history
+
+In `architecture/changelog.yaml` (`changelog.schema.json`), record the semantic version and date of this change, newest first. Set `upstream.product` to the Product version you used.
+
+## Validate and close the pass
+
+Check the authored design before reporting completion.
+
+- [ ] Every major decision traces to a product record or repository evidence. Unsupported choices identify the question and decision owner.
+- [ ] Product scope and vocabulary remain intact. The design reflects relevant domains and meters without selecting technology.
+- [ ] Each guarantee has an owner. The design accounts for operations that can violate it.
+- [ ] Each boundary has a distinct responsibility and passes both design tests. Diagram edges match the records.
+- [ ] Each `P0` job has a flow. The flows cover every `P0` capability and describe failure behavior.
+- [ ] Each binding record has evidence, an explicit assumption, or the appropriate decision ID. The changelog names the upstream version.
+
+Run `bun run {{ skills_dir }}/constitution-tooling/scripts/cli.ts validate --root .`. Resolve errors within scope, route dependencies to their owners, and report warnings. A pass with unresolved errors is incomplete.
+
+When authorized, commit the stage separately from code. Small related stage changes and patches can share a pull request. Preserve stage ownership and upstream order. Split unrelated or unwieldy changes. Use `pr-review-fix-loop` in `documents` mode for constitution-only changes and full review when the pull request includes implementation.

@@ -1,9 +1,9 @@
 skillprism: '1'
 name: execute-epic-end-to-end
-description: 'Execute one planned epic or tracked issue, standalone or under execute-wave. Adapt within approved constraints, dispatch a fresh worker and independent reviewer per milestone, verify behavior, commit, close out, and complete PR review. Standalone execution also handles authorized merge and reconciliation.'
+description: 'Execute one planned constitutional epic or implement a clearly scoped GitHub issue, including in a repository without a constitution. Use for standalone delivery or an assignment from execute-wave. Coordinate implementation, independent review, and authorized integration. Discussing an issue alone does not request implementation.'
 metadata:
   family: 'ai-project-development-framework'
   stage: 'execution'
   artifact: 'an epic plan file when standalone | milestone commits | the epic file''s status, deviations, decisions, and closeout | a review-clean pull request'
   upstream: '.constitution/tasks/ | .constitution/tech-spec/ | .constitution/architecture/ | .constitution/product/ | an epic plan file'
-  version: '0.4.6'
+  version: '0.5.0'

@@ -1,73 +1,94 @@
 {% if harness.id == "claude" or harness.id == "codex" or harness.id == "grok" -%}
 # Run Devin CLI headless
 
-Use this reference whenever a leaf role runs on headless Devin CLI (`devin -p` non-interactive sessions, runtime id `devin-cli`). These facts were verified against devin 3000.14.30821.
-
-Contents: [Scope](#scope), [Preflight](#preflight), [Permissions](#permissions), [Launch](#launch), [Session id](#session-id), [Brief contract](#brief-contract), [Waiting](#waiting--never-poll), [Results](#results), [Continuation](#continuation), [Stopping](#stopping), [Plan record](#plan-record).
+Use headless Devin CLI (`devin -p`, runtime `devin-cli`) for leaf assignments from this host. The CLI behavior in this reference was verified with Devin 3000.14.30821. Check the installed version and exposed flags before using a different version.
 
 ## Scope
 
-Leaf roles only: milestone workers, milestone reviewers, PR reviewers, fixers, spec-patch workers, designers, spikes, research workers, and upgrade code-group workers. Never an epic lead or a wave lead. Each run is one-shot with fresh context: no parent history, on the same machine and filesystem as the caller. The caller owns commits; a Devin role never commits, pushes, opens PRs, or starts subagents.
+The caller owns decisions, commits, pushes, and pull requests. This adapter never starts an epic or wave lead. Each initial run starts a fresh session without parent history on the caller's machine and filesystem. Give each assignment its own brief and report files.
+
+Name the required skill and instruct the child to load it from its own `devin-cli` installation. Don't read or reproduce the child's procedure to prepare the brief.
+
+- Use `implementing-milestones` for milestone or upgrade code workers, `fixing-review-findings` for authorized repairs, and `patching-constitution` for approved record corrections.
+- Use `reviewing-milestone-commits` or `reviewing-pull-requests` for independent, read-only reviews.
+- Use `exploring-design-alternatives` for one design proposal or `conducting-spikes` for a bounded experiment. Give research leaves the applicable source pointers and read-only scope.
 
 ## Preflight
 
-Run once per session: `devin` is on PATH; `devin models list --format json` succeeds (proving sign-in) and contains the approved model's `model_uid`; when the brief names a framework skill, `devin skills list` shows it. Devin loads its own `devin-cli` rendering from its install (`~/.config/devin/skills`), which already returns its report in the final message. A failed check is a capability blocker: use an approved fallback runtime or report it.
+Check that `devin` is on `PATH`. Confirm `devin models list --format json` succeeds and includes the approved `model_uid`. Check `devin skills list` for each required skill under `~/.config/devin/skills`. If a capability is missing, use an approved fallback or report the blocker.
 
 ## Permissions
 
-In `-p` mode any tool call that needs confirmation is rejected, stderr gets `warning: rejected a tool call that requires confirmation...`, and the run still exits 0. `auto` approves read-only tools only (no `exec`) — fit only for research that needs no commands. `accept-edits` additionally approves workspace edits. `smart` additionally auto-runs actions a fast model judges safe; `dangerous` approves every tool. Workers, fixers, and reviewers that must run commands need the user-ruled `smart` or `dangerous`; the brief, not the mode, keeps a reviewer review-only. After every run, check stderr for that warning: a rejection means incomplete work or coverage, never a clean result.
+A clear wave or epic execution request grants advance approval within scope. It doesn't grant a Devin permission mode or authorize a change in workspace trust. Use the operator's authorized settings. If they don't permit the work, report the blocker to the caller. Don't ask for additional plan approval to resolve a missing permission.
+
+- `auto` permits read-only tools without `exec`. Use it for research requiring no commands.
+- `accept-edits` also permits workspace edits.
+- `smart` also runs actions a fast model judges safe. `dangerous` approves every tool. Workers, fixers, and reviewers requiring commands need an operator-authorized `smart` or `dangerous` mode. Always require read-only reviewer behavior in the brief.
+
+In `-p` mode, Devin rejects calls requiring confirmation. It can exit 0 while writing `warning: rejected a tool call that requires confirmation...` to stderr. Inspect stderr after every run, including continuations. A rejection means incomplete work or coverage.
 
 ## Launch
 
-Write the brief to a prompt file, then run in the role's checkout:
+Create a scratch directory in the authorized checkout at `<checkout>/.{{ harness.id }}/scratch`. Set `CHECKOUT` and `SCRATCH` to their absolute paths, `ROLE_ID` to a unique assignment ID, and `MODEL_UID` and `MODE` to the approved settings. Write the brief to the prompt file first. Use `--respect-workspace-trust false` only for an authorized workspace because headless mode can't present the trust prompt.
 
 ```sh
-( cd <checkout> && devin -p --prompt-file <scratch>/devin-<role-id>-brief.md --model <model_uid> --permission-mode <ruled mode> --respect-workspace-trust false --export <scratch>/devin-<role-id>-transcript.json > <scratch>/devin-<role-id>-report.md 2> <scratch>/devin-<role-id>-stderr.log; echo $? > <scratch>/devin-<role-id>.exit )
+prefix="$SCRATCH/devin-$ROLE_ID"
+result=0
+(
+  cd "$CHECKOUT" || exit 1
+  devin -p --prompt-file "$prefix-brief.md" --model "$MODEL_UID" \
+    --permission-mode "$MODE" --respect-workspace-trust false \
+    --export "$prefix-transcript.json"
+) > "$prefix-report.md" 2> "$prefix-stderr.log" || result=$?
+printf '%s\n' "$result" > "$prefix.exit"
 ```
 
-with `<scratch>` = `<checkout>/.{{ harness.id }}/scratch`. `--respect-workspace-trust false` is required because `-p` cannot show the trust prompt. Stdout is the final message only, so the report file is the role's only report. Startup errors (e.g. an unknown model) exit 1 with the error on stderr.
+Stdout contains only the final message. Startup errors such as an unknown model exit 1 with the error on stderr.
 
-## Session id
+## Session ID
 
-Read the top-level `session_id` from the export file once it exists:
+Read the top-level `session_id` from the assignment's export file when available. This identifies the correct session even when several roles share a checkout. Don't use `devin list`.
 
 ```sh
-bun -e 'console.log((await Bun.file("<transcript>").json()).session_id)'
+bun -e 'console.log((await Bun.file(process.argv[1]).json()).session_id)' \
+  "$SCRATCH/devin-$ROLE_ID-transcript.json"
 ```
-
-This is race-free with parallel roles in one checkout; don't use `devin list` for it.
 
 ## Brief contract
 
-Self-contained: role, outcome, revision, absolute checkout path (all work there), absolute plan path, skill to invoke by name if any, ticket and acceptance pointers, owned and excluded paths (reviewers and research: no edits), authority, and proof to return. End every brief with:
+Supply the caller, role, named skill, outcome, revision, absolute checkout path, applicable plan path, ticket and acceptance pointers, and approved approach. Include the authority, owned and excluded paths, expected proof, reporting route, and stopping point. Require read-only research and review. End the brief with these instructions.
 
 ```text
-You run headless and nobody can answer you: never use `ask_user_question`.
-Don't use `run_subagent` or start other agents; don't commit, push, or open PRs.
-Your final message is your only report, and it starts with `## Blocked` when you are blocked.
+Work only in the assigned checkout. Never use `ask_user_question`.
+Don't use `run_subagent`, start other agents, commit, push, or open pull requests.
+Before an unplanned decision or a broader repair, hold the affected work.
+Your final message is your only report. If blocked, start with `## Blocked`.
+Give the caller the evidence, options, recommendation, and work remaining.
 ```
 
-## Waiting — never poll
+## Wait for completion without polling
 {% if harness.id == "claude" %}
-Launch with Bash `run_in_background: true`; wait for its completion event or `Monitor` the `.exit` file. No repeated reads, sleeps, or status checks.
+Launch with Bash `run_in_background: true`. Wait for its completion event or `Monitor` the `.exit` file. Avoid repeated reads, sleeps, and status checks.
 {% elif harness.id == "codex" %}
-Keep `functions.exec` blocked for the run; if it already yielded a cell ID, resume it with one blocking `functions.wait` for the remaining window — short repeated waits are prohibited. For parallel roles, start them as background jobs in one command ending in `wait`, and keep that one exec blocked.
+Keep `functions.exec` blocked for the run. If it yielded a cell ID, use one blocking `functions.wait` for the remaining window. Never use short repeated waits. Start parallel roles as background jobs in one command ending in `wait` and keep that call blocked.
 {% else %}
-Launch it as a background shell job (`run_in_background: true` where the exposed schema has it) and record the task id; a completion notification resumes you; then collect with `get_command_or_subagent_output`, `task_ids: [id]`, `block_until_ms: 0`.
+Launch a background shell job with `run_in_background: true` where the schema supports it. Record the task ID. After the completion notification, collect the result with `get_command_or_subagent_output`, `task_ids: [id]`, and `block_until_ms: 0`.
 {% endif %}
 ## Results
 
-Read `.exit`, the report, and stderr. A non-zero exit, an empty report, or a rejection warning is a failed or incomplete run: re-dispatch fresh on approved terms, or report the blocker. Verify the role's edits in the checkout yourself before committing.
+Read the exit marker, report, and stderr. Treat a missing or nonzero exit, empty report, or rejection warning as a failed or incomplete run. Check the checkout before a fresh dispatch on approved terms, or report the blocker. Verify edits yourself before committing.
 
 ## Continuation
 
-Only for an unfinished assignment awaiting a ruling, or an author-independent reviewer's scoped verification — never to route review repairs back to a completed worker. Never resume while its process still runs. `devin -r <session_id> -p --prompt-file <scratch>/devin-<role-id>-followup-<n>.md` resumes with the full session history; use the same model, permission mode, `--respect-workspace-trust false`, and the same `--export` path (the export keeps the full session); report to `devin-<role-id>-report-<n>.md`, exit to `devin-<role-id>-<n>.exit`.
+Resume only an unfinished assignment awaiting a ruling or an independent reviewer's scoped verification. Wait for the original process to finish. For authorized repairs after review, start a fresh fixer.
+
+Use `devin -r <session_id> -p --prompt-file <scratch>/devin-<role-id>-followup-<n>.md` to resume with the session history. Keep the same model, permission mode, `--respect-workspace-trust false`, and `--export` path. Save each follow-up's report, stderr, and exit marker separately under `devin-<role-id>-report-<n>.md`, `devin-<role-id>-stderr-<n>.log`, and `devin-<role-id>-<n>.exit`.
 
 ## Stopping
 
-Stop the owned background command through its harness handle and confirm no process still runs that brief (`pgrep -f <brief path>` is empty) before dispatching a replacement.
+Stop the owned background command through its harness handle. Before dispatching a replacement, confirm that `pgrep -f <brief path>` returns no running process for that brief.
 
 ## Plan record
 
-Role model: runtime `devin-cli`, model the `model_uid`; record the permission mode. Execution state records the session id, scratch paths, and the owned command handle.
+Record the runtime `devin-cli`, model `model_uid`, and permission mode. In the execution state, retain the session ID, scratch paths, and owned command handle.
 {% endif -%}

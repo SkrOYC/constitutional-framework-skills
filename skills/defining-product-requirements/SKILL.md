@@ -9,128 +9,115 @@ metadata:
   version: {{ metadata.version | yaml_str }}
 ---
 
-{% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}`<skills-root>` is the parent directory of this invoked skill’s `Base directory: <dir>`.
+{% set skills_dir %}{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}{% endset %}{% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}`<skills-root>` is the parent directory of this invoked skill's `Base directory: <dir>`.
 
-{% elif harness.id == "gemini-app" %}In a rendered checkout, use the absolute `dist/gemini-app/` directory as `<skills-root>` and read local files directly. For managed skills, use `skills/user/` in the assigned workspace. List resources with `lookup_skills` and fetch missing references with `get_skill_resources(name="user:<skill>", filenames=[...])`. For Bun, request the listed `constitution-tooling` CLI, `scripts/lib/*.ts` modules and `assets/schemas/*.schema.json` files by exact name in one batch. Reuse the files written to disk even if inline output truncates.
+{% elif harness.id == "gemini-app" %}In a rendered checkout, use the absolute `dist/gemini-app/` directory as `<skills-root>` and read local files directly. For managed skills, use `skills/user/` in the assigned workspace. List resources with `lookup_skills` and fetch missing references with `get_skill_resources(name="user:<skill>", filenames=[...])`. For Bun, request the listed `constitution-tooling` CLI, `scripts/lib/*.ts` modules, and `assets/schemas/*.schema.json` files by exact name in one batch. Reuse the files on disk even if the inline output cuts off.
 
-{% elif harness.id == "agy-cloud" %}`<skills-root>` is the parent directory of this skill’s `[Skill directory: <dir>]` path (`.agents/skills/` for project installs, or `dist/agy-cloud/` in a rendered checkout). List and load managed skills with `lookup_skill` / `lookup_skills`, and fetch missing bundled files with `get_skill_resources(name="<skill>", filenames=[...])`.
+{% elif harness.id == "agy-cloud" %}`<skills-root>` is the parent directory of this skill's `[Skill directory: <dir>]` path. Use `.agents/skills/` for project installs or `dist/agy-cloud/` in a rendered checkout. List and load managed skills with `lookup_skill` or `lookup_skills`. Fetch missing bundled files with `get_skill_resources(name="<skill>", filenames=[...])`.
 
-{% elif harness.id == "opencode" %}`<skills-root>` is the parent directory of this skill’s installed directory: `~/.config/opencode/skills` for a user install or `.opencode/skills` for a project install. Read bundled references and assets directly from there; load skills by their exact ID with the `skill` tool.
+{% elif harness.id == "opencode" %}`<skills-root>` is the parent directory of this installed skill. Use `~/.config/opencode/skills` for a user install or `.opencode/skills` for a project install. Read bundled references and assets directly from there. Load skills by their exact ID with the `skill` tool.
 
-{% elif harness.id == "grok-bot" %}`<skills-root>` is the directory containing the rendered `grok-bot` skills (`~/agent-data/workflows` for a user install, `.grok-bot/skills` for a project install, or `dist/grok-bot/` in a rendered checkout). Read bundled references, schemas, and scripts directly from there.
+{% elif harness.id == "grok-bot" %}`<skills-root>` is the directory containing the rendered `grok-bot` skills. Use `~/agent-data/workflows` for a user install, `.grok-bot/skills` for a project install, or `dist/grok-bot/` in a rendered checkout. Read bundled references, schemas, and scripts directly from there.
 
-{% endif %}# Defining product requirements
+{% endif %}# Define product requirements
 
-Stage 1 of the four-stage documentation pipeline. Read `references/framework-overview.md` before any stage work; it covers the shared rules for modes, precedence, certainty, versioning, and vocabulary.
+Stage 1 defines what the product must do, for whom, and why. Write observable guarantees in `.constitution/product/` and declare the product archetypes in `.constitution/constitution.yaml`. These requirements bind Stages 2 through 4.
 
-Stage 1 settles what to build, why it matters, whom it serves, which capabilities are required, and what is out of scope, as technology-agnostic files under `.constitution/product/` plus the product archetype in `.constitution/constitution.yaml`.
+## Establish scope
 
-The data files are the upstream contract Stages 2 through 4 read. Read each file's schema in `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/assets/schemas/` before writing it, and run `validate` before declaring the pass complete.
+Start a Product pass only when the request, standing instructions, or an authorized handoff calls for constitutional product requirements. A general product discussion or the presence of `.constitution/` alone doesn't authorize a stage pass. For an interview or an assessment, stay within its scope and leave stage records unchanged.
 
-## Inputs
+For a bounded correction that applies a settled decision, use `patching-constitution` and skip the full pass. Supply the authorization, ruling, revision, exact targets, constraints, evidence, and required checks. During a wave, a Product patch requires wave lead approval. In `constitution.yaml`, the patch can change only the authorized `archetype` field.
 
-1. **Codebase reality.** In Brownfield or Evolution mode, inspect the repository directly, delegating the survey of a large one to read-only subagents (naming the model or harness agent profile on each dispatch) and verifying the `repository` evidence they return. Cite the code as `repository` evidence on the records it settles, and infer the archetype from shipped surfaces, not from a stack you wish the repo used.
-2. **Upstream intent.** The user's raw request, the prompt context, and existing product notes.
-3. **Conversation history.** Carry a decision, requirement, or scope boundary the conversation already settled into the files as `ruling` evidence rather than falling back to a default.
-4. **Operator preferences.** Technical stack preferences go only in `vision.md` under *Appendix: Operator preferences*, so they don't leak into requirements.
-5. **Open decisions.** Read `.constitution/reports/open-decisions.yaml` and don't silently answer an `open` entry; a record that depends on one is `certainty: open` with the decision id.
-6. **Reconciliation routing.** Read every reconciliation report written since this directory's last changelog entry (`.constitution/reports/<date>-reconciliation[-<n>].yaml`, ordered by date, then run number) for candidate glossary terms and scope questions execution routed here; in an Evolution pass they are part of the delta.
+Changes to product scope require a Product pass. Route logical boundary changes to `designing-solution-architecture`.
 
-## Layer boundaries
+Read the `SKILL.md` file for `operational-principles`. Read `engineering-principles` when feasibility, compatibility, or constraints require engineering judgment. Read `verification-principles` when defining measurements or assessing evidence for a guarantee. Reuse guidance you already read in this context.
 
-### Allowed decisions
+Read `{{ skills_dir }}/constitution-tooling/references/records.md` for record ownership, certainty, decisions, and versioning. Paths to project records are relative to `.constitution/`. Before writing a structured file, read its schema in `{{ skills_dir }}/constitution-tooling/assets/schemas/`.
 
-- Product vision, jobs to be done, and problem framing
-- Primary and secondary archetypes
-- Actor personas, motivations, constraints, and operating contexts, including real non-human actors
-- The canonical domain vocabulary
-- Functional capabilities, grouped, prioritized `P0`, `P1`, or `P2`, and mapped to the jobs they serve
-- Non-functional constraints as quantified meters
-- Scope boundaries, anti-scope, and concept-level rejections
+## Identify requirements
 
-### Forbidden decisions
+Use the operator's request, product notes, conversation, and relevant interview reports. Preserve explicit decisions as `ruling` evidence. Separate the intended outcome from observed behavior and assumptions.
 
-- Naming specific frameworks, languages, runtimes, databases, or cloud vendors
-- Defining transport protocols, protocol schemas, API endpoints, or database schemas
-- Specifying codebase directory structures or file layouts
-- Breaking work into task lists, tickets, or code-level commits
+- **Greenfield.** For a product with little or no code, start from the intended actors, capabilities, and interactions. Default to `assumed` and state each assumption.
+- **Brownfield.** When records are missing, incomplete, or stale, inspect the repository. Cite verified paths as `repository` evidence of shipped behavior and report discrepancies. Repetition in code doesn't establish product intent, priority, or an operator preference.
+- **Evolution.** When the records and code agree, inspect the affected paths and revise only the requested requirements and related findings. Preserve identifiers unless the operator authorizes migration.
 
-## Output contract
+For a large repository, delegate bounded, read-only surveys where permitted. Before dispatch, read `{{ skills_dir }}/constitution-tooling/references/execution.md` and name the approved model or host agent profile. Give each researcher a fresh context, the revision, and specific questions. Request evidence with paths and verify each path yourself. Leaf agents must ask their lead to coordinate any delegation.
 
-On a repository with no constitution, run `init` first; it writes the Stage 1 files, and later stages add theirs in their own passes or with `init --stage architecture` and the later stage names. On an interview-only tree, run `init --stage product` instead. A repository that still has the pre-v0.1.0 `.constitution/prd/` layout stops every command with STR-008 until you run `migrate-layout` (preview with `--dry-run`); it only renames and rewrites, so run it before editing Stage 1 files and commit its result on its own.
+Read every `reports/<date>-reconciliation[-<n>].yaml` since the last Product changelog entry. Order reports by date and then by run number, counting an unsuffixed report as run one. Include routed glossary candidates and scope questions in the pass.
+
+Read `reports/open-decisions.yaml` when present. For a record that depends on an unresolved entry, set `certainty: open` and cite its `decision` ID. For a missing decision, describe the question, blocked work, at least two options, trade-offs, recommendation, and closure path. Seek a ruling or route the question to `constitution-interview` for Product. Leave register edits and spikes to their authorized owners. Continue independent work.
+
+## Classify the product
+
+Identify candidate domains from intended capabilities and the surfaces actors use. For an unclassified codebase, infer candidates from shipped surfaces. Honor declared primary and secondary archetypes until an authorized change. A technology preference alone doesn't determine classification.
+
+Read `domain-expertise` and only the relevant domain references. Apply recommendations to actors, risks, and measurements when project facts warrant them. You can consult another domain without reclassifying the product. For `Other` or a gap, research the missing guidance and route reusable findings and sources to the project documentation owner.
+
+## Prepare the records
+
+For a pre-v0.1.0 `prd/` layout, address `STR-008` before any other command. Follow `upgrading-constitution` to preview `migrate-layout --dry-run`, run the authorized migration, and commit it separately.
+
+If the repository has no constitution, run `init` from its root. Replace `ACRONYM` with two to six uppercase letters and `ARCHETYPE` with the primary name from `common.schema.json`.
 
 ```bash
-bun run {% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/scripts/cli.ts init --root . --acronym ABC --archetype "CLI/Tooling"
+bun run {{ skills_dir }}/constitution-tooling/scripts/cli.ts init --root . --acronym ACRONYM --archetype "ARCHETYPE"
 ```
 
-Then produce or revise the files below. Re-read each file before writing so user edits made between turns survive, and integrate each change rather than appending disconnected fragments.
+For an interview-only tree, use `init --stage product`. Include both identity flags if `constitution.yaml` is missing. Leave later stages to their owners.
 
-### `constitution.yaml`, archetype block only
+Reread each file before editing and integrate changes with the operator's edits. Address every applicable section. Explain omissions in place when the format allows. Keep technologies, protocols, endpoints, schemas, code layout, tickets, and implementation steps out of requirements.
 
-Stage 1 owns only this block: the primary archetype from the allowed list, secondary archetypes when the product is hybrid (the rationale names the surfaces each covers), confidence, and a short problem-tied rationale. Also set `surfaces`, the globs where a banned synonym is a defect; for a product with a public API or UI they include source paths, not only the contracts directory.
+### Project classification
 
-### `product/jobs.yaml`, schema `jobs.schema.json`
+In the `archetype` block of `constitution.yaml` (`constitution.schema.json`), set `primary`, `confidence`, and a `rationale` tied to the problem. For a hybrid product, list the other archetypes in `secondary` and identify which surfaces each covers. For `Other`, explain the choice in `other_justification`.
 
-One record per job to be done: an actor, an outcome-oriented statement, a priority, and certainty. Jobs are the unit Stage 2 writes flows for, so a job is a story an actor can finish, not a feature. Three to twelve jobs is typical; if you have thirty, they are capabilities.
+In a full Product pass, set the separate `surfaces` list to repository-relative globs covering every domain-facing path. Include source files that expose public names or interface text. Preserve unrelated fields, including Stage 4's `concurrency`.
 
-### `product/capabilities.yaml`, schema `capabilities.schema.json`
+### Vision, actors, and domain model
 
-One record per capability: a group, a priority, a technology-agnostic statement, a rationale, the jobs it serves (at least one), certainty, and an optional `legacy_id` that keeps an old identifier for traceability. Prefer EARS patterns (ubiquitous, event-driven, state-driven, unwanted, optional) for normative statements, and split compound capabilities into atomic ones.
+- In `product/vision.md`, summarize the problem, value, scope, and optional positioning. Record technical preferences only under `Appendix: Operator preferences`. Keep the archetype in `constitution.yaml`.
+- In `product/actors.md`, describe goals, motivations, constraints, and operating contexts, starting with the primary actor. Include nonhuman actors when their actions affect outcomes.
+- In `product/domain-model.md`, draw a Mermaid concept or entity-relationship diagram using canonical domain terms. Leave system structure to Stage 2.
 
-This file describes the product, not the backlog: a shipped capability stays listed with its priority unchanged, and delivery status, derivable from `tasks/completed/`, is never recorded here. Only rejected or deferred concepts leave, into `out-of-scope/`.
+### Jobs and capabilities
 
-### `product/constraints.yaml`, schema `constraints.schema.json`
+In `product/jobs.yaml` (`jobs.schema.json`), give each job an ID, actor, outcome, priority, and certainty. Each job tells a story an actor can finish. Stage 2 uses these jobs to define flows. Use 3 to 12 jobs as a guide. If you find dozens, check whether they describe individual capabilities.
 
-One record per measurable quality attribute with Planguage fields: scale, meter, goal, optional stretch, fail. Classes: performance, reliability, security, privacy, operability, compatibility, cost, or archetype-specific. Meter focus follows the primary archetype:
+In `product/capabilities.yaml` (`capabilities.schema.json`), give each capability an ID, group, priority, statement, rationale, at least one job ID, and certainty. Preserve a prior identifier in `legacy_id` when needed. Use `P0`, `P1`, or `P2` for both jobs and capabilities.
 
-| Primary archetype | Prefer measuring |
-| :--- | :--- |
-| Web/Cloud, IaC/Platform | Latency, availability, RTO/RPO, cost ceilings |
-| CLI/Tooling | Startup time, peak memory, exit-code and output stability |
-| Library/SDK | API stability expectations, size/alloc ceilings, time-to-first-success |
-| System/Native, Game/Sim | Frame or tick budget, memory ceilings, input-to-effect latency |
-| ML/Data | Quality thresholds, data freshness, pipeline latency |
-| Embedded/IoT | Size, weight, power, cost, deadlines, flash/RAM caps |
-| Mobile | Cold/warm start, jank, battery, offline freshness, binary size |
-| Web3 | Gas/compute ceilings, finality assumptions, upgrade policy |
+State one observable guarantee per capability. Describe the conditions, actor, expected result, and what must remain true if the operation fails. Prefer Easy Approach to Requirements Syntax (EARS) patterns for ubiquitous, event-driven, state-driven, unwanted, or optional behavior.
 
-A greenfield meter is `assumed`, with the assumption that it has not been measured. A constraint class you deliberately don't quantify yet goes in `deferred` with its risk named; don't invent a number to look complete.
+A ruling can settle a job or capability. In Brownfield, verified repository evidence can also settle what the product delivers. Keep shipped capabilities and their priorities. Derive delivery status from `tasks/completed/`. Move only rejected or deferred concepts out of scope.
 
-### `product/glossary.yaml`, schema `glossary.schema.json`
+### Measurable constraints
 
-Canonical domain terms, each with a definition of at most two sentences and the synonyms writers must not use. Ban only domain synonyms, never generic English or technical words: "command", "process", "window", "blob", and "cache" are not glossary material even when the product has an Action, a Session, or a Client. The validator greps every banned word on the declared surfaces, so a generic ban produces false positives that hide real ones.
+In `product/constraints.yaml` (`constraints.schema.json`), describe each quality attribute with an ID, class, statement, and certainty. Use the Planguage fields `scale`, `meter`, `goal`, optional `stretch`, and `fail`. Define what to measure, under which conditions, and which result counts as failure. For time measurements, name the statistic.
 
-### `product/vision.md`, `product/actors.md`, `product/domain-model.md`
+Choose relevant classes from performance, reliability, security, privacy, operability, compatibility, cost, and `archetype`. For an unmeasured target without an open decision, use `assumed` and explain the assumption. Only `measurement` evidence in `evidence/` can settle a meter. If you defer quantification, list the class and its risk under `deferred`. Don't invent thresholds.
 
-Prose. Vision holds the executive summary, optional positioning, and the operator-preferences appendix, but not the archetype, which lives in `constitution.yaml`. Actors are goal-directed personas, primary first, with archetype-appropriate emphasis: developers and integrators for Library/SDK, the OS or runtime as an actor for Mobile and System/Native when lifecycle or permissions change outcomes, adversarial actors for Web3, tenants and policy engines for IaC/Platform, data producers and reviewers for ML/Data. The domain model is a Mermaid concept or entity-relationship sketch in the problem space, with no containers, processes, or deployables.
+### Domain vocabulary
 
-### `product/out-of-scope/<slug>.md`, front matter schema `out-of-scope.schema.json`
+In `product/glossary.yaml` (`glossary.schema.json`), define each singular canonical term in at most two sentences. In `do_not_use`, list only competing domain synonyms. Exclude generic words, technical vocabulary, and other canonical terms. The validator flags banned synonyms on declared surfaces. Treat those violations as `P1` in review and occurrences elsewhere as general feedback.
 
-One file per rejected or deferred concept. Front matter: decision, date, ruling reference, optional revisit condition. Body: context, reason, consequences that must not reappear downstream without an Evolution pass.
+### Exclusions and change history
 
-### `product/changelog.yaml`, schema `changelog.schema.json`
+Write one `product/out-of-scope/<slug>.md` per rejected or deferred concept. Use `out-of-scope.schema.json` for the front matter. Include the decision, date, ruling reference, and any condition for revisiting it. Explain the context, rationale, and consequences. Reconsider exclusions only through Product Evolution.
 
-Newest first. Add this pass's entry with the SemVer bump and the changes grouped as added, changed, deprecated, removed, fixed, security.
+In `product/changelog.yaml` (`changelog.schema.json`), record the semantic version and date of this change, newest first. Group entries under `added`, `changed`, `deprecated`, `removed`, `fixed`, and `security` as applicable.
 
-## Certainty in Stage 1
+## Validate and close the pass
 
-Greenfield records are `assumed` with the assumption written. A capability or job settles by `ruling` (an interview record or the user's words in this session) or, in Brownfield, by `repository` evidence pointing at the code that delivers it. A meter settles only by `measurement` evidence in `evidence/`.
+Check the authored records before reporting completion.
 
-## Close the pass
+- [ ] The classification and surfaces cover the intended product. The glossary and domain model agree.
+- [ ] Each job describes an outcome the actor can achieve. Each capability serves a job and states an observable guarantee.
+- [ ] Each quality constraint has a meter or a named risk of deferral.
+- [ ] Shipped capabilities remain in scope. Rejections and deferrals have decision records.
+- [ ] Requirements exclude implementation choices. Only the vision appendix records technical preferences.
+- [ ] Each binding record has evidence, an explicit assumption, or the appropriate decision ID. The changelog reflects this change.
 
-Put this pass in an identifiable constitution commit with no code in it. It can share one coherent pull request with small related stage passes or patches; preserve stage ownership and upstream ordering, and split unrelated or unwieldy work when that improves review. Run `pr-review-fix-loop` in `documents` mode for a constitution-only PR, or full review when it includes implementation.
+Run `bun run {{ skills_dir }}/constitution-tooling/scripts/cli.ts validate --root .`. Resolve errors within scope, route dependencies to their owners, and report warnings. A pass with unresolved errors is incomplete.
 
-## Validation checklist
-
-- [ ] `validate` reports no errors; warnings are listed in your closing report.
-- [ ] Every file reads clearly without implementation detail; no database engine, library, or API design is named.
-- [ ] The `constitution.yaml` archetype block is complete, and `surfaces` covers every domain-facing path.
-- [ ] Every job is a story an actor can finish; every capability serves at least one job.
-- [ ] Every glossary term is singular and canonical; no banned list contains a generic or technical word.
-- [ ] Every capability is a decomposed outcome, not a solution or a broad statement such as "Users can manage accounts."
-- [ ] Every constraint is measurable or explicitly deferred with its risk; no vague "fast" or "secure" prose.
-- [ ] `domain-model.md` stays in the problem space.
-- [ ] Rejected and deferred concepts are in `out-of-scope/`; delivered capabilities remain listed.
-- [ ] Every settled record has validator-accepted evidence; every assumed record states its assumption.
-- [ ] Technical preferences appear only in the vision appendix.
-- [ ] `product/changelog.yaml` has this pass's entry.
+When authorized, commit the stage separately from code. Small related stage changes and patches can share a pull request. Preserve stage ownership and upstream order. Split unrelated or unwieldy changes. Use `pr-review-fix-loop` in `documents` mode for constitution-only changes and full review when the pull request includes implementation.

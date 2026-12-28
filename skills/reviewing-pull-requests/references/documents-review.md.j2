@@ -1,43 +1,47 @@
-# Documents review
+{% set skills_dir %}{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}{% endset %}# Documents review
 
-Review a constitution-only PR for contradictions, stage authority, broken handoffs, and claims the next stage would rely on, applying the router's evidence, candidate, verification, and completion rules. Keep wording preferences non-blocking.
+Review a constitution-only pull request (PR) for contradictions, stage authority, broken handoffs, and claims the next stage relies on. Apply the evidence, candidate, verification, and completion rules in `reviewing-pull-requests`. Treat wording preferences as nonblocking.
 
 ## Identify the candidate and owning stages
 
-Use the supplied complete offline snapshot, or capture the PR context, exact base/head, full diff and inventory, and referenced issues through `gh`. Confirm every changed path is under `.constitution/`; if code changed too, report that the PR needs full review with each surface judged by its own rules.
+Use the complete offline snapshot or capture the PR context, exact base and head, full diff, inventory, and referenced issues through `gh`. Confirm that every changed path is under `.constitution/`. If other paths changed, report the need for a full review of all affected parts.
 
-Identify each owning stage: `product/`, `architecture/`, `tech-spec/`, `tasks/`, or the interview/register/report workflow. Small related stage changes and patches can share a coherent PR, so multiple stage directories alone are not a finding. Check the sequence and authorized ownership of each decision, plus the combined downstream result.
+Identify the owning stage or workflow for each changed record. Related changes to `product/`, `architecture/`, `tech-spec/`, `tasks/`, interviews, registers, and reports can share a coherent PR. Check the sequence and authorized ownership of each decision and the combined downstream result. For ownership questions, consult `{{ skills_dir }}/constitution-tooling/references/records.md`.
 
 ## Inspect machine-check results
 
-In the caller's matching checkout, without switching branches or creating worktrees, inspect a valid `validate` result for the candidate's validation inputs. If none exists, run this read-only command when permitted:
+Inspect a valid `validate` result for the candidate's inputs. Stay in the matching checkout without switching branches or creating worktrees. If a valid result is unavailable, run the following read-only command when permitted.
 
 ```sh
-bun run {% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/scripts/cli.ts validate --root <checkout>
+bun run {{ skills_dir }}/constitution-tooling/scripts/cli.ts validate --root <checkout>
 ```
 
-Report each validation error as a `P1` with its check id (info findings such as `TSK-004` are advisory, not defects), without manually repeating schema, digest, or file-existence checks already established by valid results. For a TechSpec change, inspect a read-only `derive` result when relevant and report concrete unapplied drift at the severity its effect warrants; do not write derived changes during review.
+Report each validation error as `P1` with its check ID. Treat informational messages such as `TSK-004` as advisory. Reuse valid schema, digest, and file existence results. For TechSpec changes, inspect a read-only `derive` result when relevant. Report concrete drift according to its effect. Never write derived changes during review.
 
 ## Check meaning and handoffs
 
-Read the relevant stage skill's validation checklist: `defining-product-requirements`, `designing-solution-architecture`, `specifying-technical-implementation`, or `planning-engineering-execution`. Use its actual requirements, not invented criteria or unit-test quotas.
+For stage work, consult the applicable validation checklist in `defining-product-requirements`, `designing-solution-architecture`, `specifying-technical-implementation`, or `planning-engineering-execution`. For a bounded correction, use the affected stage reference in `patching-constitution`, the relevant records and schemas, and the approved ruling. Avoid starting a stage workflow during review.
 
-Then investigate what validation cannot decide:
+For execution patches, match each explicit grant in `scope.patches` to the plan, stage, exact path, applicable field, decision, and authority. Check the corresponding `check-plan` results. During a wave, the epic lead can authorize bounded technical corrections only to unpinned Stage 3 files listed in `scope.tech_spec_patchable`. Only those corrections can use the older route without an explicit grant. Other corrections require wave lead approval. In standalone work, check the lead's authority.
 
-- *Authority:* Each stage decides what it owns. An upstream repair uses that stage's authorized route; a physical patch cannot silently move a logical boundary or product priority.
-- *Consistency:* Touched records agree with each other, upstream constraints, and applicable accepted decisions. Required versions, changelogs, ids, counts, and references are coherent.
-- *Downstream effects:* Affected downstream work is updated through its owner in this PR or identified as stale with a concrete continuation. Separate PRs per stage are not mandatory.
-- *Plan scope (`tasks/`):* Do not report missing file paths on epics or tickets. Epic `scope.paths` declares coarse ownership areas for concurrency, not a file inventory, and ticket `scope.in` is an optional advisory hint (`TSK-004` is info). A scope finding on a plan is material only when it reveals a missing epic dependency—two epics that must be ordered because they share an area or depend on each other's work, but are not.
-- *Artifacts:* Raw contracts and data models belong at their code `artifact_path` with TechSpec sidecars. A legitimate `.constitution/` patch does not embed implementation artifacts there.
-- *Deferred obligations:* Consult active and archived work and explicit ownership, replacement, delivery, or retirement evidence. Do not close an obligation speculatively or re-file an already owned preference.
-- *Final claims:* Completed tickets, decisions, and evidence describe what the candidate actually establishes; missing or failed proof required for a completion claim is a defect.
+Check that each file has one writer at a time. For an authorized transfer, verify the previous writer's exact revision and confirm the successor preserved the earlier correction's meaning. Check the separate constitution commit and, at closeout, the corresponding patch record. For `constitution.yaml`, require a separate commit per approved field. Stage 1 owns `archetype` and Stage 4 owns `concurrency`. Reconciliation updates each affected stage's version and changelog once per wave.
 
-Use a source trace or focused scenario when it decides a disputed instruction or handoff; a comment explaining intent cannot prove the instruction works.
+Investigate what validation cannot decide.
+
+- **Authority.** Check the owning stage's authorization for each upstream correction. A physical patch cannot change a logical boundary or product priority.
+- **Consistency.** Check agreement among affected records, upstream constraints, and accepted decisions. Verify required versions, changelogs, IDs, counts, and references.
+- **Downstream effects.** Affected downstream work is updated through its owner in this PR or identified as stale with a concrete continuation. Separate PRs per stage are not mandatory.
+- **Plan scope (`tasks/`).** Epic `scope.paths` declares ownership areas for concurrency. Ticket `scope.in` is optional, and `TSK-004` is advisory. Don't require file inventories. Flag missing dependencies when epics share an area or require each other's work. Distinguish conflicting writers from approved sequential transfers.
+- **Artifacts.** Raw contracts and data models belong at their code `artifact_path` with TechSpec sidecars. A legitimate `.constitution/` patch does not embed implementation artifacts there.
+- **Deferred obligations.** Consult active and archived work and explicit ownership, replacement, delivery, or retirement evidence. Do not close an obligation speculatively or re-file an already owned preference.
+- **Final claims.** Compare completed tickets, decisions, and evidence with what the candidate establishes. Flag missing or failed proof required for a completion claim.
+
+Use a source trace or focused scenario to settle a disputed instruction or handoff. A comment can explain intent but cannot prove that the instruction works.
 
 ## Return findings and verification
 
-Use the full-review severity and bug/flag format. Keep tone and structure preferences in General feedback. For a program-detectable mismatch, append the smallest useful validator check as a tooling follow-up; do not expand this review into a tooling implementation project.
+Use the shared severity rules and the [full review findings format](full-review.md#classify-and-return-findings). Keep tone and structure preferences in General feedback. For a mismatch a validator can detect, propose the smallest useful check. Explain the failure it catches and the legitimate case it must preserve. Leave implementation to the owner.
 
 For `since` verification, inspect the exact delta, affected records and dependencies, and each prior accepted repair, without reopening unchanged reasoned dismissals. A substantive final edit needs scoped independent verification, and a round limit cannot make an unresolved document defect clean.
 
-Return the router's completion fields, keeping review completeness, acceptance status, and merge authorization separate.
+Include the completion fields from `reviewing-pull-requests`. Report review completeness, acceptance status, and merge authorization separately.

@@ -1,0 +1,6 @@
+skillprism: '1'
+name: conducting-spikes
+description: 'Run a bounded experiment to resolve a specific engineering uncertainty. Use for a technical spike, a feasibility probe, or a constitutional Spike ticket or open decision. Return observations, limits, and a recommendation. Works with or without a constitution.'
+metadata:
+  family: 'ai-project-development-framework'
+  version: '0.1.0'

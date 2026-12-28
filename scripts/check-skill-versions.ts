@@ -14,6 +14,12 @@ const root = resolve(import.meta.dir, "..");
 const skillsDir = join(root, "skills");
 const TEMPLATE_LINE = "  version: {{ metadata.version | yaml_str }}";
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
+// Compare the first release after a move with its previous name. Runtime aliases aren't installed.
+const previousNames = new Map([
+  ["constitution-interview", "interview"],
+  ["constitution-audit", "audit-improvements"],
+  ["upgrading-constitution", "upgrading-constitution-repos"],
+]);
 
 function git(...args: string[]): { ok: boolean; out: string } {
   const run = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
@@ -87,7 +93,9 @@ for (const name of skills) {
 
   let status = "";
   if (baseline) {
-    const released = git("show", `${baseline}:skills/${name}/skill.yaml`);
+    let released = git("show", `${baseline}:skills/${name}/skill.yaml`);
+    const prior = previousNames.get(name);
+    if (!released.ok && prior) released = git("show", `${baseline}:skills/${prior}/skill.yaml`);
     if (!released.ok) status = `(new since ${baseline})`;
     else if (changedSince(baseline, name)) {
       const before = metadataVersion(released.out) ?? "none";

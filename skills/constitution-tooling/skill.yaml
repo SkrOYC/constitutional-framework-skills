@@ -1,6 +1,6 @@
 skillprism: '1'
 name: constitution-tooling
-description: 'Bun CLI for the structured .constitution/ (YAML data files with JSON Schemas): validate, init, render, migrate, reconcile, derive, and check-plan. Use when a stage skill, epic lead, reviewer, or reconciliation must check or regenerate constitution files, start a new constitution, or convert a markdown one. Requires Bun; no installation.'
+description: 'Use the Bun CLI for explicit .constitution/ work. Check schemas, validate plans and patch grants, initialize records, survey upgrades, migrate layouts, render dependencies, reconcile merged closeouts, or derive repository facts. Load only the format references needed by the caller.'
 metadata:
   family: 'ai-project-development-framework'
   stage: 'tooling'

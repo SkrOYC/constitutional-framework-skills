@@ -1,0 +1,6 @@
+skillprism: '1'
+name: exploring-design-alternatives
+description: 'Compare two independent proposals for a design decision in any repository. Use when asked to explore alternatives or when a workflow requires independent designs before a recommendation. Covers coordination and individual design assignments.'
+metadata:
+  family: 'ai-project-development-framework'
+  version: '0.1.0'

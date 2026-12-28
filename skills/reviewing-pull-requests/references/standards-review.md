@@ -1,21 +1,24 @@
 # Standards review
 
-Review the PR's conformance to binding project standards and the practical consequences of its structure, applying the router's candidate, evidence, verification, and completion rules. This mode covers the standards axis; do not imply it establishes full PR correctness.
+Assess conformance to project standards and the practical consequences of the change's structure. Apply the candidate, evidence, verification, and completion rules in `reviewing-pull-requests`. Limit the verdict to standards.
 
 ## Read the governing standards
 
-Read the relevant `.constitution/tech-spec/guidelines.md` rules, architecture boundaries, repository instructions, and nearby code conventions. Inspect the complete candidate, issue context, PR decisions, and authorized deviations through `gh` or the offline snapshot. Cite the actual rule a finding depends on, and do not invent a convention because a familiar pattern seems preferable.
+Read repository instructions, owner decisions, configured checks, and applicable architecture boundaries. In a constitutional repository, include the relevant `.constitution/tech-spec/guidelines.md` rules. Inspect the complete candidate, referenced issues, PR decisions, and authorized exceptions through `gh` or the offline snapshot.
 
-Match investigation to the changed surfaces. Documents need accurate instructions, stage ownership, canonical terms, valid references, and coherent downstream claims; do not apply code smells to prose or run code gates without a relevant claim.
+Check conventions against the interfaces, types, diagnostics, and behavior the system supports. Nearby code can establish compatibility constraints. A popular or repeated pattern alone cannot establish a binding convention. Cite the rule or demonstrate the engineering defect.
+
+For documents, check the instructions, references, and downstream claims. Check stage ownership and canonical terms where applicable. Run code checks only to verify a relevant claim.
 
 ## Investigate structural signals
 
-Fowler smell names describe questions, not defects or prescribed repairs. Skip matters settled by valid automated checks or accepted governing policy. Investigate a signal only when the changed code gives it a concrete consequence:
+Always report duplicated logic as an engineering defect, even if both copies work, checks pass, and no rule requires consolidation. Name the shared behavior and owners. Explain whether the copies must stay aligned or can evolve independently. Separate observed divergence from potential maintenance costs. Assess the cost and value of consolidation separately.
+
+Use the other code smells in this table to investigate concrete consequences. Reuse valid checks and honor authorized tradeoffs.
 
 | Signal | Question to decide |
 | :--- | :--- |
 | Mysterious name | Does ambiguity conceal a contract, state, or caller mistake? |
-| Duplicated code | Must these copies evolve together, and is there evidence they already disagree? |
 | Feature envy | Does data access break ownership or invariants, or is this the right orchestration boundary? |
 | Data clumps | Do the values form one invariant-bearing concept, or are they independent inputs? |
 | Primitive obsession | Can an invalid domain value cross a real boundary that a type would protect? |
@@ -27,48 +30,40 @@ Fowler smell names describe questions, not defects or prescribed repairs. Skip m
 | Middle man | Does delegation preserve a boundary or obscure behavior and errors? |
 | Refused bequest | Does an implementation violate its substitutability or inherited contract? |
 
-Do not recommend extraction, polymorphism, a wrapper type, or composition merely because a smell name fits; explain the failure or maintenance consequence and assess the cost of changing the design.
+Before recommending extraction, polymorphism, a wrapper type, or composition, explain the failure or maintenance cost and assess the cost of changing the design.
 
 ## Check applicable standards
 
-- *Layout and boundaries:* Are changed files in the required locations? Do dependencies preserve declared boundaries and allowed import directions?
-- *Patterns and interfaces:* Do error handling, state ownership, data access, and exported signatures match binding conventions or a justified deviation?
-- *Operability:* Do affected critical paths retain required diagnostic signals without leaking sensitive data? Do not demand unrelated logs or telemetry.
-- *Tooling:* Do types, generated artifacts, configuration, and checks preserve the project's workflow and supported environment?
-- *Comments and contracts:* Intent belongs in names, types, structure, and invariants; ordinary comments are rare, with TSDoc-style contracts and license headers exempt. Do not request reassuring comments.
-- *Verification:* Prefer meaningful public-interface checks and reusable evidence. Missing unit tests alone is not a standards violation; do not impose a test quota or repeat valid lint/type results because the reviewer changed.
-- *Scope:* Distinguish routine adaptations within the approved envelope from actual scope expansion or shared-contract changes that need owning authority.
+- **Layout and boundaries.** Are changed files in the required locations? Do dependencies preserve declared boundaries and allowed import directions?
+- **Patterns and interfaces.** Do error handling, state ownership, data access, and exported signatures match binding conventions or a justified deviation?
+- **Operability.** Do affected critical paths retain required diagnostic signals without leaking sensitive data? Do not demand unrelated logs or telemetry.
+- **Tooling.** Do types, generated artifacts, configuration, and checks preserve the project's workflow and supported environment?
+- **Comments and contracts.** Prefer names, types, structure, and invariants to reassuring comments. Respect TSDoc-style contracts and license headers.
+- **Verification.** Prefer meaningful public-interface checks. Reuse valid lint and type results. Missing unit tests alone establish no violation. Don't impose a test count.
+- **Scope.** Distinguish routine adaptations within the approved envelope from actual scope expansion or shared-contract changes that need owning authority.
 
 For a broad delta, investigate coherent batches, then their interactions. Size alone does not establish a defect or require more reviewers. Record uncovered scope.
 
 ## Return findings
 
-Use the smallest supported severity:
+Use the shared severity rules. A material violation of a binding rule or boundary is `P1`. A smaller structural or maintenance defect is `P2`. Accepted style tradeoffs resolve preference concerns. Report proven defects with their practical consequences.
 
-- `P0`: A severe standards violation with demonstrated security, data-loss, or production risk.
-- `P1`: A meaningful binding-rule or boundary violation with concrete consequences.
-- `P2`: A smaller demonstrated structural or maintenance defect.
-- `Investigate`: A grounded standards question and the evidence needed to decide it.
-- `General feedback`: A non-blocking observation; a smell name alone is at most a prompt to investigate.
-
-Accepted style tradeoffs resolve preference concerns but do not excuse a proven defect.
-
-Return the router's completion fields and findings in this format, omitting empty subsections:
+Include the completion fields from `reviewing-pull-requests`. Use this format for findings and omit empty subsections.
 
 ```md
 ## Standards Findings
 
 ### P0
 path:line-range
-Rule, evidence, and severe consequence.
+Rule or guarantee, evidence, cause, and severe consequence.
 
 ### P1
 path:line-range
-Rule, evidence, and consequence.
+Rule or guarantee, evidence, cause, and consequence.
 
 ### P2
 path:line-range
-Concrete structural defect and consequence.
+Concrete structural defect, evidence, cause, and consequence.
 
 ### Investigate
 path:line-range

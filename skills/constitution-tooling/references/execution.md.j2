@@ -1,0 +1,68 @@
+# Execution records and authority
+
+Read [the plan format](epic-plan.md) when preparing or amending a plan. See [record ownership](records.md) for stage rules. Honor actual host permissions, independent review, and explicit operator limits throughout execution.
+
+## Dispatch on this host
+
+The parent supplies the role skill name, checkout, exact revision, required decisions, constraints, proof, reporting route, and stop condition. The child reads its own skill. A leaf returns questions to its lead and doesn't delegate. Keep the original worker for a ruling on an unfinished assignment. Assign repairs after review to a fresh fixer.
+
+{% if harness.id == "codex" %}Use a fresh context for each native role. For Claude roles, use [the Codex bridge](codex-claude-bridge.md). Never poll the outer wrapper during a receive. Block both layers for the receive window. If a cell already yielded, use one blocking wait for the remaining window. No status calls or progress messages during a quiet receive.
+{% elif harness.id == "claude" %}Use fresh non-fork agents. Give background leads the confirmed reporting handle. Use their explicit reports and keep the agreed continuation route.
+{% elif harness.id == "antigravity" %}Use `invoke_subagent` with `TypeName: "research"` for read-only investigation. Supply the approved model tier. Use an approved write-capable profile for edits.
+{% elif harness.id == "grok" %}Use a fresh subagent for each initial assignment. Supply a report destination and retain the handle for rulings.
+{% elif harness.id == "devin-cloud" %}Use child sessions only for epic leads and the approval-gated independent reviewer fallback. Use local subagents for other roles. If unavailable, perform bounded non-review passes in the lead session and disclose reduced isolation. Never claim self-review is independent.
+{% elif harness.id == "devin-cli" %}Use local subagents for leaves. Record headless leads' session IDs from their exports. Check stderr even on exit zero. A rejected tool call leaves work incomplete.
+{% elif harness.id == "gemini-app" %}Follow [Gemini App delegation](gemini-app.md). The main conversation owns writes and publication. Reviewers need an independently fetchable revision.
+{% elif harness.id == "agy-cloud" %}Follow [Antigravity Cloud delegation](agy-cloud.md). Verify tool capabilities for the assigned role.
+{% elif harness.id == "opencode" %}Follow [OpenCode planning and delegation](opencode.md). Verify the available nesting depth before allocating child roles.
+{% elif harness.id == "grok-bot" %}Follow [Grok Bot dispatch](grok-bot.md) for background leads, report-only escalation and fresh leaf reviewers.
+{% endif %}{% if harness.id == "claude" or harness.id == "codex" or harness.id == "grok" %}
+Use [headless Devin CLI](devin-cli-headless.md) only for an authorized leaf role.
+{% endif %}
+## Protect stage ownership
+
+A worker reports a mismatch between the approved contract and implementation. The epic lead classifies it before authorizing a repair. A change to code within its authorized scope follows ordinary review. A correction to a governing record needs a separate assignment and independent review.
+
+Use `patching-constitution` only for bounded corrections. A change to product scope, logical boundaries, priority, or a pinned contract requires a ruling and the authorized owning-stage path. Escalate uncertainty before changing the record. A wave lead rules on shared decisions, communicates the outcome, and amends affected plans. A standalone lead acts only within its approved scope.
+
+Keep a constitution correction in its own commit, separate from code. Ordinary bookkeeping in the epic's own file, supporting evidence, and ticket spike files remain distinct from corrections. A code commit that also changes Product, Architecture, or technical specifications is a `P1`. Review each correction as its own document milestone. Include related commits in the same pull request when appropriate.
+
+## Authorize exact corrections
+
+In version 2 projects, keep the required `scope.tech_spec_patchable` and `closeout.spec_patches` lists for legacy Stage 3 corrections. Use empty lists when none apply. Never represent another stage through those fields. Update all participating tooling before using explicit grants. Earlier readers reject the added fields.
+
+An explicit grant belongs in the active epic's `scope.patches` and in the matching plan's top-level `patches` list. The lead records the authorization through the affected plan and epic. The assigned patch worker edits only the granted targets. Run `validate` and `check-plan` after the amendment. In this example, both lists contain the same item.
+
+```yaml
+patches:
+  - stage: product
+    path: product/vision.md
+    approved_by: wave_lead
+    decision: "Ruling 4 corrects the example to match the approved capability."
+```
+
+Use exact paths relative to `.constitution/`. The grant identifies a real decision and the authorized stage. The lead verifies its source. Validation checks the records and cannot establish human consent.
+
+- `wave_lead` can grant bounded corrections to any stage within the operator's authority.
+- `epic_lead` can grant only a permitted physical Stage 3 correction inside the epic's declared scope.
+- `standalone_lead` requires a self-planned standalone invocation within the approved epic.
+- For `constitution.yaml`, specify `field: archetype` for Product or `field: concurrency` for Tasks. Each field needs a separate grant and commit. An epic cannot patch the other fields. Use the full Product pass for surface changes.
+- For a Tasks correction, target only that epic's own active file. Its routine status and closeout updates aren't patch grants. Don't grant changelogs, generated views, directories, or archives.
+
+In `closeout.patches`, repeat the exact `stage`, `path`, and any `field`. Add a concise `summary` and the full Git commit identifier in `commit`. Keep the original committed evidence available. Withdraw unused explicit grants through the approved amendment process before closing. Don't double-count a correction in both closeout lists.
+
+## Transfer a file
+
+Prefer one writer. If the wave lead sequences two corrections, record the first patch and closeout before granting the second. Bring the predecessor's patch and closeout into the recipient's checkout. Amend both affected plans. A grant in the later lane includes `handoff.from` (the predecessor's bare epic ID) and `handoff.revision` (the full original patch commit from its closeout).
+
+Revalidate the merged base and both plans, including merge order. A field restriction limits what the writer can change. The entire file remains exclusive. The second correction must preserve the first. If attribution is ambiguous or the predecessor has changed, stop that edit and request a ruling. A handoff never grants shared code ownership. Review the combined meaning independently.
+
+## Verify and reconcile
+
+Verify affected behavior and preserve unchanged evidence by input and environment. Use local checks by default on private projects. Follow documented contribution checks on projects accepting external contributions. Honor required gates everywhere. Release steps don't imply additional test requirements.
+
+The epic lead records acceptance, unresolved work, code decisions, authorized patches and evidence. Keep a proposed code decision separate from a stage change. The orchestrated lead reports to the wave lead and stops before merging. Preserve the last verified revision, pending ruling, branch identity and next action on pause.
+
+After the last authorized merge, use the clean default branch. Retain the original lane history until all rebase or squash mappings resolve. Run `reconcile` for the whole wave, then `derive --write` and `validate`. Include all peers of a transfer in the same reconciliation when both are ready to archive. Never archive a lane manually. If validation rejects the proposal, resolve the recorded failure before retrying.
+
+Reconciliation applies approved corrections in stage order. It records one changelog entry and version increment per affected stage, including layout drift when a technical specification entry is already pending. It routes unapproved upstream proposals for a ruling. Standalone derivation retains its own versioning behavior. Resolve a lockfile mismatch before reconciliation.

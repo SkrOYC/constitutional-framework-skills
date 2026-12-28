@@ -1,0 +1,8 @@
+skillprism: '1'
+name: constitution-audit
+description: 'Use for a requested constitutional audit of a project against its .constitution records. Trace recurring mistakes, assess agent readiness, and recommend ways to prevent failures. Write a prioritized audit report for the Tasks interview. Leave code and specifications unchanged. A general codebase audit does not activate this workflow.'
+metadata:
+  family: 'ai-project-development-framework'
+  stage: 'audit'
+  artifact: '.constitution/reports/audit-[TIMESTAMP]-[slug].md'
+  version: '0.2.0'

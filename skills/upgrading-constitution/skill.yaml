@@ -1,0 +1,7 @@
+skillprism: '1'
+name: upgrading-constitution
+description: 'Upgrade one repository''s .constitution/ between waves. Interpret the read-only survey, plan layout or Markdown migration, and coordinate stage owners, independent review, and authorized merges. Use for framework upgrades involving estimates, artifacts, sidecars, surface globs, live verification, or pinned contracts. Requires Bun, Git, gh, and constitution-tooling.'
+metadata:
+  family: 'ai-project-development-framework'
+  companion: 'true'
+  version: '0.4.0'

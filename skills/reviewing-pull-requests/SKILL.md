@@ -5,28 +5,36 @@ metadata:
   version: {{ metadata.version | yaml_str }}
 ---
 
-{% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}`<skills-root>` is the parent directory of this invoked skill’s `Base directory: <dir>`.
+{% if harness.id == "devin-cloud" or harness.id == "devin-cli" %}`<skills-root>` is the parent directory of this invoked skill's `Base directory: <dir>`.
 
 {% elif harness.id == "gemini-app" %}In a rendered checkout, use the absolute `dist/gemini-app/` directory as `<skills-root>` and read local files directly. For managed skills, use `skills/user/` in the assigned workspace. List resources with `lookup_skills` and fetch missing references with `get_skill_resources(name="user:<skill>", filenames=[...])`. For Bun, request the listed `constitution-tooling` CLI, `scripts/lib/*.ts` modules and `assets/schemas/*.schema.json` files by exact name in one batch. Reuse the files written to disk even if inline output truncates.
 
-{% elif harness.id == "agy-cloud" %}`<skills-root>` is the parent directory of this skill’s `[Skill directory: <dir>]` path (`.agents/skills/` for project installs, or `dist/agy-cloud/` in a rendered checkout). List and load managed skills with `lookup_skill` / `lookup_skills`, and fetch missing bundled files with `get_skill_resources(name="<skill>", filenames=[...])`.
+{% elif harness.id == "agy-cloud" %}`<skills-root>` is the parent directory of this skill's `[Skill directory: <dir>]` path (`.agents/skills/` for project installs, or `dist/agy-cloud/` in a rendered checkout). List and load managed skills with `lookup_skill` / `lookup_skills`, and fetch missing bundled files with `get_skill_resources(name="<skill>", filenames=[...])`.
 
-{% elif harness.id == "opencode" %}`<skills-root>` is the parent directory of this skill’s installed directory: `~/.config/opencode/skills` for a user install or `.opencode/skills` for a project install. Read bundled references and assets directly from there; load skills by their exact ID with the `skill` tool.
+{% elif harness.id == "opencode" %}`<skills-root>` is the parent directory of this skill's installed directory: `~/.config/opencode/skills` for a user install or `.opencode/skills` for a project install. Read bundled references and assets directly from there; load skills by their exact ID with the `skill` tool.
 
 {% elif harness.id == "grok-bot" %}`<skills-root>` is the directory containing the rendered `grok-bot` skills (`~/agent-data/workflows` for a user install, `.grok-bot/skills` for a project install, or `dist/grok-bot/` in a rendered checkout). Read bundled references, schemas, and scripts directly from there.
 
-{% endif %}# Reviewing pull requests
+{% endif %}# Review a pull request
 
-Review a complete, revision-bound PR candidate in the requested mode. Use the matching workflow:
+Independently review the cumulative change in a GitHub pull request (PR). Check integration with the captured base, cross-milestone interactions, and final claims within your assigned scope. Return findings to the review coordinator or, for a direct request, to the requester.
 
-- `mode: "standards"`: [Standards review](references/standards-review.md).
-- `mode: "spec"`: [Spec review](references/spec-review.md).
-- `mode: "documents"`: [Documents review](references/documents-review.md), for constitution-only PRs.
-- `mode: "full"` or no mode: [Full review](references/full-review.md).
+This workflow applies in any repository. Without a constitution, use referenced issues, owner requirements, repository instructions, and supported behavior. Skip constitutional checks. Never create records or start a constitutional workflow as a side effect. State any limits on assessing acceptance.
 
-Run that workflow's checks with the shared rules below. An axis review covers only its axis and does not claim a full review.
+## Confirm the assignment
 
-{% if harness.id == "codex" %}For a Claude caller, read [Coordinate Codex and Claude](~/.codex/skills/constitution-tooling/references/codex-claude-bridge.md). Establish your inbox, send the review through the caller's confirmed address, and keep one blocking receive waiter active alongside sends while the assignment expects continuation. Preserve the review-only scope.
+Read the `SKILL.md` file for `verification-principles` in your own context. When a claim needs engineering judgment, also read `engineering-principles`, even for a document. Resolve these skills by exact name through the host catalog or the supplied rendered installation. Choose other relevant skills by description, project stack, and task. For domain risks, consult the applicable `domain-expertise` references. An archetype alone imposes no check.
+
+Use the requested mode and apply this skill's shared rules.
+
+- For `mode: "full"` or no mode, follow [Full PR review](references/full-review.md).
+- For `mode: "standards"`, follow [Standards review](references/standards-review.md).
+- For `mode: "spec"`, follow [Spec review](references/spec-review.md).
+- For `mode: "documents"`, follow [Documents review](references/documents-review.md) for constitution-only PRs.
+
+A specialized verdict covers only the assigned scope. On a panel, return your own assessment and flag coverage gaps for the coordinator, who checks collective coverage. If you contributed to the change, disclose the conflict. Self-review cannot count as independent review. Never edit, run Git write commands, commit, push, publish, merge, or delegate. Request any additional coordination from the caller.
+
+{% if harness.id == "codex" %}For a Claude caller, read [Coordinate Codex and Claude](~/.codex/skills/constitution-tooling/references/codex-claude-bridge.md). Establish your inbox, send the review to the caller's confirmed address, and keep one blocking receive waiter active alongside sends while continuation is expected. Never poll the outer wrapper during a bridge receive. Keep `functions.exec` and its pending `write_stdin` blocked for the receive window. If the wrapper yields a cell ID, use one blocking `functions.wait` for the remaining window. Never use short repeated waits, periodic status checks, or "still waiting" commentary.
 
 {% elif harness.id == "devin-cloud" %}Return the review in your final message, or the requested structured output; a subagent cannot message its caller mid-run, so an urgent escalation goes first in that final message.
 
@@ -40,47 +48,74 @@ Run that workflow's checks with the shared rules below. An axis review covers on
 
 {% elif harness.id == "grok-bot" %}You run as a fresh `pig-subagent` leaf agent (`tools: ["read", "grep", "find", "ls", "bash"]`, no `edit` or `write`, so you can run `git show`, `git diff`, `gh`, and `validate`; or default `read, grep, find, ls` for offline-snapshot-only reviews). Return the review in your final message (or requested structured JSON schema), urgent escalations first; you cannot message your caller mid-run. Keep the checkout strictly read-only — no file edits, no git write commands, commits, or pushes — and never delegate further. Read this skill directly from `<skills-root>/reviewing-pull-requests/SKILL.md`.
 
-{% endif %}## Evidence and review judgment
+{% endif %}## Confirm the candidate
 
-{% if harness.id == "codex" %}Review consequences: use the governing intent and observable behavior to tell defects from equivalent wording or reasonable implementation choices. A finding needs an affected outcome, binding requirement, or concrete operational failure; do not prescribe an abstraction merely to reconcile harmless differences. Required gate failures and demonstrated correctness defects still need an honest disposition, though a compatible interpretation may establish that no code change is needed.
+For `snapshot: ABSOLUTE_DIRECTORY`, read [Offline snapshot](references/offline-snapshot.md) first. Verify the expected base and head commits, checkout, and complete hosted context using its consumer instructions. Skip GitHub fetches. Missing required inputs mean incomplete review.
 
-{% elif harness.id == "devin-cloud" %}{% endif %}State the important safety assumptions, what must remain true for the change to be safe, then decide each with the cheapest evidence, following affected callers, data paths, failure states, and governing contracts. Match proof to the change:
+Otherwise, use `gh` to capture the PR context, referenced issues, exact base and head commits, and complete diff and inventory. Confirm the merge base and compare the inventory with the local change. Recheck the base and head before reporting. A moving candidate invalidates affected evidence.
+
+Confirm the supplied checkout matches the head with clean tracked files. Keep it read-only. Never switch branches, create worktrees, or compete for shared runtime state. If the source is incomplete or the revision differs, identify the gap.
+
+## Evaluate evidence
+
+Identify what must remain true for the change to be safe. Follow affected callers, data paths, failure states, and governing contracts. Choose the least costly check that can decide each material claim.
 
 | Change | Useful decisive evidence |
 | :--- | :--- |
 | Behavior or bug repair | Real public-interface results, including the failing case and relevant failure paths. |
-| Refactor | Preserved interfaces, state transitions, failure semantics, and public behavior; existing regression coverage. |
+| Refactor | Preserved interfaces, state transitions, failure semantics, public behavior, and regression coverage. |
 | Contract, migration, or stored data | Compatibility against the actual artifact, representative prior data or clients, and rollout/recovery invariants. |
-| Concurrency or lifecycle | Ordering, ownership, cancellation, retry, and cleanup traces; a targeted schedule or reproducible race when needed. |
+| Concurrency or lifecycle | Ordering, ownership, cancellation, retry, and cleanup traces. Use a targeted schedule or reproducible race when needed. |
 | Performance | Comparable workload, environment, baseline, and measurements against the stated threshold. |
 | Documents or tooling instructions | Referenced sources, resolvable paths and records, valid structure, and meaningful command or scenario checks when needed. |
 
-Prefer useful existing coverage and real behavior checks. Pure unit tests are rare high-value exceptions, and missing unit tests alone is not a finding. Do not impose a test-per-ticket quota or request implementation-mirroring assertions. Missing evidence matters when a concrete acceptance claim or material regression risk lacks proof.
+Prefer integration, contract, and end-to-end checks. Use focused unit tests when they supply distinct evidence. Require proof for acceptance and material regression risks. Don't impose a test count per ticket, request assertions that mirror the implementation, or report missing unit tests alone.
 
-Ground findings in the candidate, surrounding code, referenced requirements, or established project conventions, and cite and quote any requirement a finding depends on. A decisive source trace can prove a defect without runtime execution; disclose execution limits without downgrading an established bug to speculation. An uncertain claim needs a concrete question and evidence path.
+Assess recorded results independently. Match the revision, inputs, command, environment, exit status, observed outcome, and coverage to each claim. Reuse reliable evidence, including milestone results that apply to the integrated candidate. Preserve historical verified-at commits. Run permitted, focused checks for missing, uncertain, invalidated, unreliable, or explicitly required proof. A change of reviewer alone doesn't invalidate evidence.
 
-Code smells prompt investigation, not a prescribed refactor; explain the actual consequence before recommending structural change. Prefer names, types, structure, and invariants over ordinary code comments, with TSDoc-style contracts and license headers exempt. Comments explain intent; they do not prove safety or override code, contracts, or acceptance.
+If a substitute environment can change the result or coverage, recommend a target check to the lead.
 
-## Candidate inputs
+For constitutional tickets, consult `{% if harness.id == "devin-cloud" or harness.id == "devin-cli" or harness.id == "gemini-app" or harness.id == "agy-cloud" or harness.id == "opencode" or harness.id == "grok-bot" %}<skills-root>{% else %}~/.{% if harness.id == "antigravity" %}gemini/antigravity-cli{% else %}{{ harness.id }}{% endif %}/skills{% endif %}/constitution-tooling/references/execution.md` for authorization and closeout rules as needed. A ticket with `fail` or `not_met` cannot be `done`. Accept `owed` only if the recipe's `doctor` fails after one retry or the plan identifies required hardware as unavailable. To remain `done`, the ticket needs local proof and a closeout `follow_ups` entry naming the ticket and missing check. Never report a missing observation as a pass.
 
-When the caller supplies `snapshot: ABSOLUTE_DIRECTORY`, expected `head: HEAD_SHA`, and a checkout, read [Offline snapshot](references/offline-snapshot.md) first; its completeness and revision checks replace GitHub fetch steps. Use the snapshot for hosted context and the matching checkout for surrounding code. A missing required input produces an incomplete-review report.
+## Diagnose defects and check prevention
 
-Without a snapshot, capture and confirm the base and head SHAs, merge base, full diff and changed-file inventory, PR context, and referenced issues. Confirm the supplied checkout matches the head with no tracked edits. Keep the review read-only: do not switch branches, create worktrees, or compete for shared runtime state. Do not review a partial diff as if it were the whole candidate.
+Cite and quote any requirement a finding depends on. Check project decisions, configured tools, supported interfaces, and actual caller dependencies. Repetition and popularity alone establish no owner preference. Preserve uncertainty around working assumptions. Respect equivalent wording and reasonable implementation choices when intent, behavior, and contracts agree.
 
-## Milestone evidence and verification rounds
+Trace each defect to its root cause. Identify the trigger, path, consequence, and similar paths still exposed. Explain why the mistake was possible and whether a boundary, type, interface, or automated check can prevent recurrence. Verify that a protection rejects a failing example and accepts a legitimate one. If a check needs a change or side effect, describe it for the lead.
 
-A milestone review covers its scoped implementation and acceptance. A PR review accounts for the full cumulative delta, cross-milestone interactions, integration with the captured base, and final PR claims; reuse valid milestone evidence without assuming it proves the integrated PR.
+Always report duplicated logic as an engineering defect, even if both copies work and no rule requires consolidation. Identify the shared behavior, locations, and owners. Explain whether the copies must stay aligned or can evolve independently. Separate observed divergence from possible maintenance costs. Assess consolidation separately. In a specialized review, flag observations outside your assignment for the coordinator without expanding your verdict.
 
-When the prompt names `since` and prior findings, review the delta from that exact commit to the head plus its affected dependencies and interactions, retaining complete candidate context. Confirm each prior Act-on finding is resolved and report unresolved ones at their original severity. Do not reopen a reasoned dismissal unless the delta or other changed evidence invalidates its grounds. Expand coverage when a base change, repaired shared assumption, changed contract, or missing prior coverage requires it.
+Investigate other code smells before recommending structural changes. Prefer names, types, structure, and invariants over reassuring comments. Respect TSDoc-style contracts and license headers. Comments cannot prove safety or override code, contracts, or acceptance.
 
-{% if harness.id == "codex" %}This verification scope takes precedence over a mode's initial full-review checklist. Complete candidate context is there for interactions, not a reason to repeat unaffected analysis or rebuild unchanged capture material; name any reason to expand. Continuing reviewers and fresh verifiers apply the same scope and preserve prior dispositions.
+## Verify repairs
 
-{% elif harness.id == "devin-cloud" %}{% endif %}Inspect recorded results by source and input identity, command, environment, outcome, and coverage. Rerun only invalidated, unreliable, missing, risk-driven, or required checks; a role change alone does not invalidate evidence. Historical verified-at evidence stays historical: assess whether its inputs cover the candidate rather than demanding a fresh SHA label.
+For verification, obtain the prior reviewed head (`since`), findings, and dispositions. Review the exact delta to the candidate head and its affected dependencies and interactions. Keep complete candidate context available. This scope takes precedence over each mode's initial checklist.
 
-Every final behavioral repair needs scoped independent review, whether or not a live probe covers that behavior, because runtime checks and review answer different questions.
+Verify each prior *Act on* finding in scope. Report unresolved items at their original severity. Preserve applicable coverage and reasoned dismissals unless changed evidence invalidates them. Explain any expansion for missing coverage or a changed base, contract, or shared assumption.
 
-## Completion and authority
+Independently verify every behavioral repair, including behavior outside live probes and changes to fixtures, assertions, or thresholds that affect what tests prove. The lead can confirm purely mechanical changes directly.
 
-Return the reviewed base/head and any `since` SHA, coverage completed and gaps, findings or an explicit statement that there are none, and verification results inspected or run, with acceptance evidence limits stated separately. An access error, wrong revision, empty response, or incomplete coverage is not a clean review. These fields take precedence over a mode's restrictions on text outside findings; keep its findings format.
+{% if harness.id == "grok-bot" %}Each verification or further investigation requires a fresh reviewer. Never resume a prior reviewer session. Use the prior report and dispositions as inputs.
+{% else %}The original independent reviewer can verify repairs when the host permits continuation. A fresh reviewer uses the same scope and prior results.
+{% endif %}
+After two related repairs fail on the same premise, state and test that premise before a third attempt. Return the evidence or unresolved question to the coordinator.{% if harness.id != "grok-bot" %} Prefer a fresh independent reviewer at that point, subject to the lead's decision.{% endif %}
 
-Review completeness, acceptance status, and merge authorization are distinct; clean review or passing checks do not imply merge permission. Apply required owner gates without inventing a universal CI requirement. Private projects verify locally by default, and remote tests require an owner need. Open-source projects accepting outside contributions use contribution CI behavior checks by default; visibility alone does not establish contribution policy. Keep test workflows/actions separate from authentication, signing, publishing, deployment, and release execution, adding a dependency between them only when the owner requires it.
+## Classify and return the review
+
+Use the lowest severity the evidence supports and the requested mode's report format.
+
+- `P0` covers severe correctness, security, data loss, or production risks that block continuation.
+- `P1` covers material defects, broken acceptance or issue closure, contract violations, or serious operational risks.
+- `P2` covers smaller correctness, quality, user-facing, or maintenance defects.
+- `Investigate` identifies grounded uncertainty and the evidence needed to resolve it.
+- `General feedback` covers useful nonblocking observations tied to the PR.
+
+A source trace can establish a defect without execution. Disclose the missing observation separately. Preserve the severity of a proven defect even if its cause remains uncertain. Give the coordinator the evidence, competing explanations, and a check that distinguishes them. The lead decides whether to investigate further, adjudicates findings, and assigns authorized repairs to a fresh fixer. Never become the fixer.
+
+Confirmed `P0` and `P1` findings block affected work. A failed or unavailable mandatory gate blocks merge. Identify missing optional observations and follow-up decisions for the lead. Preserve operator-reserved acceptance decisions as pending.
+
+Return the reviewed base and head, merge base, any `since` commit, assigned mode, coverage, gaps, and findings or their explicit absence. Distinguish checks you inspected from checks you ran. Include these fields with the mode's findings format. An access error, wrong revision, empty response, or incomplete coverage precludes a clean verdict.
+
+Report review completeness, acceptance status and limits, and merge authorization separately. A review or passing check grants no merge authority.
+
+Apply the owner's required gates and contribution policy. Private projects verify locally by default and run remote tests when the owner needs them. Open-source projects accepting outside contributions use continuous integration (CI) checks of behavior by default. Visibility alone doesn't establish that policy. Keep tests separate from authentication, signing, publishing, deployment, and releases unless the owner requires a dependency. Don't require unrelated CI checks.

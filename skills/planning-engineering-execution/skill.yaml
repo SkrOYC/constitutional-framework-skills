@@ -1,9 +1,9 @@
 skillprism: '1'
 name: planning-engineering-execution
-description: 'Stage 4 of the pipeline. Converts .constitution/tech-spec/ into the epic graph under .constitution/tasks/: one YAML file per epic with dependencies, coarse ownership areas, patchable tech-spec files, and tickets carrying effort, mode-tagged acceptance evidence, and certainty; critical-path.md is rendered from it. Use to write a task plan, sequence work into atomic tickets, write testable acceptance criteria, or plan an out-of-band epic from an issue.'
+description: 'Use for Stage 4 of a constitutional project. Assess or write the epic graph under .constitution/tasks/ from an approved technical specification. Plan tickets, dependencies, ownership, estimates, acceptance evidence, and prerequisites, including a scoped out-of-band issue. Planning alone does not start implementation.'
 metadata:
   family: 'ai-project-development-framework'
   stage: '4'
   artifact: '.constitution/tasks/ | .constitution/constitution.yaml concurrency'
   upstream: '.constitution/tech-spec/ | .constitution/architecture/ | .constitution/product/'
-  version: '0.3.6'
+  version: '0.4.0'

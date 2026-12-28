@@ -1,0 +1,6 @@
+skillprism: '1'
+name: patching-constitution
+description: 'Apply a settled, bounded correction to an existing .constitution/ record in Product, Architecture, Technical specification, or Tasks. Use for an authorized execution patch. Route new scope or boundary decisions to the owning stage.'
+metadata:
+  family: 'ai-project-development-framework'
+  version: '0.1.0'

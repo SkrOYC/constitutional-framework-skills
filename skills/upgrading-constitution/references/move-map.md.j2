@@ -1,0 +1,49 @@
+# Map layout changes and artifact moves
+
+Use the survey inventory to identify each source, destination, reader, and owning stage. Record the decision and its source in the upgrade plan. Ask the operator only about choices that remain open. Use the [layout reference](../../constitution-tooling/references/layout.md) for the migration command and its output.
+
+## Classify legacy layout changes
+
+Complete the `prd/` move before moving artifacts. Review each class in the dry run against table 1. Inspect warnings about references that the command couldn't classify. Never replace `prd` across the whole repository.
+
+Table 1. Decisions for the layout migration
+
+| Reference class | Expected result | When to stop or seek a ruling |
+| :--- | :--- | :--- |
+| Stage directory and schema | Rename `.constitution/prd/` to `.constitution/product/`. In structured projects, set `schema_version: 2`. | Stop if both directories exist. |
+| Stage and directory values | Update current YAML, completed and archived closeouts, and reconciliation reports, including numbered runs. | Investigate an unrecognized stage value. |
+| Changelog keys | Replace `upstream.prd` with `upstream.product`. Preserve the prose. | Investigate an unexpected change to a stage version. |
+| Machine paths | Update `record:`, open-decision `blocks` and `applied_by`, and other live YAML paths. | Confirm any unclassified path is live. |
+| Interview reports | Allow only the layout migration's prescribed rename from `reports/*-interview-prd.md` to `*-interview-product.md`. Update live references and preserve the contents. | Stop if the target filename already exists. |
+| Operational prose | Update current stage and planning references, including relative Markdown links. | Resolve any ambiguity about text that describes a historical layout. |
+| Historical records | Preserve completed narratives, evidence, milestone file lists, spikes, research, interview contents, and changelog prose byte for byte. | Investigate any change to these records. |
+| Git history | Preserve commit messages and `Settles:` trailers. | Stop for pending fast-lane settlements that reference `prd/` or an unverifiable watermark. |
+| External references | Inspect scripts, test workflows, documentation, tests, and `AGENTS.md`. The command reports these references without editing them. | Confirm intentional references such as a pinned earlier framework version. |
+
+Commit the layout migration under `.constitution/` alone, without a semantic changelog entry. Update live external references in separate commits and add the `AGENTS.md` note in its own commit. Preserve all other historical filenames and identifiers.
+
+## Choose an artifact destination
+
+After layout and format conversion, use table 2 to classify each raw contract or schema beside its `.meta.yaml` sidecar. Use repository-relative `artifact_path` values outside `.constitution/`. Inspect the actual build, generator, and test inputs before deleting a copy.
+
+Table 2. Decisions for artifact moves
+
+| Survey kind | What to do | Decision to resolve |
+| :--- | :--- | :--- |
+| `identical-copy-in-code` | Point the sidecar at the byte-identical code copy, repoint any remaining readers, and delete the duplicate. Skip an empty code commit. | For several copies, prefer the one the build or generator reads. Resolve competing or unused copies. |
+| `code-reads-tech-spec` | Put the artifact in its planned code location. Repoint all readers before deleting the source. | Ask Stage 3 to settle a missing layout location. |
+| `same-name-differs` | Compare the files. If the code copy is ahead, use it. If the specification includes planned behavior, preserve approved entities and fields in the companion Markdown and associated tickets. | Obtain an operator ruling on unbuilt behavior. Ignore unrelated matches such as a generic `README.md` and classify the artifact using the remaining evidence. |
+| `only-in-tech-spec` for a machine-readable artifact | Add the artifact unchanged at its code location. Preserve its certainty until evidence justifies a change. | Ask Stage 3 to settle a missing layout location. |
+| `only-in-tech-spec` for prose | Keep decisions and invariants in a same-stem Markdown file named in `companion`. Point the sidecar at the implementation or an approved planned path with `certainty: assumed`. | Confirm whether the prose belongs in a companion or in project documentation. |
+| `only-in-tech-spec` for a derived table | Preserve traceability and invariants in `flows`, `boundaries`, or the companion before removing the table. | Summarize any potential information loss and obtain a ruling. |
+
+## Assign changes and commits
+
+Group related moves by directory, such as `contracts/http`, `contracts/async`, or `data-models`. Keep each owner's changes separate. Omit empty commits. For a planned artifact, check the [record ownership rules](../../constitution-tooling/references/records.md) and confirm who will create it before removing its source.
+
+1. **Code.** Add the artifact where its consumers read it. Update scripts, generators, test workflows, and other readers. Exercise the relevant interfaces. Leave `.constitution/` unchanged.
+2. **Product.** If glossary coverage changes, use `defining-product-requirements` for a Stage 1 pass on `constitution.yaml` surfaces. Cover the domain-facing code paths. Retain a `.constitution/tech-spec/` glob only where it covers companion Markdown. Preserve unrelated fields and record the stage change.
+3. **Technical specification.** Have `specifying-technical-implementation` set `artifact_path`, remove the duplicate artifact and obsolete `artifact` key, and declare any companion. Update `guidelines.md` commands and recipes, including paths assembled from placeholders. Record the move in `tech-spec/changelog.yaml`.
+4. **Engineering planning.** Have `planning-engineering-execution` replace raw artifact entries in active epics' `scope.tech_spec_patchable` with sidecar paths. Cover changed code in the appropriate coarse `scope.paths`. Preserve explicit patch decisions and handoffs. Resolve overlapping ownership before scheduling. Run `render` and record the patch in `tasks/changelog.yaml`.
+
+Verify each commit against the applicable checks. Compare the resulting schedule, readers, glossary coverage, planned ownership, and warning counts with the approved plan. Keep related changes in one PR when their scope, risk, and dependencies permit it.

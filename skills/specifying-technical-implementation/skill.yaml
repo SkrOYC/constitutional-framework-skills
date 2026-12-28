@@ -1,9 +1,9 @@
 skillprism: '1'
 name: specifying-technical-implementation
-description: 'Stage 3 of the pipeline. Turns .constitution/architecture/ into technical decisions under .constitution/tech-spec/ (stack pins, verified guidelines, layout, live-verification recipes, ADRs, and sidecars pointing at code artifacts), binding Stage 4 planning. Runs upfront and, after a wave merges, realigns to the code. Use to select a stack, write ADRs, define repository structure and verification, or align tech-spec with code.'
+description: 'Use for Stage 3 of a constitutional project. Assess a technical decision, translate approved product requirements and architecture into .constitution/tech-spec/, or align that specification with merged code. Covers stack pins, architecture decision records, interface artifacts, layout, and verification. A focused assessment stays read-only.'
 metadata:
   family: 'ai-project-development-framework'
   stage: '3'
   artifact: '.constitution/tech-spec/'
   upstream: '.constitution/architecture/ | .constitution/product/'
-  version: '0.3.7'
+  version: '0.4.0'

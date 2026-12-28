@@ -1,9 +1,9 @@
 skillprism: '1'
 name: execute-wave
-description: 'Execute a planned wave: set cross-epic constraints, delegate bounded epic execution, merge eligible PRs in order, then reconcile and derive. A one-epic wave runs directly as epic lead. Requires subagent dispatch, git, gh, and Bun. Use for the next wave in critical-path.md.'
+description: 'Execute the next planned wave or a named wave from a project constitution. Plan every epic, coordinate independent work and review, merge eligible pull requests in order, and reconcile the wave. Use when the operator requests wave execution. A general request to continue development is insufficient.'
 metadata:
   family: 'ai-project-development-framework'
   stage: 'execution'
   artifact: 'epic plan files | epic pull requests | reconciliation commit on the default branch'
   upstream: '.constitution/tasks/critical-path.md | .constitution/constitution.yaml concurrency | the project''s agent instructions'
-  version: '0.3.7'
+  version: '0.4.0'

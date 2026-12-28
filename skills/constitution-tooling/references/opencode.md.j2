@@ -8,37 +8,44 @@ OpenCode V2 runs skills as composable instructions in the current session and de
 - **Loading.** The model loads a skill by exact ID with the `skill` tool; a user can mention `@<skill-id>` in a prompt. Skill IDs are path-derived and case-sensitive, not the frontmatter `name`. Loaded skill instructions provide the skill's base directory and a sample of bundled file paths; read referenced files directly from `<skills-root>/<skill>/references/...`.
 - **Installation.** `opencode` is a skillprism built-in harness, registered in `skillprism.yaml` without a `harnesses/opencode.yaml` override. Install it at user scope (`~/.config/opencode/skills`) or project scope (`.opencode/skills`).
 
-## Planning in the Plan agent or Build
+## Plan in Plan or Build
 
-- **Two valid planning contexts.** Step 0 can run in the built-in `plan` primary agent or directly in the default `build` primary agent. Never require a mode switch when the user is already in Build.
-- **Plan agent.** The `plan` agent explores and plans without editing normal project files. Its only editable location is `~/.opencode/plan/` (the home directory path, singular `plan`); shell commands remain subject to permissions. OpenCode has no `exit_plan_mode`; the user switches from Plan to Build manually. Do not tell the agent to switch itself; ask the user to switch when a switch is needed.
-- **Step 0 in the Plan agent.** Write the plan draft under `~/.opencode/plan/` when the user's invocation authorizes a plan file; validate it with `validate` and `check-plan` when shell execution is permitted. Present the plan and obtain one approval with the `question` tool. After approval, ask the user to switch to Build, write the approved plan unchanged to `.opencode/plans/EPIC-<ID>.md` or the path project instructions name, and run `check-plan` on that copy before dispatch.
-- **Step 0 directly in Build.** Write the plan directly at `.opencode/plans/EPIC-<ID>.md` or the path project instructions name, run `validate` and `check-plan`, present the plan, and obtain one approval with the `question` tool. No Plan-agent switch is needed; keep the validated plan in place for execution.
-- **Wave bundles.** In the Plan agent, a wave draft can be one bundle under `~/.opencode/plan/`, with each plan starting at `<!-- plan: EPIC-<ID> -->` immediately followed by its front matter and body. In Build, write that bundle directly at the project path or `.opencode/plans/wave-<n>.md`. `check-plan` validates plan-by-plan and cross-plan; after approval materialize or copy each plan to `.opencode/plans/EPIC-<ID>.md` (asking the user to switch to Build first if planning ran in the Plan agent).
-- **Issue-mode preparation.** The Plan agent must not ask a subagent to modify files. Any out-of-band planning worker that writes `.constitution/tasks/` and `render` run in Build before writing the plan: before switching to the Plan agent when planning will run there, or at the start of Step 0 when already in Build. The planner then plans against the existing epic file.
+A clear request to execute a wave or epic grants advance approval within scope. Use the [epic plan format](epic-plan.md). Record the caller, authority, and stopping point. Run the applicable `validate` and `check-plan` checks. After they pass, proceed unless the operator requested plan approval. Respect host permissions, reserved decisions, and planning-only requests.
 
-## Delegation with `subagent`
+- **In Build**, write plans directly at the project path or `.opencode/plans/EPIC-<ID>.md`. Keep a validated plan in place for execution. No mode switch is necessary.
+- **In Plan**, explore and draft under `~/.opencode/plan/` only. Run checks if shell permissions allow. Never delegate project edits from Plan. OpenCode has no `exit_plan_mode`. When project writes or blocked checks require Build, ask the operator to switch manually. The switch doesn't change the authorized scope. In Build, copy the draft unchanged to the project plan path. Complete any outstanding checks and run `check-plan` on that copy before dispatch.
+- **For a wave**, you can draft one bundle in `~/.opencode/plan/` or, in Build, at the project path or `.opencode/plans/wave-<n>.md`. Begin each plan with `<!-- plan: EPIC-<ID> -->` immediately followed by its front matter and body. Run `check-plan` on the bundle for individual and cross-plan checks. In Build, write each plan unchanged to its own file and repeat the checks before dispatch.
+- **For an issue requiring an out-of-band epic**, prepare the record in Build before drafting the plan. Have the planning worker load `planning-engineering-execution` to write the authorized `.constitution/tasks/` records. Run `render` and plan against the resulting epic.
 
-- **Tool shape.** Call `subagent` with `agent` (an agent ID), a short `description`, and a complete `prompt`. Built-in subagent agents are `general` (broad access for work that edits files or runs commands; cannot ask the user) and `explore` (search/read agent with no edit tool that cannot launch subagents; its shell access may still be allowed by host permissions, so treat it as read-only by brief rather than by sandbox). Only subagent-mode agents can be started. There is no per-call model or reasoning-effort selector: a child uses its configured agent model, or inherits the parent session's model when none is configured.
-- **Background sessions.** Every `subagent` call starts a fresh child session in the background and returns a `sessionID` immediately. The child receives no parent transcript; put the full brief (role, skill to invoke, revision, absolute paths, scope, constraints, expected proof, stop boundary) in `prompt`. The parent receives a `<subagent>` completion notice when the child goes idle and again after each later round. Never poll session status; continue independent work or end the turn and wait for the notice.
-- **Continuation and reporting.** Pass the returned `sessionID` to `subagent` to continue that same child conversation after it finishes a turn; a follow-up sent to a running child joins its current run. The child's final message is its report; subagents cannot message the parent or siblings mid-run. A completion notice that says the child is still running is interim, not a final report. Subagents make no commits or pushes and must not delegate further; the lead owns commits.
-- **Leaf agent choice.** Use `agent: "general"` for workers, fixers, spec-patch workers, designers/spikes that write or run commands, and reviewers (briefed read-only: no edits, commits, or pushes, and still able to run verification commands). Use `agent: "explore"` only for read-only research/search where no commands are needed. An approved custom subagent with its own model may be used when the host exposes one; record its agent ID.
-- **Plan model fields.** Record role models as runtime `opencode` with model set to the chosen agent ID (`general`, `explore`, or an approved custom agent ID); for the primary session or a lead running directly, record the active session model or the agent profile it uses. Do not invent per-call model overrides.
-- **Nesting depth.** `experimental.subagent_depth` defaults to 2 in OpenCode 2.6.6, allowing a primary session to start an epic-lead subagent that can start its own leaf workers/reviewers; the leaf level cannot start further agents. Multi-epic waves need at least depth 2 and an epic-lead agent allowed to start subagents. A one-epic wave runs directly as epic lead and needs only one subagent level. Verify the setting and exposed agent permissions once per session; if the required capability is unavailable, run a one-epic wave directly when possible and otherwise stop with a capability blocker rather than serializing a multi-epic wave or self-reviewing.
+## Delegate with the subagent tool
 
-## Worktrees and shared filesystem
+Check `experimental.subagent_depth` and agent permissions before dispatch. OpenCode 2.6.6 defaults to depth 2. A multi-epic wave needs two levels and an epic lead who can start children. A one-epic wave runs directly as epic lead and needs one level. If capacity is insufficient, report the blocker. Don't serialize a multi-epic wave or replace independent review with self-review.
 
-- Child sessions share the parent Location and filesystem. Concurrent lanes MUST use separate git worktrees under `.opencode/worktrees/EPIC-<ID>` (gitignored) and receive absolute worktree paths. Use absolute paths in briefs and pass absolute paths as shell `workdir` (or `git -C`) instead of `cd`; keep the parent checkout untouched. Only the epic lead commits and pushes.
+Call `subagent` with a subagent-mode `agent` ID, a short `description`, and a self-contained `prompt`. Each initial call starts a background session without the parent transcript. Instruct the child to load its named role and task skills with `skill`. Don't read or copy the child's procedure to prepare the brief. Include the outcome, revision, approved approach, absolute paths, source pointers, constraints, exclusions, expected proof, reporting route, and stopping point.
 
-## Approval and questions
+- **Epic leads.** For each lane, use a delegation-capable agent and name `execute-epic-end-to-end`. The epic lead dispatches leaves and owns lane commits, pushes, and the pull request. The wave lead owns integration.
+- **Editing leaves.** Use `general` for `implementing-milestones`, `fixing-review-findings`, `patching-constitution`, and `conducting-spikes`. Limit each assignment to its authorized paths.
+- **Read-only leaves.** Use `general` with explicit read-only instructions for `reviewing-milestone-commits`, `reviewing-pull-requests`, or work requiring shell commands. For research or a proposal with `exploring-design-alternatives` requiring no commands, use `explore`. That agent can't edit or delegate, but shell permissions can vary. Require read-only behavior in the brief.
 
-- **Question tool.** `question` pauses execution and presents one or more questions with a short header, prompt, and choices; free-form entry is always available. Use one approval for a plan or wave, or one to four bounded multiple-choice questions per call during interviews with the recommended option first marked `"(Recommended)"`; never add an "Other" option or option numbering. Use plain prose for open-ended questions or when more than five options apply.
-- **Autonomy.** A child session cannot ask the user (`general` denies `question` in the built-in profile). The wave lead or standalone epic lead owns user-facing approval and rulings; a child returns `## Blocked` when it needs a ruling.
+No leaf can delegate, commit, or push. For runtime `opencode`, record the chosen agent ID as the model, including any approved custom profile. The child uses its configured model or inherits the parent model. There's no per-call model or effort selector. For a primary session or a lead running directly, record the active session model or profile.
 
-## Plan files and artifacts
+## Report and resume work
 
-- Repo plan files: `.opencode/plans/EPIC-<ID>.md` or the project path from project instructions; plan artifacts live outside `.constitution/`.
-- Plan-agent draft files: `~/.opencode/plan/EPIC-<ID>.md` (or a wave bundle there); in Build, write repo plan files directly.
-- Worktrees: `.opencode/worktrees/EPIC-<ID>`, distinct from the parent checkout. Keep `.opencode/` ignored by git through the project's ignore rules or the framework repository's `.gitignore`.
-- Skill instructions and assets remain at `<skills-root>`; the CLI is `bun run <skills-root>/constitution-tooling/scripts/cli.ts <command> --root <repo>`.
+Save the returned `sessionID`. Wait for the `<subagent>` completion notice without polling. A notice that says the child is running is interim. The child's final message is its report. Children can't message parents or siblings mid-run.
+
+Use `## Blocked` to report an unplanned decision, a broader repair, or a question beyond the child's authority. Give the evidence, options, recommendation, and unfinished work. Hold only the affected work. Epic leads route cross-lane questions to the wave lead this way. Return `## Epic report` when a lane is complete.
+
+After a ruling, pass the same `sessionID` to `subagent` to continue the unfinished assignment. A follow-up to a running child joins its current run. Wait for another completion notice. Assign authorized repairs to a fresh fixer. An independent reviewer can verify a repair against the supplied revision.
+
+## Worktrees and shared files
+
+Child sessions share the parent Location and filesystem. Give concurrent lanes separate Git worktrees under `.opencode/worktrees/EPIC-<ID>`. Pass absolute paths for the worktree, plan, and installed skills. Use the absolute shell `workdir` or `git -C` to keep lane changes out of the parent checkout.
+
+Keep plan artifacts outside `.constitution/` and use the project's ignore rules for `.opencode/`. Run the tooling with `bun run <skills-root>/constitution-tooling/scripts/cli.ts <command> --root <repo>`.
+
+## Ask the operator
+
+Only the wave lead or standalone epic lead asks the operator during execution. The built-in `general` profile denies `question`. If the operator explicitly requests plan approval, present the checked plan and ask once with `question`. Keep this separate from a required mode switch or host permission.
+
+For `constitution-interview`, use one to four bounded questions per call. Supply a short header, prompt, and choices. Put the recommended option first and mark it `"(Recommended)"`. Omit numbers and an "Other" option because free-form entry is available. Use plain prose for open-ended questions or more than five options.
 {% endif %}

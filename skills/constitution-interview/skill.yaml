@@ -1,0 +1,7 @@
+skillprism: '1'
+name: constitution-interview
+description: 'Use for a requested constitutional interview before Product, Architecture, TechSpec, or Tasks, or to realign a project across stages. Clarify intent, compare code with the constitution, and record rulings and open decisions. Coordinate agreed spikes and design research. Leave stage changes to the owning workflow.'
+metadata:
+  family: 'ai-project-development-framework'
+  companion: 'true'
+  version: '0.4.0'

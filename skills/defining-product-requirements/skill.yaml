@@ -1,9 +1,9 @@
 skillprism: '1'
 name: defining-product-requirements
-description: 'Stage 1 of the four-stage pipeline. Turns raw intent or an existing codebase into product requirements under .constitution/product/ (jobs, capabilities, constraints, and glossary as YAML; vision, actors, and domain model as prose) plus constitution.yaml''s archetype, which later stages must not contradict. Use to define requirements, clarify scope, identify users, prioritize capabilities, or declare archetypes.'
+description: 'Use for Stage 1 of the constitutional framework to start a project constitution or revise its product requirements. Define the actors, jobs, scope, capabilities, constraints, and vocabulary in .constitution/product/. Declare the product archetypes for a new or existing project.'
 metadata:
   family: 'ai-project-development-framework'
   stage: '1'
   artifact: '.constitution/product/ | .constitution/constitution.yaml archetype'
   upstream: 'user-intent | existing-codebase'
-  version: '0.1.10'
+  version: '0.2.0'

@@ -1,23 +1,25 @@
 # Layout of a structured constitution
 
+See [record ownership](records.md) for stage responsibilities and [execution records](execution.md) for authorized exceptions during delivery.
+
 Everything lives under `.constitution/` at the repository root. Data files are YAML validated by the schema named beside them; prose files marked "front matter" carry a YAML block validated by that schema. "Writer" names the role that owns decisions in the file. Reconciliation is the tool's `reconcile` command; it can also apply closeout-backed certainty and evidence updates to binding records without changing stage decisions.
 
 A stage directory appears when that stage runs: `init` writes Stage 1 files, and `init --stage architecture` (or a later stage name) adds that stage's empty files. STR-001 in `checks.md` defines which files `validate` requires.
 
 | Path | Form | Schema | Writer |
 | :--- | :--- | :--- | :--- |
-| `constitution.yaml` | Data: acronym, archetype, surfaces, diff exclusions, default branch, concurrency mechanics, exceptions | `constitution.schema.json` | Stage 1 (archetype), Stage 4 (concurrency), user (exceptions) |
+| `constitution.yaml` | Data: acronym, archetype, surfaces, diff exclusions, default branch, concurrency mechanics, exceptions | `constitution.schema.json` | Stage 1 (archetype and surfaces), Stage 4 (concurrency), user (exceptions) |
 | `product/jobs.yaml` | Jobs to be done, with priority and certainty | `jobs.schema.json` | Stage 1 |
 | `product/capabilities.yaml` | Capabilities grouped, prioritized, mapped to jobs, with certainty | `capabilities.schema.json` | Stage 1 |
 | `product/constraints.yaml` | Planguage meters plus deferred classes with named risk | `constraints.schema.json` | Stage 1 |
 | `product/glossary.yaml` | Canonical domain terms and banned synonyms | `glossary.schema.json` | Stage 1 |
 | `product/vision.md`, `actors.md`, `domain-model.md` | Prose | none | Stage 1 |
 | `product/out-of-scope/*.md` | Prose with front matter: decision, date, ruling | `out-of-scope.schema.json` | Stage 1 |
-| `product/changelog.yaml` | Entries newest first, oldest `v0.0.1` | `changelog.schema.json` | Stage 1 |
+| `product/changelog.yaml` | Entries newest first, oldest `v0.0.1` | `changelog.schema.json` | Stage 1 or reconciliation of approved corrections |
 | `architecture/boundaries.yaml` | Logical boundaries and protocol-labeled edges, with certainty | `boundaries.schema.json` | Stage 2 |
 | `architecture/flows/*.md` | Prose with front matter: job, capabilities, boundaries, view, certainty | `flow.schema.json` | Stage 2 |
 | `architecture/strategy.md`, `containers.md`, `resilience.md`, `risks.md` | Prose (containers holds the diagram) | none | Stage 2 |
-| `architecture/changelog.yaml` | As above | `changelog.schema.json` | Stage 2 |
+| `architecture/changelog.yaml` | As above | `changelog.schema.json` | Stage 2 or reconciliation of approved corrections |
 | `tech-spec/stack.yaml` | Bill of materials with pins and certainty, compatibility policy | `stack.schema.json` | Stage 3; `derive --write` for pin versions and their lockfile evidence |
 | `tech-spec/guidelines.md` | Prose with front matter: verification commands, live-verification recipes (launch, doctor, drive, evidence, cleanup), layout, commit convention | `guidelines.schema.json` | Stage 3; reconciliation flips `exists` on resolving commands and recipes as their owner archives, and refuses if they do not resolve; `derive --write` sets layout `exists` flags for source paths |
 | `tech-spec/adrs/*.md` | Prose with front matter: id, status, date, certainty | `adr.schema.json` | Stage 3 |
@@ -32,8 +34,8 @@ A stage directory appears when that stage runs: `init` writes Stage 1 files, and
 | `evidence/<owner>/manifest.yaml` plus files (`evidence/<ticket>-live/` for a supplementary live probe) | Acceptance evidence: command, verified-at commit, result, and files, with sha256 where a later run compares against them. Historical evidence keeps its recorded revision | `evidence-manifest.schema.json` | The epic lead: acceptance evidence at ticket completion and final live probes after implementation freezes, reusing results whose inputs, environment, and coverage remain valid |
 | `research/*.md` | Non-spike deliverables with a front matter `owner`, including design reviews; `README.md` is exempt | none | The interview for a design review, else whoever the owner names |
 | `reports/open-decisions.yaml` | The single live register | `open-decisions.schema.json` | Interview; reconciliation appends proposed entries and applies approved rulings |
-| `reports/<date>-interview-<target>.md` | Interview record, a log. The target is `product`, `architecture`, `techspec`, `tech-spec`, `tasks`, or `realign`, in any case | none | Interview |
-| `reports/audit-<timestamp>-<slug>.md` | Audit report | none | `audit-improvements` |
+| `reports/<date>-interview-<target>.md` | Interview record, a log. The target is `product`, `architecture`, `techspec`, `tech-spec`, `tasks`, or `realign`, in any case | none | `constitution-interview` |
+| `reports/audit-<timestamp>-<slug>.md` | Audit report | none | `constitution-audit` |
 | `reports/<date>-constitution-review.md` | Review of a stage output for layer violations and contradictions | none | An isolated reviewer after a stage pass |
 | `reports/<date>-reconciliation.yaml` | Routed items, proposed decisions, candidate terms, the fast-lane commits it scanned, and `commit_mappings` for closeout commit references rewritten from rebased history or from a squashed lane whose local state matches the default-branch commit that introduced the epic's closeout on its changed paths. A later run the same day writes `<date>-reconciliation-2.yaml`, then `-3`, and so on, never overwriting an earlier report. The newest report has the latest date and, within it, the highest run number (the unsuffixed file is run 1); do not sort by file name, which gets this wrong | `reconciliation.schema.json` | Reconciliation, only when something was routed or a commit was mapped |
 
