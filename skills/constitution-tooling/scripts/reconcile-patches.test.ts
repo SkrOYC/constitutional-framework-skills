@@ -1,0 +1,385 @@
+import { expect, test } from "bun:test";
+import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { validate } from "./cli.ts";
+import { derive } from "./lib/derive.ts";
+import { loadModel, type StageId } from "./lib/model.ts";
+import type { CloseoutPatch, PatchGrant } from "./lib/patches.ts";
+import { reconcile } from "./lib/reconcile.ts";
+import { planActive } from "./lib/render.ts";
+import { loadYamlFile, toBlockYaml } from "./lib/yaml.ts";
+
+const FIXTURE = resolve(import.meta.dir, "../assets/fixtures/valid");
+const DATE = "2026-09-03";
+const VISION = "product/vision.md";
+const GUIDELINES = "tech-spec/guidelines.md";
+const CONFIG = "constitution.yaml";
+
+function git(root: string, ...args: string[]): string {
+  const result = Bun.spawnSync(["git", "--no-optional-locks", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  if (result.exitCode !== 0) throw new Error(`Fixture git ${args.join(" ")}: ${result.stderr.toString()}`);
+  return result.stdout.toString().trim();
+}
+
+function commit(root: string, message: string): string {
+  git(root, "add", ".");
+  git(root, "commit", "-qm", message);
+  return git(root, "rev-parse", "HEAD");
+}
+
+function pathIn(root: string, file: string): string {
+  return join(root, ".constitution", file);
+}
+
+function read(root: string, file: string): string {
+  return readFileSync(pathIn(root, file), "utf8");
+}
+
+function replace(root: string, file: string, before: string, after: string): void {
+  const original = read(root, file);
+  if (!original.includes(before)) throw new Error(`Fixture lacks ${before} in ${file}`);
+  writeFileSync(pathIn(root, file), original.replace(before, after));
+}
+
+function snapshot(root: string) {
+  return {
+    history: git(root, "log", "--format=%H"),
+    index: readFileSync(join(root, ".git/index")),
+    files: git(root, "ls-files").split("\n").map((file) => [file, readFileSync(join(root, file))]),
+    status: git(root, "status", "--porcelain", "--untracked-files=all"),
+  };
+}
+
+function fixture(run: (root: string) => void): void {
+  const root = mkdtempSync(join(tmpdir(), "constitution-reconcile-patches-"));
+  try {
+    cpSync(FIXTURE, root, { recursive: true });
+    git(root, "init", "-q", "-b", "main");
+    git(root, "config", "user.name", "Fixture");
+    git(root, "config", "user.email", "fixture@example.test");
+    git(root, "config", "commit.gpgsign", "false");
+    git(root, "config", "core.hooksPath", "/dev/null");
+    const second = read(root, "tasks/epics/EPIC-D-toc.yaml")
+      .replace("id: D", "id: E").replaceAll("FIX-D", "FIX-E").replace("src/core/toc.ts", "src/core/index.ts");
+    writeFileSync(pathIn(root, "tasks/epics/EPIC-E-toc.yaml"), second);
+    commit(root, "Plan independent epics D and E");
+    run(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function grant(stage: StageId, path: string, options: Partial<PatchGrant> = {}): PatchGrant {
+  return { stage, path, approved_by: "wave_lead", decision: `Approved wording correction in ${path}`, ...options };
+}
+
+function patch({ stage, path, field }: PatchGrant, commit: string): CloseoutPatch {
+  return { stage, path, ...(field ? { field } : {}), summary: "Correct the description", commit };
+}
+
+interface CloseoutOptions {
+  legacy?: { path: string; summary: string; commit: string }[];
+  referrals?: boolean;
+  partial?: boolean;
+}
+
+function close(root: string, id: "D" | "E", grants: PatchGrant[], patches: CloseoutPatch[], opts: CloseoutOptions = {}): void {
+  const path = pathIn(root, `tasks/epics/EPIC-${id}-toc.yaml`);
+  const epic = loadYamlFile(path);
+  if (!epic || typeof epic !== "object" || !("scope" in epic) || !epic.scope || typeof epic.scope !== "object") {
+    throw new Error("Expected a fixture epic with a scope");
+  }
+  const legacy = opts.legacy ?? [];
+  const scope = {
+    ...epic.scope,
+    tech_spec_patchable: legacy.map((entry) => entry.path),
+    ...(grants.length ? { patches: grants } : {}),
+  };
+  const closeout = {
+    tickets_completed: opts.partial ? [] : [`FIX-${id}001`], tickets_deferred: [], points_completed: opts.partial ? 0 : 3,
+    spec_patches: legacy, ...(patches.length ? { patches } : {}),
+    changelog_entries: opts.referrals ? [{ directory: "architecture", type: "changed", text: "Review module boundaries" }] : [],
+    routed_upstream: opts.referrals ? [{ stage: "product", item: "Consider a new audience" }] : [],
+    candidate_terms: [], follow_ups: [], settled: [],
+  };
+  const text = toBlockYaml({ ...epic, scope, closeout });
+  writeFileSync(path, (opts.partial ? text : text.replace("status: planned", "status: done")) + "\n");
+  commit(root, `Close EPIC-${id}`);
+}
+
+function drift(root: string): void {
+  replace(root, GUIDELINES, "path: src/core,", "path: src/core, exists: false,");
+  replace(root, GUIDELINES, "live_verification:", "  - { path: future, purpose: Planned library }\nlive_verification:");
+}
+
+test("one wave versions each affected stage once, folds layout drift into Stage 3 and keeps referrals separate", () => fixture((root) => {
+  const grants = [
+    grant("tasks", CONFIG, { field: "concurrency" }),
+    grant("tech-spec", GUIDELINES),
+    grant("architecture", "architecture/strategy.md"),
+    grant("product", VISION),
+    grant("product", "product/actors.md"),
+  ];
+  const history = new Map(grants.map(({ stage }) => [stage, read(root, `${stage}/changelog.yaml`)]));
+  replace(root, CONFIG, "merge: rebase", "merge: squash");
+  drift(root);
+  for (const { path } of grants) {
+    if (path !== CONFIG) appendFileSync(pathIn(root, path), "\nClarified terminology.\n");
+  }
+  const original = commit(root, "Apply the approved corrections");
+  close(root, "D", grants, grants.map((entry) => patch(entry, original)), { referrals: true });
+  expect(derive(root).findings.filter((item) => item.id === "DRV-002")).toHaveLength(2);
+  const result = reconcile(root, { date: DATE });
+  const versions = { product: "v0.1.1", architecture: "v0.0.3", "tech-spec": "v0.0.3", tasks: "v0.0.3" };
+  expect(result.versions).toEqual(versions);
+  expect(result.routed).toEqual([
+    { stage: "architecture", item: "Review module boundaries", from: "D" },
+    { stage: "product", item: "Consider a new audience", from: "D" },
+  ]);
+  const model = loadModel(root);
+  const upstream: Partial<Record<StageId, string>> = {};
+  for (const stage of ["product", "architecture", "tech-spec", "tasks"] as const) {
+    const log = model.changelogs[stage]?.data.entries;
+    expect(log).toHaveLength(3);
+    expect(log[0].by).toBe("reconcile");
+    expect(log[0].upstream ?? {}).toEqual(upstream);
+    expect(log[0].version).toBe(versions[stage]);
+    expect(log[0].changed.join("\n")).toContain(`(${original}, EPIC-D)`);
+    expect(log[0].changed.join("\n")).not.toContain("Review module boundaries");
+    expect(read(root, `${stage}/changelog.yaml`).endsWith(history.get(stage)?.slice("entries:\n".length) ?? "")).toBe(true);
+    upstream[stage] = versions[stage];
+  }
+  expect(model.changelogs.product?.data.entries[0].changed).toHaveLength(2);
+  expect(model.changelogs["tech-spec"]?.data.entries[0].changed).toContain("guidelines.md: layout src/core now exists");
+  expect(model.changelogs["tech-spec"]?.data.entries[0].changed).toContain("guidelines.md: layout future marked exists: false");
+  expect(read(root, "tasks/changelog.yaml")).toContain("constitution.yaml#concurrency");
+  expect(validate(root).filter((item) => item.severity === "error")).toEqual([]);
+  const before = snapshot(root);
+  expect(derive(root, { write: true, date: DATE }).written).toEqual([]);
+  expect(() => reconcile(root, { date: DATE })).toThrow("nothing to reconcile");
+  expect(snapshot(root)).toEqual(before);
+}));
+
+test("upstream referrals leave earlier stages alone and standalone derive can still bump Stage 3", () => fixture((root) => {
+  drift(root);
+  close(root, "D", [], [], { referrals: true });
+  const result = reconcile(root, { date: DATE });
+  expect(result.versions).toEqual({ tasks: "v0.0.3" });
+  expect(result.routed).toHaveLength(2);
+  const tasks = read(root, "tasks/changelog.yaml");
+  expect(loadModel(root).changelogs.tasks?.data.entries[0].upstream).toEqual({ product: "v0.1.0", architecture: "v0.0.2", "tech-spec": "v0.0.2" });
+  expect(derive(root, { write: true, date: DATE }).version).toBe("v0.0.3");
+  expect(loadModel(root).changelogs["tech-spec"]?.data.entries[0].by).toBe("derive");
+  expect(read(root, "tasks/changelog.yaml")).toBe(tasks);
+  expect(derive(root, { write: true, date: DATE }).written).toEqual([]);
+}));
+
+test("a pending Stage 3 entry cannot hide TS-004 by rewriting the pin before validation", () => fixture((root) => {
+  drift(root);
+  const correction = grant("tech-spec", GUIDELINES);
+  const original = commit(root, "Clarify layout");
+  const lockfile = join(root, "package-lock.json");
+  writeFileSync(lockfile, readFileSync(lockfile, "utf8").replace("5.9.2", "5.9.3"));
+  close(root, "D", [correction], [patch(correction, original)]);
+  const before = snapshot(root);
+  expect(() => reconcile(root, { date: DATE })).toThrow("TS-004");
+  expect(snapshot(root)).toEqual(before);
+}));
+
+test("a partial closeout is applied only once and a subsequent closeout can finish the epic", () => fixture((root) => {
+  const correction = grant("product", VISION);
+  appendFileSync(pathIn(root, VISION), "\nClarify the audience.\n");
+  const revision = commit(root, "Clarify the audience");
+  close(root, "D", [correction], [patch(correction, revision)], { partial: true });
+  expect(reconcile(root, { date: DATE }).archived).toEqual([]);
+  writeFileSync(join(root, "unrelated.txt"), "Another commit\n");
+  commit(root, "Land unrelated work");
+  const before = snapshot(root);
+  expect(() => reconcile(root, { date: DATE })).toThrow("nothing to reconcile");
+  expect(snapshot(root)).toEqual(before);
+  expect(loadModel(root).changelogs.product?.data.entries).toHaveLength(3);
+  cpSync(join(FIXTURE, ".constitution/tasks/epics/EPIC-D-toc.yaml"), pathIn(root, "tasks/epics/EPIC-D-toc.yaml"));
+  close(root, "D", [], []);
+  expect(reconcile(root, { date: DATE }).archived).toEqual(["EPIC-D"]);
+  expect(loadModel(root).changelogs.product?.data.entries).toHaveLength(3);
+}));
+
+test("the epic's own approved correction survives ticket completion and a squash merge", () => fixture((root) => {
+  const path = "tasks/epics/EPIC-D-toc.yaml";
+  const correction = grant("tasks", path);
+  git(root, "checkout", "-qb", "feat/epic-d");
+  replace(root, path, "scope:", "scope:\n" + toBlockYaml({ patches: [correction] }).replace(/^/gm, "  "));
+  commit(root, "Authorize the corrected title");
+  replace(root, path, "name: Table of contents", "name: Page table of contents");
+  const revision = commit(root, "Clarify the epic title");
+  close(root, "D", [correction], [patch(correction, revision)]);
+  const merged = mergeLane(root, "D", "squash");
+  const result = reconcile(root, { date: DATE });
+  expect(result.versions).toEqual({ tasks: "v0.0.3" });
+  expect(read(root, "tasks/completed/EPIC-D-toc.yaml")).toContain("name: Page table of contents");
+  expect(read(root, "tasks/changelog.yaml")).toContain(`(${merged}, EPIC-D)`);
+}));
+
+for (const scenario of ["unapproved", "missing file change", "wrong field", "mixed code", "reverted"] as const) {
+  test(`refuses a ${scenario} correction without changing the repository`, () => fixture((root) => {
+    const correction = scenario === "wrong field" ? grant("tasks", CONFIG, { field: "concurrency" }) : grant("product", VISION);
+    if (scenario === "wrong field") replace(root, CONFIG, "confidence: high", "confidence: medium");
+    else appendFileSync(pathIn(root, scenario === "missing file change" ? "product/actors.md" : VISION), "\nNew wording.\n");
+    if (scenario === "mixed code") writeFileSync(join(root, "src/core/toc.ts"), "export const toc = [];\n");
+    const original = commit(root, "Correct terminology");
+    close(root, "D", scenario === "unapproved" ? [] : [correction], [patch(correction, original)]);
+    if (scenario === "reverted") git(root, "revert", "--no-edit", original);
+    const before = snapshot(root);
+    expect(() => reconcile(root, { date: DATE })).toThrow("TSK-025");
+    expect(snapshot(root)).toEqual(before);
+  }));
+}
+
+function mergeLane(root: string, id: "D" | "E", strategy: "rebase" | "squash"): string {
+  const branch = `feat/epic-${id.toLowerCase()}`;
+  git(root, "checkout", "-q", "main");
+  if (strategy === "squash") {
+    git(root, "merge", "--squash", "-q", branch);
+    return commit(root, `Squash EPIC-${id}`);
+  }
+  writeFileSync(join(root, `unrelated-${id}.txt`), "Independent change\n");
+  commit(root, `Land unrelated work before EPIC-${id}`);
+  git(root, "checkout", "-q", branch);
+  git(root, "rebase", "-q", "main");
+  git(root, "checkout", "-q", "main");
+  git(root, "merge", "-q", "--ff-only", branch);
+  return git(root, "rev-parse", "HEAD^");
+}
+
+for (const strategy of ["rebase", "squash"] as const) {
+  for (const legacy of [false, true]) {
+    test(`maps a ${legacy ? "legacy" : "typed"} handoff and both closeouts after ${strategy} merges`, () => fixture((root) => {
+      const first = legacy ? grant("tech-spec", GUIDELINES) : grant("product", VISION);
+      git(root, "checkout", "-qb", "feat/epic-d");
+      appendFileSync(pathIn(root, first.path), "\nClarify who runs the tool.\n");
+      const original = commit(root, "Clarify the operator");
+      if (legacy) close(root, "D", [], [], { legacy: [{ path: `.constitution/${first.path}`, commit: original, summary: "Clarify the operator" }] });
+      else close(root, "D", [first], [patch(first, original)]);
+      const predecessor = mergeLane(root, "D", strategy);
+
+      git(root, "checkout", "-qb", "feat/epic-e");
+      const second = grant(first.stage, first.path, { handoff: { from: "D", revision: original } });
+      replace(root, "tasks/epics/EPIC-E-toc.yaml", "scope:", "scope:\n" + toBlockYaml({ patches: [second] }).replace(/^/gm, "  "));
+      commit(root, "Approve the second writer from the merged revision");
+      expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+      expect(planActive(loadModel(root)).blocked).toEqual([]);
+      appendFileSync(pathIn(root, first.path), "\nClarify how it runs.\n");
+      const successor = commit(root, "Clarify invocation");
+      close(root, "E", [second], [patch(second, successor)]);
+      expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+      expect(planActive(loadModel(root)).blocked).toEqual([]);
+      const final = mergeLane(root, "E", strategy);
+
+      const before = snapshot(root);
+      expect(() => reconcile(root, { date: DATE, epics: ["D"] })).toThrow("--epic D,E");
+      expect(snapshot(root)).toEqual(before);
+      const result = reconcile(root, { date: DATE });
+      expect(result.archived).toEqual(["EPIC-D", "EPIC-E"]);
+      expect(result.commitMappings).toHaveLength(3);
+      const method = strategy === "squash" ? "squash" : "patch-id";
+      expect(result.commitMappings).toContainEqual({
+        record: ".constitution/tasks/epics/EPIC-E-toc.yaml scope.patches[0].handoff.revision",
+        from: original, to: predecessor, method,
+      });
+      const closed = read(root, "tasks/completed/EPIC-E-toc.yaml");
+      expect(closed).toContain(predecessor);
+      expect(closed).toContain(final);
+      expect(closed).not.toContain(original);
+      expect(closed).not.toContain(successor);
+      expect(read(root, "tasks/completed/EPIC-D-toc.yaml")).toContain(predecessor);
+      const log = loadModel(root).changelogs[first.stage]?.data.entries;
+      expect(log).toHaveLength(3);
+      expect(log[0].changed).toHaveLength(2);
+      expect(log[0].changed.join("\n")).toContain(`(${predecessor}, EPIC-D)`);
+      expect(log[0].changed.join("\n")).toContain(`(${final}, EPIC-E)`);
+      expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+    }), 60000);
+  }
+}
+
+test("rejects a different handoff revision even if both revisions squash to the same commit", () => fixture((root) => {
+  const first = grant("product", VISION);
+  git(root, "checkout", "-qb", "feat/epic-d");
+  appendFileSync(pathIn(root, VISION), "\nFirst clarification.\n");
+  const original = commit(root, "Clarify operators");
+  writeFileSync(join(root, "src/core/toc.ts"), "export const toc = [];\n");
+  const wrong = commit(root, "FIX-D001 implement table of contents");
+  close(root, "D", [first], [patch(first, original)]);
+  mergeLane(root, "D", "squash");
+  const next = grant("product", VISION, { handoff: { from: "D", revision: wrong } });
+  appendFileSync(pathIn(root, VISION), "\nSecond clarification.\n");
+  close(root, "E", [next], [patch(next, commit(root, "Clarify invocation"))]);
+  const before = snapshot(root);
+  expect(() => reconcile(root, { date: DATE })).toThrow("handoff.revision");
+  expect(snapshot(root)).toEqual(before);
+}));
+
+for (const mismatch of ["file", "shared field", "file content", "field value"] as const) {
+  test(`a matching commit subject cannot attribute a different ${mismatch}`, () => fixture((root) => {
+    const field = mismatch === "shared field" || mismatch === "field value";
+    const correction = field ? grant("tasks", CONFIG, { field: "concurrency" }) : grant("product", VISION);
+    git(root, "checkout", "-qb", "feat/epic-d");
+    if (field) replace(root, CONFIG, "merge: rebase", "merge: squash");
+    else appendFileSync(pathIn(root, VISION), "\nNew wording.\n");
+    const original = commit(root, "Correct the record");
+    git(root, "checkout", "-q", "main");
+    if (mismatch === "field value") replace(root, CONFIG, "merge: rebase", "merge: merge");
+    else if (mismatch === "file content") appendFileSync(pathIn(root, VISION), "\nDifferent wording.\n");
+    else if (field) replace(root, CONFIG, "confidence: high", "confidence: medium");
+    else appendFileSync(pathIn(root, "product/actors.md"), "\nNew wording.\n");
+    commit(root, "Correct the record");
+    close(root, "D", [correction], [patch(correction, original)]);
+    const before = snapshot(root);
+    expect(() => reconcile(root, { date: DATE })).toThrow("TSK-025");
+    expect(snapshot(root)).toEqual(before);
+  }));
+}
+
+for (const strategy of ["rebase", "squash"] as const) {
+  test(`one owner can correct both shared fields in separate commits before a ${strategy} merge`, () => fixture((root) => {
+    git(root, "checkout", "-qb", "feat/epic-d");
+    const product = grant("product", CONFIG, { field: "archetype" });
+    const tasks = grant("tasks", CONFIG, { field: "concurrency" });
+    replace(root, CONFIG, "confidence: high", "confidence: medium");
+    const first = commit(root, "Correct the archetype rationale");
+    replace(root, CONFIG, "merge: rebase", "merge: squash");
+    const second = commit(root, "Correct the merge strategy");
+    close(root, "D", [product, tasks], [patch(tasks, second), patch(product, first)]);
+    expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+    const merged = mergeLane(root, "D", strategy);
+    const result = reconcile(root, { date: DATE });
+    expect(result.versions).toEqual({ product: "v0.1.1", tasks: "v0.0.3" });
+    expect(result.commitMappings).toHaveLength(2);
+    expect(result.commitMappings.find((change) => change.from === second)?.to).toBe(merged);
+    expect(read(root, "product/changelog.yaml")).toContain("constitution.yaml#archetype");
+    expect(read(root, "tasks/changelog.yaml")).toContain("constitution.yaml#concurrency");
+    expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+  }));
+}
+
+for (const order of ["between", "after"] as const) {
+  test(`refuses unrelated configuration edits ${order} the authorized field changes`, () => fixture((root) => {
+    const product = grant("product", CONFIG, { field: "archetype" });
+    const tasks = grant("tasks", CONFIG, { field: "concurrency" });
+    const unrelated = () => {
+      replace(root, CONFIG, "  - docs/**", "  - docs/**\n  - tests/**");
+      commit(root, "Change another field without approval");
+    };
+    replace(root, CONFIG, "confidence: high", "confidence: medium");
+    const first = commit(root, "Correct the archetype rationale");
+    if (order === "between") unrelated();
+    replace(root, CONFIG, "merge: rebase", "merge: squash");
+    const second = commit(root, "Correct the merge strategy");
+    if (order === "after") unrelated();
+    close(root, "D", [product, tasks], [patch(product, first), patch(tasks, second)]);
+    const before = snapshot(root);
+    expect(() => reconcile(root, { date: DATE })).toThrow("TSK-025");
+    expect(snapshot(root)).toEqual(before);
+  }));
+}

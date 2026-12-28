@@ -1,0 +1,215 @@
+import { expect, test } from "bun:test";
+import { appendFileSync, cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { validate } from "./cli.ts";
+import { runChecks } from "./lib/checks.ts";
+import { loadModel, type EpicDoc, type Finding, type Model } from "./lib/model.ts";
+import type { CloseoutPatch, PatchGrant } from "./lib/patches.ts";
+import { planActive, renderCriticalPath } from "./lib/render.ts";
+import { SchemaSet } from "./lib/schema.ts";
+import { toBlockYaml } from "./lib/yaml.ts";
+
+const FIXTURE = resolve(import.meta.dir, "../assets/fixtures/valid");
+const SCHEMAS = new SchemaSet(resolve(import.meta.dir, "../assets/schemas"));
+const VISION: PatchGrant = { stage: "product", path: "product/vision.md", approved_by: "wave_lead", decision: "Use the approved product name." };
+const VISION_FILE = `.constitution/${VISION.path}`;
+
+function fixture(root = FIXTURE): { model: Model; c: EpicDoc; d: EpicDoc } {
+  const model = loadModel(root);
+  const c = model.epics.find((doc) => doc.active && doc.fileId === "C");
+  const d = model.epics.find((doc) => doc.active && doc.fileId === "D");
+  if (!c || !d) throw new Error("The scheduling fixture requires active epics C and D");
+  return { model, c, d };
+}
+
+function errors(model: Model, closingEpicIds?: ReadonlySet<string>): Finding[] {
+  return runChecks(model, { schemas: SCHEMAS, closingEpicIds }).filter((finding) => finding.severity === "error");
+}
+
+function waves(model: Model): string[][] {
+  return planActive(model).waves.map((wave) => wave.map((epic) => epic.id));
+}
+
+function except(model: Model, rule: string): void {
+  if (!model.constitution) throw new Error("Missing constitution");
+  model.constitution.data.exceptions = [{ rule, reason: "Existing project exception" }];
+}
+
+function outOfBand(doc: EpicDoc): void {
+  doc.data.kind = "out_of_band";
+  doc.data.source = "github#17";
+}
+
+function closeout(doc: EpicDoc, patch: CloseoutPatch): void {
+  doc.data.closeout = {
+    tickets_completed: [], tickets_deferred: [], points_completed: 0, spec_patches: [],
+    patches: [patch], changelog_entries: [], candidate_terms: [], routed_upstream: [], follow_ups: [], settled: [],
+  };
+}
+
+test("concurrent grants require one writer even with an exception, while a dependency orders the edits", () => {
+  const { model, c, d } = fixture();
+  c.data.scope.patches = [VISION];
+  d.data.scope.patches = [{ ...VISION, stage: "architecture", path: "architecture/strategy.md" }];
+  expect(errors(model)).toEqual([]);
+  expect(waves(model)).toEqual([["C", "D"]]);
+
+  d.data.scope.patches = [VISION];
+  except(model, "TSK-009");
+  expect(errors(model)).toMatchObject([{ id: "TSK-009", pointer: "/scope/patches", message: expect.stringContaining(VISION.path) }]);
+  expect(waves(model)).toEqual([["C"], ["D"]]);
+
+  d.data.depends_on = ["C"];
+  expect(errors(model)).toEqual([]);
+  expect(waves(model)).toEqual([["C"], ["D"]]);
+});
+
+test("different stage-owned fields still require one writer for constitution.yaml", () => {
+  const { model, c, d } = fixture();
+  c.data.scope.patches = [{ ...VISION, path: "constitution.yaml", field: "archetype" }];
+  d.data.scope.patches = [{ ...VISION, stage: "tasks", path: "constitution.yaml", field: "concurrency", decision: "Correct the branch template." }];
+  expect(errors(model)).toMatchObject([{ id: "TSK-009" }]);
+  expect(waves(model)).toEqual([["C"], ["D"]]);
+  const output = renderCriticalPath(model);
+  expect(output).toContain("constitution.yaml#archetype");
+  expect(output).toContain("constitution.yaml#concurrency");
+});
+
+test("a rejected grant blocks its epic and dependents even with an exception, leaving independent work available", () => {
+  const { model, c, d } = fixture();
+  except(model, "TSK-025");
+  d.data.scope.patches = [{ ...VISION, approved_by: "epic_lead" }];
+  expect(errors(model)).toMatchObject([{ id: "TSK-025", file: d.path }]);
+  expect(waves(model)).toEqual([["C"]]);
+  expect(renderCriticalPath(model)).toContain("TSK-025");
+  c.data.depends_on = ["D"];
+  expect(waves(model)).toEqual([]);
+  expect(planActive(model).blocked.map(({ epic }) => epic.id)).toEqual(["C", "D"]);
+});
+
+test("an out-of-band writer conflicts with ordinary and out-of-band peers", () => {
+  const { model, c, d } = fixture();
+  outOfBand(d);
+  c.data.scope.patches = [VISION];
+  d.data.scope.patches = [VISION];
+  expect(errors(model)).toMatchObject([{ id: "TSK-009" }]);
+  expect(waves(model)).toEqual([["C"]]);
+  expect(renderCriticalPath(model)).toMatch(/\| EPIC-D [^\n]+\| EPIC-C \|/);
+  outOfBand(c);
+  expect(renderCriticalPath(model)).toMatch(/\| EPIC-C [^\n]+\| EPIC-D \|/);
+});
+
+test("active version 2 directories remain valid and preserve legacy-only exceptions", () => {
+  const { model, c, d } = fixture();
+  c.data.scope.tech_spec_patchable = [".constitution/tech-spec/contracts"];
+  expect(errors(model)).toEqual([]);
+  expect(waves(model)).toEqual([["C", "D"]]);
+
+  d.data.scope.tech_spec_patchable = ["tech-spec/contracts/cli-fix.meta.yaml"];
+  expect(errors(model)).toMatchObject([{ id: "TSK-009" }]);
+  except(model, "TSK-009");
+  expect(errors(model)).toEqual([]);
+  expect(waves(model)).toEqual([["C"], ["D"]]);
+});
+
+test("an explicit grant colliding with a legacy directory or code ownership cannot use a legacy exception", () => {
+  const { model, c, d } = fixture();
+  except(model, "TSK-009");
+  c.data.scope.tech_spec_patchable = [".constitution/tech-spec/contracts"];
+  d.data.scope.tech_spec_patchable = ["tech-spec/contracts/check-report.meta.yaml"];
+  d.data.scope.patches = [{ ...VISION, stage: "tech-spec", path: "tech-spec/contracts/cli-fix.meta.yaml" }];
+  expect(errors(model)).toMatchObject([{ id: "TSK-009", file: d.path }]);
+  expect(waves(model)).toEqual([["C"], ["D"]]);
+
+  c.data.scope.paths.push(".constitution/product");
+  d.data.scope.patches = [VISION];
+  expect(errors(model)).toMatchObject([{ id: "TSK-009", file: d.path }]);
+  expect(waves(model)).toEqual([["C"], ["D"]]);
+});
+
+test("reconciliation still checks peers being archived together, excluding previously completed work", () => {
+  const { model, c, d } = fixture();
+  c.active = false;
+  d.active = false;
+  d.data.scope.paths.push("tests/unit");
+  const overlaps = (closing?: ReadonlySet<string>) => errors(model, closing).filter(({ id }) => id === "TSK-009");
+  const closing = new Set(["C", "D"]);
+  expect(overlaps(closing)).toEqual([]);
+  c.data.scope.patches = [VISION];
+  d.data.scope.patches = [VISION];
+  expect(overlaps(closing)).toHaveLength(2);
+  expect(overlaps(new Set(["D"]))).toEqual([]);
+  expect(overlaps()).toEqual([]);
+  d.active = true;
+  expect(overlaps(new Set(["C"]))).toHaveLength(2);
+});
+
+function git(root: string, ...args: string[]): string {
+  const result = Bun.spawnSync(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+  return result.stdout.toString().trim();
+}
+
+function withTransfer(run: (root: string) => void): void {
+  const root = mkdtempSync(join(tmpdir(), "constitution-handoff-"));
+  try {
+    cpSync(FIXTURE, root, { recursive: true });
+    git(root, "init", "-q", "-b", "main", "--object-format=sha1");
+    git(root, "add", ".");
+    git(root, "commit", "-q", "-m", "Prepare the fixture");
+    appendFileSync(join(root, VISION_FILE), "\nUse the name Fixture.\n");
+    git(root, "commit", "-q", "-m", "FIX-C001 Apply the agreed name", "--", VISION_FILE);
+    const revision = git(root, "rev-parse", "HEAD");
+    const { c, d } = fixture(root);
+    c.data.scope.patches = [VISION];
+    closeout(c, { stage: VISION.stage, path: VISION.path, summary: VISION.decision, commit: revision });
+    d.data.scope.patches = [{ ...VISION, decision: "Clarify the existing appendix.", handoff: { from: "C", revision } }];
+    for (const doc of [c, d]) writeFileSync(join(root, doc.path), toBlockYaml(doc.data));
+    run(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("a verified transfer keeps only the successor as writer and accepts a correction preserving the first edit", () => withTransfer((root) => {
+  const { model, d } = fixture(root);
+  expect(validate(root).filter(({ severity }) => severity === "error")).toEqual([]);
+  const report = renderCriticalPath(model);
+  expect(report).toMatch(/\| 1 \| EPIC-C /);
+  expect(report).toMatch(/\| 1 \| EPIC-D .*product\/vision\.md/);
+  expect(report.split(VISION.path)).toHaveLength(2);
+
+  appendFileSync(join(root, VISION_FILE), "\nThe appendix describes local preferences.\n");
+  git(root, "commit", "-q", "-m", "FIX-D001 Clarify the appendix", "--", VISION_FILE);
+  closeout(d, { stage: VISION.stage, path: VISION.path, summary: "Clarify the existing appendix.", commit: git(root, "rev-parse", "HEAD") });
+  expect(errors(model)).toEqual([]);
+  expect(waves(model)).toEqual([["C", "D"]]);
+}));
+
+test("a verified transfer leaves code ownership exclusive, including out-of-band work", () => withTransfer((root) => {
+  const { model, d } = fixture(root);
+  d.data.scope.paths.push("tests/unit");
+  expect(errors(model)).toMatchObject([{ id: "TSK-009", message: expect.stringContaining("both own") }]);
+  expect(waves(model)).toEqual([["C"], ["D"]]);
+  except(model, "TSK-009");
+  expect(errors(model)).toEqual([]);
+  expect(waves(model)).toEqual([["C"], ["D"]]);
+
+  outOfBand(d);
+  expect(renderCriticalPath(model)).toMatch(/\| EPIC-D [^\n]+\| EPIC-C \|/);
+  d.data.scope.paths = ["src/core/toc.ts"];
+  expect(renderCriticalPath(model)).toMatch(/\| EPIC-D [^\n]+\| none \|/);
+}));
+
+test("a changed file makes a handoff stale and keeps its recipient out of the wave", () => withTransfer((root) => {
+  appendFileSync(join(root, VISION_FILE), "\nA later edit changes this revision.\n");
+  git(root, "commit", "-q", "-m", "Change vision before the handoff", "--", VISION_FILE);
+  const { model, d } = fixture(root);
+  expect(validate(root).filter(({ severity }) => severity === "error").map(({ id }) => id)).toEqual(["TSK-009", "TSK-025"]);
+  const plan = planActive(model);
+  expect(plan.waves.map((wave) => wave.map((epic) => epic.id))).toEqual([["C"]]);
+  expect(plan.blocked.map(({ epic }) => epic.id)).toEqual(["D"]);
+  outOfBand(d);
+  expect(renderCriticalPath(model)).toMatch(/\| EPIC-D [^\n]+\| EPIC-C \|/);
+}));

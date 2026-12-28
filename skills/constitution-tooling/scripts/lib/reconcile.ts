@@ -4,16 +4,19 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { plainScalarDigitCommentFindings, runChecks } from "./checks.ts";
+import { CommitRecorder, type ReconcileCommitMapping } from "./commit-recorder.ts";
+import { bumpPatch, deriveLayout } from "./derive.ts";
 import { globToRegExp, overlaps } from "./glob.ts";
-import { ancestryPathCommits, commandResolves, commitFiles, commitParents, commitPatchId, commitSubject, commitsSinceMergeBase, isAncestorOf, looksLikeFullCommitId, looksLikeObjectPrefix, mergeBaseCommit, refTipsContaining, resolveCommitId, resolveCommitObject, sameTreeOnPaths, type RangeCommit } from "./repo.ts";
-import { RECONCILIATION_REPORT_RE, RECORD_LIST_KEYS, certaintyRecord, loadModel, recordPath, recordProblem, repositoryPath, requireCurrentLayout, type Finding, type Model } from "./model.ts";
+import { commandResolves, commitFiles, commitParents, isAncestorOf, looksLikeFullCommitId, looksLikeObjectPrefix, resolveCommitObject, sameTreeOnPaths } from "./repo.ts";
+import { RECONCILIATION_REPORT_RE, RECORD_LIST_KEYS, STAGE_DIRS, certaintyRecord, loadModel, recordPath, recordProblem, repositoryPath, requireCurrentLayout, type EpicDoc, type Finding, type Model, type StageId } from "./model.ts";
+import { equivalentPatch, patchCommitProblem, patchOwnership, targetKey, type CloseoutPatch, type PatchGrant } from "./patches.ts";
 import { renderCriticalPath } from "./render.ts";
 import { SchemaSet } from "./schema.ts";
 import { loadFrontMatter, loadYamlFile, parseYaml, prependChangelogEntry, roundTripProblem, toBlockYaml } from "./yaml.ts";
 
 export type FastLaneOutcome = { commit: string; subject: string; status: "applied" | "routed"; settled: string[]; reason?: string; overlap?: string };
 export type RefusedSettle = { file: string; epic: string; settles: string; reason: string };
-export type ReconcileCommitMapping = { record: string; from: string; to: string; method: "patch-id" | "subject" | "squash" };
+export type { ReconcileCommitMapping } from "./commit-recorder.ts";
 export type ReconcileResult = { archived: string[]; applied: string[]; settled: string[]; refusedSettles: RefusedSettle[]; commitMappings: ReconcileCommitMapping[]; proposed: string[]; routed: { stage: string; item: string; from: string }[]; versions: Record<string, string>; staleOwners: string[]; fastLane: FastLaneOutcome[]; commit: string | null; report: string | null };
 
 interface DecisionRecord {
@@ -171,149 +174,117 @@ function git(root: string, args: string[]): string {
   return r.stdout.toString();
 }
 
-const SQUASH_SEARCH_LIMIT = 1000;
-
-/**
- * Resolves every commit a closeout records onto the default branch. An ancestor is normalized to its full id; a
- * commit rewritten by a rebase merge is mapped to the unique counterpart on the default branch, matched first by
- * stable patch id over the complete post-merge-base range and then by exact subject, and the mapping is reported.
- * A commit collapsed by a squash merge maps to the single non-merge default-branch commit that introduced its epic's
- * closeout only when the original is a non-merge commit with changed paths, that commit changes every path the
- * original changed, and a local commit descending from the original has the same tree as the default-branch commit that
- * introduced the epic's closeout on the paths it changed. A commit missing locally or without a unique counterpart
- * refuses reconciliation before anything is written.
- */
-class CommitRecorder {
-  private readonly known = new Map<string, { mapped: string; method: "ancestor" | ReconcileCommitMapping["method"] }>();
-  private readonly subjects = new Map<string, string>();
-  private readonly patchIds = new Map<string, string | null>();
-  private readonly ranges = new Map<string, RangeCommit[]>();
-  private readonly bases = new Map<string, string | null>();
-  private readonly changedPaths = new Map<string, Set<string>>();
-  private readonly squashCandidates = new Map<string, string | null>();
-
-  constructor(private readonly root: string, private readonly branch: string, private readonly mappings: ReconcileCommitMapping[]) {}
-
-  private subject(sha: string): string {
-    let subject = this.subjects.get(sha);
-    if (subject === undefined) { subject = commitSubject(this.root, sha); this.subjects.set(sha, subject); }
-    return subject;
-  }
-
-  private patchId(sha: string): string | null {
-    if (!this.patchIds.has(sha)) this.patchIds.set(sha, commitPatchId(this.root, sha));
-    return this.patchIds.get(sha) ?? null;
-  }
-
-  private range(original: string): RangeCommit[] {
-    let range = this.ranges.get(original);
-    if (range === undefined) { range = commitsSinceMergeBase(this.root, original, this.branch); this.ranges.set(original, range); }
-    return range;
-  }
-
-  private base(original: string): string | null {
-    let base = this.bases.get(original);
-    if (base === undefined) { base = mergeBaseCommit(this.root, original, this.branch); this.bases.set(original, base); }
-    return base;
-  }
-
-  private files(sha: string): Set<string> {
-    let files = this.changedPaths.get(sha);
-    if (files === undefined) { files = new Set(commitFiles(this.root, sha)); this.changedPaths.set(sha, files); }
-    return files;
-  }
-
-  private squashCandidate(original: string, epicFile: string): string | null {
-    const base = this.base(original);
-    const range = base ? `${base}..${this.branch}` : this.branch;
-    const key = `${range}\u0000${epicFile}`;
-    let candidate = this.squashCandidates.get(key);
-    if (candidate === undefined) {
-      const entries = git(this.root, ["log", "--format=%H%x1f%P", "--diff-filter=AM", range, "--", epicFile]).split("\n").filter(Boolean);
-      candidate = null;
-      if (entries.length === 1) {
-        const [sha, parents = ""] = entries[0]!.split("\x1f");
-        if (sha && parents.trim().split(/\s+/).filter(Boolean).length <= 1) candidate = sha;
-      }
-      this.squashCandidates.set(key, candidate);
-    }
-    return candidate;
-  }
-
-  private localSquashStateMatches(original: string, candidate: string, paths: string[]): boolean {
-    const checked = new Set<string>();
-    for (const tip of refTipsContaining(this.root, original)) {
-      for (const sha of [tip, ...ancestryPathCommits(this.root, original, tip, SQUASH_SEARCH_LIMIT)]) {
-        if (checked.has(sha)) continue;
-        if (checked.size >= SQUASH_SEARCH_LIMIT) return false;
-        checked.add(sha);
-        if (sameTreeOnPaths(this.root, sha, candidate, paths)) return true;
-      }
-    }
-    return false;
-  }
-
-  private squashCounterpart(original: string, epicFile?: string): string | null {
-    if (!epicFile || commitParents(this.root, original).length > 1) return null;
-    const originalFiles = this.files(original);
-    if (!originalFiles.size) return null;
-    const candidate = this.squashCandidate(original, epicFile);
-    if (!candidate) return null;
-    const squashFiles = this.files(candidate);
-    for (const path of originalFiles) if (!squashFiles.has(path)) return null;
-    return this.localSquashStateMatches(original, candidate, [...squashFiles]) ? candidate : null;
-  }
-
-  record(record: string, written: string, epicFile?: string, resolved?: string): string {
-    const full = resolved ?? resolveCommitId(this.root, written);
-    if (!full) throw new Error(`cannot record ${record}: commit ${written} is not present locally, so reconciliation cannot verify it is an ancestor of ${this.branch}`);
-    const cached = this.known.get(full);
-    if (cached) {
-      if (cached.method !== "ancestor") this.mappings.push({ record, from: full, to: cached.mapped, method: cached.method });
-      return cached.mapped;
-    }
-    if (isAncestorOf(this.root, full, this.branch)) {
-      this.known.set(full, { mapped: full, method: "ancestor" });
-      return full;
-    }
-    const originalSubject = this.subject(full);
-    const targetPatch = this.patchId(full);
-    let patchMatches = 0;
-    let patchMatch: string | null = null;
-    const subjectMatches: string[] = [];
-    for (const candidate of this.range(full)) {
-      if (candidate.subject === originalSubject) subjectMatches.push(candidate.sha);
-      if (targetPatch && patchMatches < 2 && candidate.patchId === targetPatch) {
-        patchMatches++;
-        patchMatch = candidate.sha;
-      }
-    }
-    if (patchMatches === 1 && patchMatch) {
-      this.known.set(full, { mapped: patchMatch, method: "patch-id" });
-      this.mappings.push({ record, from: full, to: patchMatch, method: "patch-id" });
-      return patchMatch;
-    }
-    if (subjectMatches.length === 1 && subjectMatches[0]) {
-      const mapped = subjectMatches[0];
-      this.known.set(full, { mapped, method: "subject" });
-      this.mappings.push({ record, from: full, to: mapped, method: "subject" });
-      return mapped;
-    }
-    const squashMatch = this.squashCounterpart(full, epicFile);
-    if (squashMatch) {
-      this.known.set(full, { mapped: squashMatch, method: "squash" });
-      this.mappings.push({ record, from: full, to: squashMatch, method: "squash" });
-      return squashMatch;
-    }
-    const patchSummary = patchMatches === 0 ? "no stable patch-id match" : patchMatches === 1 ? "1 stable patch-id match" : "multiple stable patch-id matches";
-    const subjectSummary = subjectMatches.length === 0 ? "no exact subject match" : subjectMatches.length === 1 ? "1 exact subject match" : "multiple exact subject matches";
-    throw new Error(`cannot record ${record}: commit ${written} is not an ancestor of ${this.branch} and has no unique counterpart on ${this.branch} (${patchSummary}, ${subjectSummary}); if the lane was squash-merged, fetch the lane branch or a tag containing it so the squashed lane state can be verified; nothing was committed`);
-  }
+function hasOpenTicket(ticket: { status: string }): boolean {
+  return ticket.status !== "done" && ticket.status !== "deferred";
 }
 
-function bump(version: string, level: "patch" | "minor" = "patch"): string {
-  const [maj, min, pat] = version.slice(1).split(".").map(Number);
-  return level === "minor" ? `v${maj}.${min + 1}.0` : `v${maj}.${min}.${pat + 1}`;
+/** A partial closeout stays active. Skip it only while its last edit is the recorded reconciliation itself. */
+function appliedPartial(m: Model, doc: EpicDoc): boolean {
+  const measured = doc.data.closeout?.actuals?.merged_commit;
+  if (typeof measured !== "string" || !doc.data.tickets?.some(hasOpenTicket)) return false;
+  const [last, parent, other] = git(m.root, ["log", "-1", "--format=%H %P", "--", doc.path]).trim().split(" ");
+  if (!last || !parent || other || !parent.startsWith(measured)) return false;
+  const entries: { by?: string; fast_lane_through?: string }[] = m.changelogs.tasks?.data?.entries ?? [];
+  return entries.some((entry) => entry.by === "reconcile" && entry.fast_lane_through === parent)
+    && commitFiles(m.root, last).includes(".constitution/tasks/changelog.yaml");
+}
+
+/** A subject or patch id identifies a candidate. It cannot establish what the approved correction actually changed. */
+function mapCorrection(root: string, commits: CommitRecorder, doc: EpicDoc, record: string, patch: CloseoutPatch, authority?: PatchGrant["approved_by"]): string {
+  const problem = patchCommitProblem(root, patch, authority);
+  if (problem) throw new Error(`TSK-025 ${record}: ${problem}`);
+  const mapped = commits.record(record, patch.commit, doc.path);
+  if (patch.commit !== mapped && !equivalentPatch(root, patch, mapped)) {
+    throw new Error(`TSK-025 ${record}: ${mapped} lacks the approved ${targetKey(patch)} correction at ${patch.commit}`);
+  }
+  return mapped;
+}
+
+/** A single epic can change both shared fields in separate commits. The file must pass intact between them. */
+function lastSharedCommit(root: string, doc: EpicDoc, patches: CloseoutPatch[]): string | undefined {
+  const [first, second] = patches.filter((patch) => patch.field);
+  if (!first || !second || first.commit === second.commit) return first?.commit;
+  const [earlier, later] = isAncestorOf(root, first.commit, second.commit) ? [first, second] : [second, first];
+  const [parent] = commitParents(root, later.commit);
+  if (!parent || !isAncestorOf(root, earlier.commit, parent) || !sameTreeOnPaths(root, earlier.commit, parent, [".constitution/constitution.yaml"])) {
+    throw new Error(`TSK-025 ${doc.path}: preserve constitution.yaml between the corrections to ${earlier.field} and ${later.field}`);
+  }
+  return later.commit;
+}
+
+/** Check the source records before two distinct revisions could collapse to one squash commit. */
+function mapPatchCommits(m: Model, candidates: EpicDoc[], commits: CommitRecorder, schemas: SchemaSet): void {
+  const records = m.epics.filter((e) => e.active && (e.data?.scope?.patches !== undefined || e.data?.closeout?.patches !== undefined));
+  if (!records.length) return;
+  for (const doc of records) {
+    const errors = schemas.validate("epic.schema.json", doc.data);
+    requireValidReconciliation(errors.map(({ pointer, message }) => ({ id: "SCH-001", severity: "error", file: doc.path, pointer, message })), "patch input");
+  }
+
+  const selected = new Map(candidates.map((doc) => [doc.data.id, doc]));
+  for (const doc of records) {
+    const grants: PatchGrant[] = doc.data.scope.patches ?? [];
+    for (const [i, { path, handoff }] of grants.entries()) {
+      if (!handoff || (!selected.has(doc.data.id) && !selected.has(handoff.from))) continue;
+      const previous = selected.get(handoff.from);
+      if (!previous || !selected.has(doc.data.id) || previous.data.tickets.some(hasOpenTicket) || doc.data.tickets.some(hasOpenTicket)) {
+        throw new Error(`TSK-025 ${doc.path}: finish both handoff closeouts for ${path} and reconcile them together with --epic ${handoff.from},${doc.data.id}`);
+      }
+      const patches: CloseoutPatch[] = previous.data.closeout.patches ?? [];
+      const legacy: Omit<CloseoutPatch, "stage" | "field">[] = previous.data.closeout.spec_patches ?? [];
+      const prior = legacy.find((patch) => patch.path.replace(/^\.constitution\//, "") === path);
+      const source = patches.find((patch) => patch.path === path && patch.commit === handoff.revision) ?? prior;
+      if (source?.commit !== handoff.revision || (path === "constitution.yaml" && lastSharedCommit(m.root, previous, patches) !== handoff.revision)) {
+        throw new Error(`TSK-025 ${doc.path}: handoff.revision must match the original ${path} patch commit from EPIC-${handoff.from}`);
+      }
+      // Squash detection must find the commit introducing the predecessor's closeout.
+      handoff.revision = commits.record(`${doc.path} scope.patches[${i}].handoff.revision`, handoff.revision, previous.path);
+      if (prior) {
+        const record = `${previous.path} closeout.spec_patches[${legacy.indexOf(prior)}].commit`;
+        prior.commit = mapCorrection(m.root, commits, previous, record, { ...prior, stage: "tech-spec", path }, "epic_lead");
+      }
+    }
+  }
+
+  for (const doc of candidates) {
+    const patches: CloseoutPatch[] = doc.data.closeout.patches ?? [];
+    const grants: PatchGrant[] = doc.data.scope.patches ?? [];
+    const authorities = new Map(grants.map((grant) => [targetKey(grant), grant.approved_by]));
+    const targets = new Map<string, Set<string>>();
+    for (const patch of patches) {
+      const paths = targets.get(patch.commit) ?? new Set<string>();
+      paths.add(`.constitution/${patch.path}`);
+      targets.set(patch.commit, paths);
+    }
+    const legacy: Pick<CloseoutPatch, "path" | "commit">[] = doc.data.closeout.spec_patches ?? [];
+    for (const patch of legacy) targets.get(patch.commit)?.add(`.constitution/${patch.path.replace(/^\.constitution\//, "")}`);
+    for (const [i, patch] of patches.entries()) {
+      const record = `${doc.path} closeout.patches[${i}].commit`;
+      const mapped = mapCorrection(m.root, commits, doc, record, patch, authorities.get(targetKey(patch)));
+      const paths = targets.get(patch.commit);
+      const extra = commitFiles(m.root, patch.commit).find((file) => !paths?.has(file));
+      if (extra) throw new Error(`TSK-025 ${record}: ${patch.commit} also changes ${extra}. Commit the recorded corrections separately`);
+      patch.commit = mapped;
+    }
+  }
+  // Recheck the mapped edits, grants, and transfer order on the default branch before any archive moves.
+  const ownership = patchOwnership(m, undefined, { mapped: true });
+  requireValidReconciliation(ownership.findings, "mapped patch input");
+  for (const doc of candidates) {
+    const active = new Set(ownership.paths(doc));
+    const patches: CloseoutPatch[] = doc.data.closeout.patches ?? [];
+    const lastShared = lastSharedCommit(m.root, doc, patches);
+    for (const patch of patches) {
+      // A successor may have legitimately extended the first edit. The epic file itself gains a closeout.
+      const path = `.constitution/${patch.path}`;
+      const target = targetKey(patch);
+      if (!active.has(target) || (patch.field && patch.commit !== lastShared)) continue;
+      const retained = path === doc.path ? equivalentPatch(m.root, patch, "HEAD") : sameTreeOnPaths(m.root, patch.commit, "HEAD", [path]);
+      if (!retained) {
+        throw new Error(`TSK-025 ${doc.path}: HEAD no longer contains the recorded correction to ${target} at ${patch.commit}`);
+      }
+    }
+  }
 }
 
 /**
@@ -362,6 +333,35 @@ class ConstitutionWriter {
       if (problem) throw new Error(`round-trip mismatch in .constitution/${relative(this.cdir, path)}: ${problem}; reconciliation stopped before applying or committing changes`);
     }
   }
+}
+
+type ChangeKind = "added" | "changed" | "deprecated" | "removed" | "fixed" | "security";
+type StageChanges = Record<StageId, Partial<Record<ChangeKind, string[]>>>;
+
+/** A later stage records the versions it used, including earlier stages changed by this same wave. */
+function writeChangelogs(m: Model, writer: ConstitutionWriter, changes: StageChanges, date: string): Record<string, string> {
+  const versions: Record<string, string> = {};
+  const upstream: Partial<Record<StageId, string>> = {};
+  for (const stage of STAGE_DIRS) {
+    const current = m.changelogs[stage]?.data;
+    if (stage !== "tasks" && !Object.keys(changes[stage]).length) {
+      const version = current?.entries?.[0]?.version;
+      if (version) upstream[stage] = version;
+      continue;
+    }
+    const log = current ?? { entries: [{ version: "v0.0.1", date, added: ["Initial"], by: "init" }] };
+    const version = bumpPatch(log.entries[0].version);
+    const entry = {
+      version, date, ...changes[stage],
+      ...(stage === "product" ? {} : { upstream: { ...upstream } }),
+      ...(stage === "tasks" ? { fast_lane_through: git(m.root, ["rev-parse", "HEAD"]).trim() } : {}),
+      by: "reconcile",
+    };
+    writer.prependChangelog(join(m.cdir, stage, "changelog.yaml"), entry, log);
+    versions[stage] = version;
+    upstream[stage] = version;
+  }
+  return versions;
 }
 
 function excluded(path: string, globs: string[]): boolean {
@@ -490,7 +490,7 @@ function evidenceProblem(root: string, c: FastLaneCommit): string | null {
   return null;
 }
 
-function proposeReconciliation(root: string, cdir: string, opts: ReconcileOptions, defaultBranch: string): ReconcileResult {
+function proposeReconciliation(root: string, cdir: string, opts: ReconcileOptions, defaultBranch: string, schemas: SchemaSet): ReconcileResult {
   const date = opts.date ?? new Date().toISOString().slice(0, 10);
   const m: Model = loadModel(root, { constitutionDir: cdir });
   const cfg = m.constitution?.data ?? {};
@@ -509,22 +509,26 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
 
   // --epic accepts C and EPIC-C alike.
   const wantedEpics = opts.epics?.map((id) => id.trim().replace(/^EPIC-/, "")).filter(Boolean);
-  const candidates = m.epics.filter((e) => e.active && e.data?.closeout && (!wantedEpics || wantedEpics.includes(e.data.id)));
+  const pending = m.epics.filter((e) => e.active && e.data?.closeout && !appliedPartial(m, e));
+  const candidates = pending.filter((e) => !wantedEpics || wantedEpics.includes(e.data.id));
   const fastCommits = fastLaneCommits(root, fastLaneWatermark(m.changelogs.tasks?.data));
   if (!candidates.length && !fastCommits.length) {
     if (wantedEpics) {
-      const ready = m.epics.filter((e) => e.active && e.data?.closeout).map((e) => `EPIC-${e.data.id}`);
+      const ready = pending.map((e) => `EPIC-${e.data.id}`);
       throw new Error(`--epic ${wantedEpics.map((id) => `EPIC-${id}`).join(",")} matches no active epic that carries a closeout (${ready.length ? `ready: ${ready.join(", ")}` : "none is ready"}), and no fast-lane commit landed since the last reconcile; nothing to reconcile`);
     }
     throw new Error("no active epic carries a closeout and no fast-lane commit landed since the last reconcile; nothing to reconcile");
   }
 
+  mapPatchCommits(m, candidates, commits, schemas);
+
   const register: { decisions: DecisionRecord[] } = m.openDecisions?.data ?? { decisions: [] };
   const usedIds = new Set(register.decisions.map((d) => d.id));
   const nextId = () => { let n = 1; while (usedIds.has(`OD-${String(n).padStart(2, "0")}`)) n++; const id = `OD-${String(n).padStart(2, "0")}`; usedIds.add(id); return id; };
-  const tasksEntry: any = { version: "", date, changed: [], added: [], by: "reconcile" };
-  const techEntry: any = { version: "", date, by: "reconcile" };
-  let techTouched = false;
+  const changes: StageChanges = { product: {}, architecture: {}, "tech-spec": {}, tasks: {} };
+  const add = (stage: StageId, kind: ChangeKind, text: string) => {
+    (changes[stage][kind] ??= []).push(text);
+  };
   const candidateTerms: string[] = [];
 
   for (const e of candidates) {
@@ -575,14 +579,16 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
     delete d.decisions;
     // 4. changelog entries and routing
     for (const ce of co.changelog_entries ?? []) {
-      if (ce.directory === "tech-spec") { (techEntry[ce.type] ??= []).push(ce.text); techTouched = true; }
-      else if (ce.directory === "tasks") (tasksEntry[ce.type] ??= []).push(ce.text);
+      if (ce.directory === "tech-spec" || ce.directory === "tasks") add(ce.directory, ce.type, ce.text);
       else result.routed.push({ stage: ce.directory, item: ce.text, from: id });
     }
     for (const [i, sp] of (co.spec_patches ?? []).entries()) {
       if (typeof sp?.commit === "string") sp.commit = commits.record(`${e.path} closeout.spec_patches[${i}].commit`, sp.commit, e.path);
-      (techEntry.changed ??= []).push(`${sp.path}: ${sp.summary} (${sp.commit}, EPIC-${id})`);
-      techTouched = true;
+      add("tech-spec", "changed", `${sp.path}: ${sp.summary} (${sp.commit}, EPIC-${id})`);
+    }
+    const patches: CloseoutPatch[] = co.patches ?? [];
+    for (const patch of patches) {
+      add(patch.stage, "changed", `${targetKey(patch)}: ${patch.summary} (${patch.commit}, EPIC-${id})`);
     }
     for (const r of co.routed_upstream ?? []) result.routed.push({ stage: r.stage, item: r.item, from: id });
     // Code decisions are Stage 3's to rule on: adopt into guidelines or an ADR, or file a defect.
@@ -591,10 +597,10 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
       result.routed.push({ stage: "tech-spec", item: `code decision (${cd.kind}): ${cd.summary} [${(cd.paths ?? []).join(", ")}] at ${cd.commit}`, from: id });
     }
     for (const t of co.candidate_terms ?? []) candidateTerms.push(`${t.term} (${t.where}, EPIC-${id})`);
-    for (const fu of co.follow_ups ?? []) tasksEntry.added.push(`Follow-up from EPIC-${id}: ${fu}`);
-    for (const df of co.tickets_deferred ?? []) tasksEntry.changed.push(`${df.id} deferred to ${df.route}: ${df.reason}`);
+    for (const fu of co.follow_ups ?? []) add("tasks", "added", `Follow-up from EPIC-${id}: ${fu}`);
+    for (const df of co.tickets_deferred ?? []) add("tasks", "changed", `${df.id} deferred to ${df.route}: ${df.reason}`);
     // 5. archive when nothing is left open
-    const open = tickets.filter((t) => !["done", "deferred"].includes(t.status));
+    const open = tickets.filter(hasOpenTicket);
     const src = repositoryPath(m, e.path);
     writer.writeYaml(src, d);
     if (!open.length) {
@@ -604,9 +610,9 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
       renameSync(src, dst);
       writer.moved(src, dst);
       result.archived.push(`EPIC-${id}`);
-      tasksEntry.changed.push(`EPIC-${id} ${d.name} archived: ${co.tickets_completed.length} tickets, ${co.points_completed} points, ${co.actuals.diff_lines} diff lines, ${co.actuals.review_rounds} review round${co.actuals.review_rounds === 1 ? "" : "s"}`);
+      add("tasks", "changed", `EPIC-${id} ${d.name} archived: ${co.tickets_completed.length} tickets, ${co.points_completed} points, ${co.actuals.diff_lines} diff lines, ${co.actuals.review_rounds} review round${co.actuals.review_rounds === 1 ? "" : "s"}`);
     } else {
-      tasksEntry.changed.push(`EPIC-${id} closeout applied with ${open.length} ticket(s) still open; epic stays active`);
+      add("tasks", "changed", `EPIC-${id} closeout applied with ${open.length} ticket(s) still open; epic stays active`);
     }
   }
 
@@ -626,7 +632,7 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
     }
     const overlap = owners[0] ? `EPIC-${owners[0].data.id}` : undefined;
     if (overlap) result.routed.push({ stage: "tasks", item: `fast-lane commit ${c.short} "${c.subject}" was applied but touches paths ${overlap} owns; ${overlap}'s lead should rebase onto it and check that the epic's plan still holds`, from: "fast-lane" });
-    (tasksEntry.fixed ??= []).push(`${c.subject} (${c.short}, fast lane)`);
+    add("tasks", "fixed", `${c.subject} (${c.short}, fast lane)`);
     const settledHere: string[] = [];
     for (const record of c.settles) {
       const why = settle(cdir, record, () => ({ kind: "repository", ref: c.evidence, version: c.short, date }), writer);
@@ -638,51 +644,41 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
     }
     result.fastLane.push({ commit: c.short, subject: c.subject, status: "applied", settled: settledHere, ...(overlap ? { overlap } : {}) });
   }
-  tasksEntry.fast_lane_through = git(root, ["rev-parse", "HEAD"]).trim();
-
   // 7. stale owner cross-check on archived ticket ids, and verification commands those tickets owned
   const archivedIds = new Set<string>();
   for (const e of candidates) if (result.archived.includes(`EPIC-${e.data.id}`)) for (const t of e.data.tickets ?? []) archivedIds.add(t.id);
-  const gpath = join(cdir, "tech-spec/guidelines.md");
-  if (archivedIds.size && existsSync(gpath)) {
-    const { data: gd, body: gbody } = loadFrontMatter(gpath);
+  const guidelines = m.guidelines;
+  if (guidelines) {
+    const gd = guidelines.data;
     let changed = false;
-    for (const vc of (gd as any)?.verification_commands ?? []) {
+    for (const vc of gd?.verification_commands ?? []) {
       if (vc.exists === false && vc.owner && archivedIds.has(vc.owner)) {
-        if (commandResolves(m, vc.command)) { const owner = vc.owner; vc.exists = true; delete vc.owner; changed = true; (techEntry.added ??= []).push(`Verification command ${vc.command} now exists (${owner})`); techTouched = true; }
+        if (commandResolves(m, vc.command)) { const owner = vc.owner; vc.exists = true; delete vc.owner; changed = true; add("tech-spec", "added", `Verification command ${vc.command} now exists (${owner})`); }
       }
     }
     // Live-verification recipes follow the same flag rule; only a command drive is resolved.
-    for (const r of (gd as any)?.live_verification ?? []) {
+    for (const r of gd?.live_verification ?? []) {
       if (r.exists !== false || !r.owner || !archivedIds.has(r.owner)) continue;
       const commands = [r.launch, r.doctor, ...(r.drive_kind === "command" ? [r.drive] : []), ...(r.cleanup ? [r.cleanup] : [])];
       const unresolved = commands.filter((c) => !commandResolves(m, c));
-      if (!unresolved.length) { r.exists = true; delete r.owner; changed = true; (techEntry.added ??= []).push(`Live-verification recipe ${r.name} now runs`); techTouched = true; }
+      if (!unresolved.length) { r.exists = true; delete r.owner; changed = true; add("tech-spec", "added", `Live-verification recipe ${r.name} now runs`); }
     }
-    if (changed) writer.writeFrontMatter(gpath, gd, gbody);
+    // Share a pending Stage 3 entry with DRV-002. Pin mismatches must still fail TS-004 in the proposal.
+    if (Object.keys(changes["tech-spec"]).length) {
+      const layout = deriveLayout(m, true);
+      for (const text of layout.changes) add("tech-spec", "changed", text);
+      changed ||= layout.changes.length > 0;
+    }
+    if (changed) writer.writeFrontMatter(repositoryPath(m, guidelines.path), gd, guidelines.body ?? "");
   }
   const walk = (dir: string) => { for (const n of readdirSync(dir, { withFileTypes: true })) { const p = join(dir, n.name); if (n.isDirectory()) { if (n.name !== "completed") walk(p); } else if (/\.(md|yaml)$/.test(n.name)) { const text = readFileSync(p, "utf8"); for (const id of archivedIds) if (new RegExp(`owner[^\\n]{0,40}\\b${id}\\b`, "i").test(text)) result.staleOwners.push(`.constitution/${relative(cdir, p)}: ${id}`); } } };
   walk(cdir);
 
-  // 6. changelogs
-  const tasksLog: any = m.changelogs.tasks?.data ?? { entries: [{ version: "v0.0.1", date, added: ["Initial"], by: "init" }] };
-  tasksEntry.version = bump(tasksLog.entries[0].version);
-  if (!tasksEntry.added.length) delete tasksEntry.added;
-  if (!tasksEntry.changed.length) delete tasksEntry.changed;
-  tasksEntry.upstream = { product: m.changelogs.product?.data?.entries?.[0]?.version, architecture: m.changelogs.architecture?.data?.entries?.[0]?.version, "tech-spec": m.changelogs["tech-spec"]?.data?.entries?.[0]?.version };
-  for (const k of Object.keys(tasksEntry.upstream)) if (!tasksEntry.upstream[k]) delete tasksEntry.upstream[k];
-  if (techTouched) {
-    const techLog: any = m.changelogs["tech-spec"]?.data ?? { entries: [{ version: "v0.0.1", date, added: ["Initial"], by: "init" }] };
-    techEntry.version = bump(techLog.entries[0].version);
-    writer.prependChangelog(join(cdir, "tech-spec/changelog.yaml"), techEntry, techLog);
-    result.versions["tech-spec"] = techEntry.version;
-    tasksEntry.upstream["tech-spec"] = techEntry.version;
-  }
-  writer.prependChangelog(join(cdir, "tasks/changelog.yaml"), tasksEntry, tasksLog);
-  result.versions.tasks = tasksEntry.version;
+  // 8. Changelogs and decisions.
+  result.versions = writeChangelogs(m, writer, changes, date);
   writer.writeYaml(join(cdir, "reports/open-decisions.yaml"), register);
 
-  // 8. routing report when anything needs a decision or a commit was mapped
+  // 9. routing report when anything needs a decision or a commit was mapped
   if (result.routed.length || result.refusedSettles.length || result.proposed.length || candidateTerms.length || result.staleOwners.length || result.commitMappings.length) {
     const reportPath = join(cdir, "reports", nextReconciliationReport(cdir, date));
     writer.writeYaml(reportPath, { date, commit: head, epics: candidates.map((e) => e.data.id), ...(result.commitMappings.length ? { commit_mappings: result.commitMappings } : {}), routed: result.routed, ...(result.refusedSettles.length ? { refused_settles: result.refusedSettles } : {}), proposed_decisions: result.proposed, candidate_terms: candidateTerms, ...(result.staleOwners.length ? { stale_owners: result.staleOwners } : {}), ...(result.fastLane.length ? { fast_lane: result.fastLane } : {}) });
@@ -710,9 +706,10 @@ export function reconcile(inputRoot: string, opts: ReconcileOptions = {}): Recon
   try {
     const proposal = join(temporary, ".constitution");
     const links = copyProposal(cdir, proposal);
-    result = proposeReconciliation(root, proposal, opts, wanted);
+    const schemas = new SchemaSet(resolve(import.meta.dir, "../../assets/schemas"));
+    result = proposeReconciliation(root, proposal, opts, wanted, schemas);
     const publicationLinks = preparePublicationLinks(cdir, proposal, links);
-    requireValidReconciliation(runChecks(loadModel(root, { constitutionDir: proposal }), { schemas: new SchemaSet(resolve(import.meta.dir, "../../assets/schemas")), closingEpicIds: new Set(result.archived.map((id) => id.replace(/^EPIC-/, ""))) }));
+    requireValidReconciliation(runChecks(loadModel(root, { constitutionDir: proposal }), { schemas, closingEpicIds: new Set(result.archived.map((id) => id.replace(/^EPIC-/, ""))) }));
     if (git(root, ["rev-parse", "HEAD"]).trim() !== head || git(root, ["rev-parse", "--abbrev-ref", "HEAD"]).trim() !== branch || git(root, ["status", "--porcelain"]).trim()) throw new Error("repository changed while preparing reconciliation; proposal was not applied");
     publishProposal(cdir, proposal, publicationLinks);
   } finally {
@@ -722,7 +719,8 @@ export function reconcile(inputRoot: string, opts: ReconcileOptions = {}): Recon
     git(root, ["add", ".constitution"]);
     const after = [...result.applied, ...(result.fastLane.length ? [`${result.fastLane.length} fast-lane commit(s)`] : [])];
     const subject = `Reconcile constitution after ${after.join(", ")}`;
-    const body = [`tasks ${result.versions.tasks}` + (result.versions["tech-spec"] ? `, tech-spec ${result.versions["tech-spec"]}` : ""), result.archived.length ? `Archived: ${result.archived.join(", ")}` : "", result.settled.length ? `Settled: ${result.settled.join(", ")}` : "", result.proposed.length ? `Proposed decisions: ${result.proposed.join(", ")}` : "", result.fastLane.length ? `Fast lane: ${result.fastLane.map((c) => `${c.commit} ${c.status}`).join(", ")}` : "", result.routed.length ? `Routed: ${result.routed.map((r) => `${r.stage}: ${r.item}`).join("; ")}` : ""].filter(Boolean).join("\n");
+    const versions = Object.entries(result.versions).map(([stage, version]) => `${stage} ${version}`).join(", ");
+    const body = [versions, result.archived.length ? `Archived: ${result.archived.join(", ")}` : "", result.settled.length ? `Settled: ${result.settled.join(", ")}` : "", result.proposed.length ? `Proposed decisions: ${result.proposed.join(", ")}` : "", result.fastLane.length ? `Fast lane: ${result.fastLane.map((c) => `${c.commit} ${c.status}`).join(", ")}` : "", result.routed.length ? `Routed: ${result.routed.map((r) => `${r.stage}: ${r.item}`).join("; ")}` : ""].filter(Boolean).join("\n");
     git(root, ["commit", "-q", "-m", subject, "-m", body]);
     result.commit = git(root, ["rev-parse", "--short", "HEAD"]).trim();
   }

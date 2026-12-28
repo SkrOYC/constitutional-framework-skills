@@ -13,9 +13,38 @@ export type DeriveResult = { findings: DeriveFinding[]; written: string[]; versi
 
 const LOCKFILES = new Set(["package-lock.json", "bun.lock", "Cargo.lock", "pubspec.lock"]);
 
-function bumpPatch(version: string): string {
+export function bumpPatch(version: string): string {
   const [maj, min, pat] = version.slice(1).split(".").map(Number);
   return `v${maj}.${min}.${pat + 1}`;
+}
+
+interface LayoutRow {
+  path: string;
+  generated_by?: string;
+  exists?: boolean;
+}
+
+/** DRV-002 only. The caller writes the updated guidelines and records the changes in its own Stage 3 entry. */
+export function deriveLayout(m: Model, write: boolean): { findings: DeriveFinding[]; changes: string[] } {
+  const findings: DeriveFinding[] = [];
+  const changes: string[] = [];
+  const guidelines = m.guidelines;
+  if (!guidelines) return { findings, changes };
+  const rows: LayoutRow[] = guidelines.data?.layout ?? [];
+  for (const [i, row] of rows.entries()) {
+    if (typeof row.generated_by === "string" && row.generated_by.trim()) continue;
+    const present = exists(m, row.path);
+    if (present === (row.exists !== false)) continue;
+    const message = present
+      ? `layout path ${row.path} exists but is marked exists: false`
+      : `layout path ${row.path} does not exist but is not marked exists: false`;
+    findings.push({ id: "DRV-002", file: guidelines.path, pointer: `/layout/${i}`, message, applied: write });
+    if (!write) continue;
+    if (present) delete row.exists;
+    else row.exists = false;
+    changes.push(`guidelines.md: layout ${row.path} ${present ? "now exists" : "marked exists: false"}`);
+  }
+  return { findings, changes };
 }
 
 export function derive(root: string, opts: { write?: boolean; date?: string } = {}): DeriveResult {
@@ -52,27 +81,17 @@ export function derive(root: string, opts: { write?: boolean; date?: string } = 
 
   // DRV-002 and the command half of DRV-003: guidelines flags against the tree.
   const g = m.guidelines;
-  let guidelinesChanged = false;
-  (g?.data?.layout ?? []).forEach((l: any, i: number) => {
-    if (typeof l.generated_by === "string" && l.generated_by.trim()) return;
-    const pointer = `/layout/${i}`;
-    const there = exists(m, l.path);
-    if (there && l.exists === false) {
-      findings.push({ id: "DRV-002", file: g!.path, pointer, message: `layout path ${l.path} exists but is marked exists: false`, applied: write });
-      if (write) { delete l.exists; changes.push(`guidelines.md: layout ${l.path} now exists`); guidelinesChanged = true; }
-    } else if (!there && l.exists !== false) {
-      findings.push({ id: "DRV-002", file: g!.path, pointer, message: `layout path ${l.path} does not exist but is not marked exists: false`, applied: write });
-      if (write) { l.exists = false; changes.push(`guidelines.md: layout ${l.path} marked exists: false`); guidelinesChanged = true; }
-    }
-  });
+  const layout = deriveLayout(m, write);
+  findings.push(...layout.findings);
+  changes.push(...layout.changes);
   (g?.data?.verification_commands ?? []).forEach((vc: any, i: number) => {
     if (vc.exists === false && commandResolves(m, vc.command)) findings.push({ id: "DRV-003", file: g!.path, pointer: `/verification_commands/${i}`, message: `command "${vc.command}" is marked exists: false but now resolves${vc.owner ? `; reconcile flips it when ${vc.owner} archives` : ""}`, applied: false });
   });
 
   let version: string | null = null;
-  if (write && (stackChanged || guidelinesChanged)) {
+  if (write && changes.length) {
     if (stackChanged) { writeFileSync(join(root, stack!.path), toBlockYaml(stack!.data) + "\n"); written.push(stack!.path); }
-    if (guidelinesChanged) { writeFileSync(join(root, g!.path), `---\n${toBlockYaml(g!.data)}\n---\n${g!.body ?? ""}`); written.push(g!.path); }
+    if (g && layout.changes.length) { writeFileSync(join(root, g.path), `---\n${toBlockYaml(g.data)}\n---\n${g.body ?? ""}`); written.push(g.path); }
     const logPath = join(m.cdir, "tech-spec/changelog.yaml");
     const log: any = m.changelogs["tech-spec"]?.data ?? { entries: [{ version: "v0.0.1", date, added: ["Initial"], by: "init" }] };
     const prev = log.entries[0];

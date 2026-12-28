@@ -2,9 +2,11 @@
 // The plan lives outside .constitution/; its milestone bodies are prose and stay unchecked.
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { layoutFinding, loadModel, type Finding } from "./model.ts";
+import { isDeepStrictEqual } from "node:util";
+import { layoutFinding, loadModel, type EpicDoc, type Finding, type Model } from "./model.ts";
+import { patchOwnership } from "./patches.ts";
 import type { SchemaSet } from "./schema.ts";
-import { loadYamlFile, splitFrontMatter } from "./yaml.ts";
+import { splitFrontMatter } from "./yaml.ts";
 
 // The schema engine has no if/then, so the per-kind rules for `epic` and `epic_file` live here.
 const EPIC_ID = /^EPIC-[A-Z]{1,2}$/;
@@ -84,6 +86,7 @@ function checkOnePlan(root: string, planPath: string, text: string, schemas: Sch
   }
   if (kind !== "epic" && data.epic_file !== undefined && data.epic_file !== "none") err("PLAN-001", `a kind: ${kind} plan has no epic file; set epic_file: none`, "/epic_file");
   if (kind === "epic" && data.epic_file === "none") err("PLAN-001", "a kind: epic plan names its epic file; epic_file: none is for fast_lane and no_constitution plans", "/epic_file");
+  if (kind !== "epic" && data.patches !== undefined) err("PLAN-009", "only an epic plan can carry patch grants", "/patches");
 
   policyCoverage(data, schemas, err);
   if (kind === "no_constitution") { invocationChecks(data, err); return data; }
@@ -94,13 +97,10 @@ function checkOnePlan(root: string, planPath: string, text: string, schemas: Sch
   const m = loadModel(root);
   // The plan executes one epic file; a mismatch means a lead would work from the wrong tickets.
   if (kind === "epic" && typeof data.epic_file === "string" && data.epic_file !== "none") {
-    const epicPath = join(root, data.epic_file);
-    if (!existsSync(epicPath)) err("PLAN-002", `epic_file ${data.epic_file} does not exist`, "/epic_file");
-    else {
-      let epic: any = null;
-      try { epic = loadYamlFile(epicPath); } catch (e) { err("PLAN-002", `epic_file ${data.epic_file} does not parse: ${(e as Error).message}`, "/epic_file"); }
-      if (epic && typeof data.epic === "string" && `EPIC-${epic.id}` !== data.epic) err("PLAN-002", `epic_file ${data.epic_file} has id ${epic.id}, but the plan is for ${data.epic}`, "/epic_file");
-    }
+    const doc = m.epics.find((e) => e.active && e.path === data.epic_file);
+    if (!doc) err("PLAN-002", `epic_file ${data.epic_file} must identify a readable active epic in .constitution/tasks/epics/`, "/epic_file");
+    else if (`EPIC-${doc.data?.id}` !== data.epic || doc.fileId !== doc.data?.id) err("PLAN-002", `epic_file ${data.epic_file} has id ${doc.data?.id}, but the plan is for ${data.epic}`, "/epic_file");
+    else patchChecks(m, doc, data, err);
   }
   const odIds = new Set((m.openDecisions?.data?.decisions ?? []).map((d: any) => d.id));
   (Array.isArray(data.open_decisions) ? data.open_decisions : []).forEach((o: any, i: number) => { if (o?.id && !odIds.has(o.id)) err("PLAN-003", `open decision ${o.id} is not in reports/open-decisions.yaml`, `/open_decisions/${i}`); });
@@ -110,8 +110,58 @@ function checkOnePlan(root: string, planPath: string, text: string, schemas: Sch
   return data;
 }
 
-// The lead never asks after step 0, so every trigger needs exactly one decided action: a missing trigger leaves the
-// lead without an answer, and a duplicate gives it two. The trigger list is the schema's enum, read, not restated.
+interface PatchPlan extends InvocationPlan {
+  patches?: unknown;
+  siblings?: unknown;
+  wave?: unknown;
+  merge_position?: unknown;
+}
+
+function patchChecks(m: Model, doc: EpicDoc, data: PatchPlan, err: Err): void {
+  const ownership = patchOwnership(m);
+  const grants = ownership.grants(doc);
+  for (const finding of ownership.findings) {
+    if (finding.file === doc.path) err("PLAN-009", finding.message, "/patches");
+  }
+  if (!isDeepStrictEqual(data.patches ?? [], doc.data.scope?.patches ?? [])) {
+    err("PLAN-009", "copy the approved scope.patches into this plan exactly and revalidate any amendment", "/patches");
+  }
+  if (!grants.length) return;
+  const mode = invocationMode(data);
+  const siblings: unknown[] = Array.isArray(data.siblings) ? data.siblings : [];
+  const standalone = mode === "standalone" && data.planned_by === "self" && data.wave === 0 && data.lanes_in_wave === 1 && !siblings.length;
+  const wave = data.planned_by === "wave_lead" && typeof data.wave === "number" && data.wave > 0
+    && (mode === "orchestrated" || (mode === "single_epic_wave" && !siblings.length));
+  if (!standalone && !wave) err("PLAN-009", "patch grants require an explicit invocation consistent with the approving lead and wave", "/invocation");
+  const positions = new Set([data.merge_position]);
+  const ids = new Set([doc.data.id]);
+  for (const sibling of siblings) {
+    if (!sibling || typeof sibling !== "object" || !("merge_position" in sibling) || !("epic" in sibling)) continue;
+    positions.add(sibling.merge_position);
+    if (typeof sibling.epic === "string") ids.add(sibling.epic.replace(/^EPIC-/, ""));
+  }
+  const count = siblings.length + 1;
+  if (data.lanes_in_wave !== count || ids.size !== count || positions.size !== count
+    || [...positions].some((n) => typeof n !== "number" || n < 1 || n > count)) {
+    err("PLAN-009", "list every lane exactly once with a unique merge position within the wave", "/siblings");
+  }
+  for (const [i, { approved_by, handoff }] of grants.entries()) {
+    if ((approved_by === "standalone_lead" && !standalone) || (approved_by === "wave_lead" && !wave)) {
+      err("PLAN-009", `${approved_by} cannot approve a patch for this invocation`, `/patches/${i}/approved_by`);
+    }
+    if (!handoff) continue;
+    const from = "EPIC-" + handoff.from;
+    const prior = siblings.filter((s) => s && typeof s === "object" && "epic" in s && s.epic === from);
+    const [sibling] = prior;
+    if (mode !== "orchestrated" || prior.length !== 1 || !sibling || typeof sibling !== "object"
+      || !("merge_position" in sibling) || typeof sibling.merge_position !== "number" || typeof data.merge_position !== "number"
+      || sibling.merge_position >= data.merge_position) {
+      err("PLAN-009", `the handoff from ${from} requires that sibling to merge first`, `/patches/${i}/handoff`);
+    }
+  }
+}
+
+// Every trigger needs exactly one decided action. Read the trigger list from the schema.
 function policyCoverage(data: any, schemas: SchemaSet, err: Err): void {
   const policy = data.autonomy?.policy;
   if (!Array.isArray(policy)) return;
@@ -131,9 +181,13 @@ interface InvocationPlan {
   autonomy?: unknown;
 }
 
-function invocationChecks(data: InvocationPlan, err: Err): void {
+function invocationMode(data: InvocationPlan): unknown {
   const invocation = data.invocation;
-  const mode = invocation && typeof invocation === "object" && "mode" in invocation ? invocation.mode : undefined;
+  return invocation && typeof invocation === "object" && "mode" in invocation ? invocation.mode : undefined;
+}
+
+function invocationChecks(data: InvocationPlan, err: Err): void {
+  const mode = invocationMode(data);
   if (mode === "standalone" && data.planned_by !== "self") err("PLAN-008", "standalone invocation must be self-planned", "/invocation/mode");
   if ((mode === "orchestrated" || mode === "single_epic_wave") && data.planned_by !== "wave_lead") err("PLAN-008", `${mode} invocation must be wave-planned`, "/invocation/mode");
   if (mode === "single_epic_wave" && data.lanes_in_wave !== 1) err("PLAN-008", "single_epic_wave invocation requires exactly one lane", "/lanes_in_wave");

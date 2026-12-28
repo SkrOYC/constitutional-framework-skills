@@ -10,6 +10,7 @@
     "epic": { "type": "string", "pattern": "^(EPIC-[A-Z]{1,2}|FAST-[a-z0-9]+(-[a-z0-9]+)*|ISSUE-[0-9]+)$", "description": "EPIC-<ID> for kind epic; FAST-<slug> or ISSUE-<number> for fast_lane and no_constitution. check-plan enforces the pairing with kind" },
     "epic_file": { "type": "string", "minLength": 1, "description": "For kind epic, the repository-relative path of the epic file, whose id must match epic; for fast_lane and no_constitution, the literal none" },
     "planned_by": { "type": "string", "enum": ["wave_lead", "self"], "description": "wave_lead under execute-wave; self for a standalone epic lead's step-0 plan" },
+    "patches": { "$ref": "common.schema.json#/$defs/patchGrants" },
     "invocation": {
       "type": "object",
       "additionalProperties": false,
@@ -50,7 +51,7 @@
       "properties": {
         "epic_lead": { "$ref": "#/$defs/runtimeModel" },
         "worker": { "$ref": "#/$defs/runtimeModel" },
-        "spec_patch_worker": { "$ref": "#/$defs/runtimeModel" },
+        "spec_patch_worker": { "$ref": "#/$defs/runtimeModel", "description": "Model for patching-constitution on any stage. Model selection grants no write authority." },
         "milestone_reviewer": { "$ref": "#/$defs/runtimeModel" },
         "fix_worker": { "$ref": "#/$defs/runtimeModel" }
       }

@@ -7,6 +7,7 @@ import { matchesAny, overlaps } from "./glob.ts";
 import { RECONCILIATION_REPORT_RE, STAGE_DIRS, exists, isReconciliationReport, isStageId, readText, recordProblem, repositoryPath, sidecarTarget, walkRepo, type Finding, type Model, type Severity } from "./model.ts";
 import { checkEpicIds } from "./epic-id.ts";
 import { deriveObligations } from "./obligations.ts";
+import { patchOwnership } from "./patches.ts";
 import { checkCloseoutMeasuredEvidence, checkCloseoutTicketLists } from "./closeout.ts";
 import { checkSpikeDurations, checkTicketDurations, upstreamRecords } from "./durations.ts";
 import { bunKeyHint, commandResolves, lockfileVersions } from "./repo.ts";
@@ -456,6 +457,12 @@ const techSpecCheck: Check = (m) => {
 };
 
 // ---------- tasks ----------
+const PATCH_SCOPE = "/scope/patches";
+
+function scopePaths(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((path): path is string => typeof path === "string") : [];
+}
+
 function reach(graph: Map<string, string[]>, from: string, to: string): boolean {
   const seen = new Set<string>(); const stack = [from];
   while (stack.length) { const n = stack.pop()!; if (n === to) return true; if (seen.has(n)) continue; seen.add(n); for (const d of graph.get(n) ?? []) stack.push(d); }
@@ -508,8 +515,8 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
       if (acr && d.id && !new RegExp(`^${acr}-${d.id}[0-9]{3}$`).test(String(t.id))) out.push(f("TSK-001", "error", e.path, `${t.id} must be ${acr}-${d.id}NNN`, p));
       tgraph.set(t.id, t.depends_on ?? []);
       (t.depends_on ?? []).forEach((dep: string) => { if (!ids.has(dep)) out.push(f("TSK-002", "error", e.path, `${t.id} depends on ${dep}, which is not in this epic; cross-epic needs are epic dependencies`, `${p}/depends_on`)); });
-      const inScope: string[] = Array.isArray(t.scope?.in) ? t.scope.in.filter((x: unknown): x is string => typeof x === "string") : [];
-      const epicPaths: string[] = Array.isArray(d.scope?.paths) ? d.scope.paths.filter((x: unknown): x is string => typeof x === "string") : [];
+      const inScope = scopePaths(t.scope?.in);
+      const epicPaths = scopePaths(d.scope?.paths);
       for (const s of inScope) {
         const okPath = epicPaths.some((root: string) => overlaps(s, root)) || (t.type === "Spike" && s.startsWith(".constitution/spikes"));
         if (!okPath) out.push(f("TSK-004", "info", e.path, `${t.id} advisory scope.in path ${s} is outside the epic's declared paths`, `${p}/scope/in`));
@@ -579,15 +586,21 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
   }
   // Patchable entries name decision records (sidecars, ADRs, guidelines, stack); a raw artifact is code the epic owns by scope.
   const rawArtifacts = new Set(m.rawArtifacts.filter((raw) => !isCompanion(m, raw)));
-  for (const e of m.epics.filter((x) => x.active)) (e.data?.scope?.tech_spec_patchable ?? []).forEach((p: string) => { if (rawArtifacts.has(`.constitution/${p.replace(/^\.constitution\//, "")}`)) out.push(f("TSK-017", "warning", e.path, `tech_spec_patchable names the raw artifact ${p}; patch its sidecar instead, and once the artifact moves into the code put its path in scope.paths`, "/scope/tech_spec_patchable")); });
-  // Disjointness between active epics that can run concurrently (no dependency path either way).
-  const active = m.epics.filter((e) => e.active && e.data?.id);
-  for (let i = 0; i < active.length; i++) for (let j = i + 1; j < active.length; j++) {
-    const a = active[i].data, b = active[j].data;
+  for (const e of m.epics.filter((x) => x.active)) for (const p of scopePaths(e.data?.scope?.tech_spec_patchable)) {
+    if (rawArtifacts.has(`.constitution/${p.replace(/^\.constitution\//, "")}`)) out.push(f("TSK-017", "warning", e.path, `tech_spec_patchable names the raw artifact ${p}; patch its sidecar instead, and once the artifact moves into the code put its path in scope.paths`, "/scope/tech_spec_patchable"));
+  }
+  const patches = patchOwnership(m, closingEpicIds);
+  out.push(...patches.findings);
+  // Reconcile validates a proposed archive. Keep peers with explicit grants in the overlap check through archival.
+  const peers = m.epics.filter((e) => e.data?.id && (e.active || closingEpicIds?.has(e.data.id)))
+    .map((doc) => ({ doc, paths: scopePaths(doc.data.scope?.paths), hasGrant: patches.grants(doc).length > 0 }));
+  for (const [index, first] of peers.entries()) for (const second of peers.slice(index + 1)) {
+    if ((!first.doc.active || !second.doc.active) && !first.hasGrant && !second.hasGrant) continue;
+    const a = first.doc.data, b = second.doc.data;
     if (reach(epicGraph, a.id, b.id) || reach(epicGraph, b.id, a.id)) continue;
-    for (const pa of a.scope?.paths ?? []) for (const pb of b.scope?.paths ?? []) if (overlaps(pa, pb)) out.push(f("TSK-009", "error", active[i].path, `epics ${a.id} and ${b.id} can run concurrently but both own ${pa === pb ? pa : `${pa} / ${pb}`}`));
-    const bare = (p: string) => p.replace(/^\.constitution\//, "");
-    for (const pa of a.scope?.tech_spec_patchable ?? []) for (const pb of b.scope?.tech_spec_patchable ?? []) if (overlaps(bare(pa), bare(pb))) out.push(f("TSK-009", "error", active[i].path, `epics ${a.id} and ${b.id} can run concurrently but both may patch ${pa}`));
+    for (const pa of first.paths) for (const pb of second.paths) if (overlaps(pa, pb)) out.push(f("TSK-009", "error", first.doc.path, `epics ${a.id} and ${b.id} can run concurrently but both own ${pa === pb ? pa : `${pa} / ${pb}`}`));
+    const collision = patches.conflict(first.doc, second.doc);
+    if (collision) out.push(f("TSK-009", "error", collision.grant?.path ?? first.doc.path, `epics ${a.id} and ${b.id} can run concurrently but both may patch ${collision.path}. Assign one writer, order the epics, or record a verified patch handoff.`, collision.grant ? PATCH_SCOPE : undefined));
   }
   for (const s of m.spikes) {
     const path = `.constitution/spikes/${s}`;
@@ -733,6 +746,8 @@ export function runChecks(m: Model, ctx: Ctx): Finding[] {
   for (const c of CHECKS) findings.push(...c(m, ctx));
   const exceptions: any[] = m.constitution?.data?.exceptions ?? [];
   return findings.map((x) => {
+    // A project exception cannot authorize an explicit grant or transfer ownership of a file.
+    if (x.id === "TSK-025" || (x.id === "TSK-009" && x.pointer === PATCH_SCOPE)) return x;
     const ex = exceptions.find((e) => e.rule === x.id);
     return ex && x.severity !== "info" ? { ...x, severity: "info" as Severity, message: `${x.message} (excepted: ${ex.reason})` } : x;
   });

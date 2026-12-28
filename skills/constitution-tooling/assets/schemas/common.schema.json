@@ -62,6 +62,40 @@
     },
     "pathList": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
     "stage": { "type": "string", "enum": ["product", "architecture", "tech-spec", "tasks"] },
+    "patchPath": {
+      "description": "An exact file relative to .constitution/. TSK-025 checks the owning stage and reserves generated records.",
+      "type": "string",
+      "pattern": "^(?:constitution\\.yaml|(?:product|architecture|tech-spec|tasks)/[^/]+(?:/[^/]+)*)$"
+    },
+    "patchField": { "type": "string", "enum": ["archetype", "concurrency"], "description": "Required only on constitution.yaml, where Product owns archetype and Tasks owns concurrency." },
+    "patchRevision": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "patchGrants": {
+      "description": "Bounded corrections approved for this epic. Copy the exact grants from scope.patches into the epic plan.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["stage", "path", "approved_by", "decision"],
+        "properties": {
+          "stage": { "$ref": "#/$defs/stage" },
+          "path": { "$ref": "#/$defs/patchPath" },
+          "field": { "$ref": "#/$defs/patchField" },
+          "approved_by": { "type": "string", "enum": ["wave_lead", "standalone_lead", "epic_lead"] },
+          "decision": { "type": "string", "pattern": "\\S", "description": "Identify the ruling and the approved correction. Scope and boundary changes go to the owning stage." },
+          "handoff": {
+            "description": "A wave lead transfers this file after the previous writer records its patch commit.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["from", "revision"],
+            "properties": {
+              "from": { "$ref": "#/$defs/epicId" },
+              "revision": { "$ref": "#/$defs/patchRevision" }
+            }
+          }
+        }
+      }
+    },
     "surfaceKind": {
       "type": "string",
       "enum": ["http", "async", "json", "rpc", "cli", "library", "native", "mobile", "ml", "embedded", "web3", "game", "iac", "data-model", "other"]

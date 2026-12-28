@@ -1,6 +1,7 @@
 import { overlaps } from "./glob.ts";
 import type { EpicDoc, Model } from "./model.ts";
 import { deriveObligations, type ObligationView } from "./obligations.ts";
+import { patchOwnership } from "./patches.ts";
 
 interface TicketView {
   id: string;
@@ -24,13 +25,17 @@ interface EpicView {
 }
 
 interface DependencyBlocker {
-  kind: "out_of_band" | "missing" | "cycle" | "duplicate";
+  kind: "out_of_band" | "missing" | "cycle" | "duplicate" | "patch";
   message: string;
+}
+
+interface OutOfBandView extends EpicView {
+  conflicts: string[];
 }
 
 interface ActivePlan {
   waves: EpicView[][];
-  outOfBand: EpicView[];
+  outOfBand: OutOfBandView[];
   blocked: { epic: EpicView; reasons: string[] }[];
   chain: string[];
   chainPoints: number;
@@ -46,12 +51,7 @@ function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
-/** Patchable entries may include the leading .constitution/; compare them as TSK-009 does. */
-function patchOverlap(a: string, b: string): boolean {
-  return overlaps(a.replace(/^\.constitution\//, ""), b.replace(/^\.constitution\//, ""));
-}
-
-function epicView(doc: EpicDoc, index: number, completed: Set<string>): EpicView | null {
+function epicView(doc: EpicDoc, index: number, completed: Set<string>, patchable: string[]): EpicView | null {
   const data: unknown = doc.data;
   if (!isRecord(data) || typeof data.id !== "string") return null;
   const scope = isRecord(data.scope) ? data.scope : {};
@@ -65,11 +65,11 @@ function epicView(doc: EpicDoc, index: number, completed: Set<string>): EpicView
     id: data.id, name: typeof data.name === "string" ? data.name : data.id, kind: typeof data.kind === "string" ? data.kind : "product", source: typeof data.source === "string" ? data.source : "—",
     priority: typeof data.priority === "number" ? data.priority : index + 1,
     points: tickets.filter((ticket) => ticket.status !== "done" && ticket.status !== "deferred").reduce((total, ticket) => total + ticket.points, 0),
-    paths: strings(scope.paths), patchable: strings(scope.tech_spec_patchable), deps: strings(data.depends_on).filter((id) => !completed.has(id)), tickets, doc,
+    paths: strings(scope.paths), patchable, deps: strings(data.depends_on).filter((id) => !completed.has(id)), tickets, doc,
   };
 }
 
-function dependencyBlockers(epic: EpicView, byId: Map<string, EpicView>, duplicates: Set<string>): DependencyBlocker[] {
+function dependencyBlockers(epic: EpicView, byId: Map<string, EpicView>, duplicates: Set<string>, patchErrors: Map<string, string[]>): DependencyBlocker[] {
   const reasons = new Map<string, DependencyBlocker>();
   const seen = new Set<string>();
   const path: string[] = [];
@@ -84,6 +84,8 @@ function dependencyBlockers(epic: EpicView, byId: Map<string, EpicView>, duplica
     if (duplicates.has(id)) reasons.set(`duplicate:${id}`, { kind: "duplicate", message: `EPIC-${id} has conflicting active or completed records` });
     const dependency = byId.get(id);
     if (!dependency) { reasons.set(`missing:${id}`, { kind: "missing", message: `unknown prerequisite EPIC-${id}` }); return; }
+    const errors = patchErrors.get(dependency.doc.path);
+    if (errors) reasons.set(`patch:${id}`, { kind: "patch", message: `EPIC-${id} has invalid patch authorization. ${errors.join(" ")}` });
     if (id !== epic.id && dependency.kind === "out_of_band") reasons.set(`out_of_band:${id}`, { kind: "out_of_band", message: `active out-of-band prerequisite EPIC-${id}` });
     path.push(id);
     for (const next of dependency.deps) visit(next);
@@ -105,17 +107,30 @@ export function planActive(m: Model): ActivePlan {
     if (!doc.active) completed.add(data.id);
   }
   for (const id of duplicates) completed.delete(id);
+  const patches = patchOwnership(m);
+  const patchErrors = new Map<string, string[]>();
+  for (const finding of patches.findings) {
+    if (finding.severity !== "error") continue;
+    const messages = patchErrors.get(finding.file) ?? [];
+    messages.push(`${finding.id} ${finding.message}`);
+    patchErrors.set(finding.file, messages);
+  }
   const views: EpicView[] = [];
   for (const [index, doc] of m.epics.entries()) {
     if (!doc.active) continue;
-    const view = epicView(doc, index, completed);
+    const view = epicView(doc, index, completed, patchErrors.has(doc.path) ? [] : patches.paths(doc));
     if (view) views.push(view);
   }
   views.sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id));
   const inBand = views.filter((view) => view.kind !== "out_of_band");
-  const outOfBand = views.filter((view) => view.kind === "out_of_band");
+  const disjoint = (a: EpicView, b: EpicView): boolean =>
+    !a.paths.some((path) => b.paths.some((other) => overlaps(path, other))) && !patches.conflict(a.doc, b.doc);
+  const outOfBand = views.filter((view) => view.kind === "out_of_band").map((view) => ({
+    ...view,
+    conflicts: views.filter((other) => other.id !== view.id && !disjoint(view, other)).map((other) => other.id),
+  }));
   const byId = new Map(views.map((view) => [view.id, view]));
-  const blockers = new Map(views.map((view) => [view.id, dependencyBlockers(view, byId, duplicates)]));
+  const blockers = new Map(views.map((view) => [view.id, dependencyBlockers(view, byId, duplicates, patchErrors)]));
   const blocked = views.flatMap((epic) => {
     const reasons = (blockers.get(epic.id) ?? []).map((reason) => reason.message);
     return reasons.length ? [{ epic, reasons }] : [];
@@ -130,7 +145,6 @@ export function planActive(m: Model): ActivePlan {
     return value;
   };
   for (const view of schedulable) depthOf(view.id);
-  const disjoint = (a: EpicView, b: EpicView) => !a.paths.some((path) => b.paths.some((other) => overlaps(path, other))) && !a.patchable.some((path) => b.patchable.some((other) => patchOverlap(path, other)));
   const waves: EpicView[][] = [];
   for (let level = 0; level <= Math.max(-1, ...depth.values()); level++) {
     const pending = schedulable.filter((view) => depth.get(view.id) === level);
@@ -142,7 +156,7 @@ export function planActive(m: Model): ActivePlan {
       waves.push(wave);
     }
   }
-  const analyzable = inBand.filter((view) => (blockers.get(view.id) ?? []).every((reason) => reason.kind === "out_of_band"));
+  const analyzable = inBand.filter((view) => (blockers.get(view.id) ?? []).every((reason) => reason.kind === "out_of_band" || reason.kind === "patch"));
   const best = new Map<string, { points: number; path: string[] }>();
   const chainOf = (id: string): { points: number; path: string[] } => {
     const cached = best.get(id);
@@ -192,6 +206,12 @@ function availabilityNote(epic: EpicView): string {
 
 function cell(value: string): string {
   return value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+}
+
+function ownershipCells(view: EpicView): string {
+  const paths = (entries: string[]): string => entries.map((path) => `\`${cell(path)}\``).join(", ") || "—";
+  const dependencies = view.deps.map((id) => `EPIC-${id}`).join(", ") || "—";
+  return `${paths(view.paths)} | ${paths(view.patchable)} | ${dependencies}`;
 }
 
 function obligationOrigin(view: ObligationView): string {
@@ -253,7 +273,7 @@ export function renderCriticalPath(m: Model): string {
   if (availabilities.some((a) => a.noAvailableEntry && !a.awaitingCloseout)) lines.push("Wave membership follows dependency order and scope, not ticket availability. An epic marked `no available entry ticket` stays in its wave, but it has no entry ticket that can start now: an entry ticket is an unfinished ticket whose in-epic dependencies are done, and here every entry ticket is `blocked`, or no entry ticket exists because the remaining unfinished tickets wait on unfinished prerequisites. Tickets listed as blocked have status `blocked`, whatever their dependencies. This is a planning signal, not a gate.", "");
   if (availabilities.some((a) => a.awaitingCloseout)) lines.push("An epic marked `awaiting closeout` has no unfinished ticket left: every ticket is done or deferred, so it is not held, it waits for its closeout and archival.", "");
   lines.push("| Wave | Epic | Kind | Open points | Owns | May patch | Depends on |", "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |");
-  for (const [index, wave] of waves.entries()) for (const view of wave) lines.push(`| ${index + 1} | EPIC-${view.id} ${view.name}${availabilityNote(view)} | ${view.kind} | ${view.points} | ${view.paths.map((path) => `\`${path}\``).join(", ") || "—"} | ${view.patchable.map((path) => `\`${path}\``).join(", ") || "—"} | ${view.deps.map((dependency) => `EPIC-${dependency}`).join(", ") || "—"} |`);
+  for (const [index, wave] of waves.entries()) for (const view of wave) lines.push(`| ${index + 1} | EPIC-${view.id} ${view.name}${availabilityNote(view)} | ${view.kind} | ${view.points} | ${ownershipCells(view)} |`);
   if (!waves.length) lines.push("| — | — | — | — | — | — | — |");
   lines.push("");
   if (blocked.length) {
@@ -262,10 +282,9 @@ export function renderCriticalPath(m: Model): string {
     lines.push("");
   }
   if (outOfBand.length) {
-    lines.push("## Out of band", "", "Epics planned from issues. They run when the user chooses, outside wave scheduling, after their prerequisites complete, and must stay scope-disjoint from whatever wave is running. Their active dependents remain blocked until they complete.", "", "| Epic | Source | Open points | Owns | Depends on | Conflicts with |", "| :--- | :--- | :--- | :--- | :--- | :--- |");
+    lines.push("## Out of band", "", "Epics planned from issues run when the user chooses, outside wave scheduling. Resolve blockers and complete prerequisites first. Never run an epic concurrently with a listed conflict. Dependents stay blocked until the epic completes.", "", "| Epic | Source | Open points | Owns | May patch | Depends on | Conflicts with |", "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |");
     for (const view of outOfBand) {
-      const conflicts = views.filter((other) => other.id !== view.id && other.kind !== "out_of_band" && (other.paths.some((path) => view.paths.some((owned) => overlaps(path, owned))) || other.patchable.some((path) => view.patchable.some((owned) => patchOverlap(path, owned))))).map((other) => `EPIC-${other.id}`);
-      lines.push(`| EPIC-${view.id} ${view.name} | ${view.source} | ${view.points} | ${view.paths.map((path) => `\`${path}\``).join(", ") || "—"} | ${view.deps.map((dependency) => `EPIC-${dependency}`).join(", ") || "—"} | ${conflicts.join(", ") || "none"} |`);
+      lines.push(`| EPIC-${view.id} ${cell(view.name)} | ${cell(view.source)} | ${view.points} | ${ownershipCells(view)} | ${view.conflicts.map((id) => `EPIC-${id}`).join(", ") || "none"} |`);
     }
     lines.push("");
   }

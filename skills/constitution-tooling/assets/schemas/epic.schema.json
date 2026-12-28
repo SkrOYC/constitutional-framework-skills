@@ -24,7 +24,8 @@
       "properties": {
         "paths": { "$ref": "common.schema.json#/$defs/pathList", "description": "Coarse ownership areas (top-level packages, apps, directories) at the granularity concurrency needs, not a file inventory; disjointness is checked on these (TSK-009)" },
         "out_of_scope": { "$ref": "common.schema.json#/$defs/pathList" },
-        "tech_spec_patchable": { "$ref": "common.schema.json#/$defs/pathList", "description": "tech-spec files a spec-patch worker may edit for this epic" }
+        "tech_spec_patchable": { "$ref": "common.schema.json#/$defs/pathList", "description": "Stage 3 files delegated to this epic for bounded technical corrections. Keep this list, possibly empty, for existing projects." },
+        "patches": { "$ref": "common.schema.json#/$defs/patchGrants" }
       }
     },
     "estimated_diff_lines": { "type": "integer", "minimum": 0, "description": "Planned size before execution; never back-filled from actuals. An active epic without one is TSK-015." },
@@ -158,6 +159,7 @@
         },
         "points_completed": { "type": "integer", "minimum": 0 },
         "spec_patches": {
+          "description": "Legacy Stage 3 corrections under tech_spec_patchable only. Use patches for explicit grants.",
           "type": "array",
           "items": {
             "type": "object",
@@ -167,6 +169,23 @@
               "path": { "type": "string", "minLength": 1 },
               "summary": { "type": "string", "minLength": 1 },
               "commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" }
+            }
+          }
+        },
+        "patches": {
+          "description": "Committed corrections matching scope.patches. Referrals without an applied correction belong in routed_upstream.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["stage", "path", "summary", "commit"],
+            "properties": {
+              "stage": { "$ref": "common.schema.json#/$defs/stage" },
+              "path": { "$ref": "common.schema.json#/$defs/patchPath" },
+              "field": { "$ref": "common.schema.json#/$defs/patchField" },
+              "summary": { "type": "string", "pattern": "\\S" },
+              "commit": { "$ref": "common.schema.json#/$defs/patchRevision" }
             }
           }
         },
