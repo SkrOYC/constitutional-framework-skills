@@ -38,6 +38,7 @@ const ALIAS_KEY = /^(?:\?\s+\*\S+|\*\S+\s+:)/;
 interface KeyCheck {
   path: string;
   aliasLine?: number;
+  ambiguousKeyLine?: number;
 }
 
 /** Let Bun decode quotes and escapes consistently with the full document. */
@@ -66,6 +67,7 @@ function scanFlow(text: string, start: number, check?: KeyCheck): { end: number;
       continue;
     }
     if (c === "{" || c === "[") {
+      if (entry && scopes.at(-1) && check) check.ambiguousKeyLine ??= line(i);
       scopes.push(c === "{" && check ? new Map() : null);
       entry = true;
     } else if (c === "}" || c === "]") {
@@ -88,6 +90,7 @@ function scanFlow(text: string, start: number, check?: KeyCheck): { end: number;
         end = FLOW_SEPARATOR.exec(text)?.index ?? text.length;
       }
       const keys = scopes.at(-1);
+      if (entry && keys && check && text.slice(i, end).includes("\n")) check.ambiguousKeyLine ??= line(i);
       if (entry && keys && check && c === "*") {
         check.aliasLine ??= line(i);
       } else if (entry && keys && check) {
@@ -150,16 +153,34 @@ function checkKeys(text: string, check: KeyCheck): DuplicateKeyError | null {
     rest = rest.replace(NODE_PROPERTIES, "");
     if (ALIAS_KEY.test(rest)) check.aliasLine ??= n + 1;
     const hit = KEY_LINE.exec(rest);
+    // An explicit block key can appear on its own line, with its value introduced by `:` later.
+    // Restrict this to single-line scalar keys; complex keys are not ordinary mapping field names.
+    const explicit = /^\?(?:[ \t]+(.*)|$)/.exec(rest);
+    let explicitKey: string | undefined;
+    if (explicit) {
+      const token = (explicit[1] ?? "").replace(NODE_PROPERTIES, "");
+      const end = /^["']/.test(token) ? closingQuote(token, 0) : -1;
+      const candidate = end >= 0 ? token.slice(0, end) : token.replace(/[ \t]+#.*$/, "").trimEnd();
+      const suffix = end >= 0 ? token.slice(end).trim() : "";
+      const scalar = KEY_LINE.exec(`${candidate}: `);
+      if ((!suffix || suffix.startsWith("#")) && scalar?.[0] === `${candidate}: `) explicitKey = scalar[1];
+      if (explicitKey === undefined && !hit && !ALIAS_KEY.test(rest)) {
+        check.ambiguousKeyLine ??= n + 1;
+        if (/^["']/.test(token) && end === -1) openQuote = token[0];
+        else if (/^[|>]/.test(token)) blockIndent = indent;
+      }
+    }
+    const keyToken = hit?.[1] ?? explicitKey;
     let value = rest;
-    if (hit) {
+    if (keyToken !== undefined) {
       while (scopes.length && scopes[scopes.length - 1].indent > indent) scopes.pop();
       if (!scopes.length || scopes[scopes.length - 1].indent < indent) scopes.push({ indent, keys: new Map() });
-      const key = scalarKey(hit[1]);
+      const key = scalarKey(keyToken);
       const keys = scopes[scopes.length - 1].keys;
       const first = keys.get(key);
       if (first !== undefined) return new DuplicateKeyError(check.path, key, n + 1, first);
       keys.set(key, n + 1);
-      value = rest.slice(hit[0].length).trimStart().replace(NODE_PROPERTIES, "");
+      value = hit ? rest.slice(hit[0].length).trimStart().replace(NODE_PROPERTIES, "") : "";
     } else if (!item && !/^[[{]/.test(value)) continue;
     if (/^["']/.test(value)) {
       if (closingQuote(value, 0) === -1) openQuote = value[0];
@@ -258,11 +279,13 @@ export function parseYaml(text: string, path: string): unknown {
   } catch (err) {
     throw new Error(`${path}: YAML parse error: ${err instanceof Error ? err.message : String(err)}`);
   }
-  // Bun resolves aliases before exposing the keys. An alias key could silently replace the approving lead.
-  if (check.aliasLine && isMapping(data)) {
+  // Bun can resolve indirect or complex keys to the same approver before exposing the mapping.
+  const unsafeKeyLine = check.aliasLine ?? check.ambiguousKeyLine;
+  if (unsafeKeyLine && isMapping(data)) {
     const grants = [data.patches, isMapping(data.scope) && data.scope.patches];
     if (grants.some((list) => Array.isArray(list) && list.length)) {
-      throw new Error(`${path}: write mapping keys directly in documents with patch grants. Found an alias key at line ${check.aliasLine}`);
+      const kind = check.aliasLine ? "alias" : "ambiguous";
+      throw new Error(`${path}: write mapping keys directly in documents with patch grants. Found an ${kind} key at line ${unsafeKeyLine}`);
     }
   }
   return data;

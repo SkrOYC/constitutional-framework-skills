@@ -48,6 +48,57 @@ test("flow keys use the decoded name and the lines of the original mapping", () 
   expect(findDuplicateKey("patches:\r\n  [{path: a, !!str\r\n    path: b}]", "plan.md")).toMatchObject({ key: "path", firstLine: 2, line: 3 });
 });
 
+test("explicit block keys cannot repeat a patch approver in an epic or plan", () => {
+  const root = mkdtempSync(join(tmpdir(), "constitution-explicit-key-"));
+  try {
+    cpSync(join(ASSETS, "fixtures/valid"), root, { recursive: true });
+    const file = ".constitution/tasks/epics/EPIC-D-toc.yaml";
+    const epic = join(root, file);
+    const grant = "  patches:\n    - stage: product\n      path: product/vision.md\n      approved_by: epic_lead\n      ? approved_by\n      : wave_lead\n      decision: ruling\n";
+    writeFileSync(epic, readFileSync(epic, "utf8").replace("scope:\n", `scope:\n${grant}`));
+    expect(loadModel(root).findings).toContainEqual(expect.objectContaining({
+      id: "YAML-001", file, message: expect.stringContaining('duplicate mapping key "approved_by"'),
+    }));
+    const plan = join(root, "plan.md");
+    writeFileSync(plan, `---\n${grant.replace(/^  /gm, "")}---\n`);
+    expect(checkPlan(root, plan, new SchemaSet(join(ASSETS, "schemas")))).toEqual([
+      expect.objectContaining({ id: "PLAN-000", message: expect.stringContaining('duplicate mapping key "approved_by"') }),
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("explicit scalar block keys share their mapping and preserve legitimate content", () => {
+  for (const key of ["approved_by", "'approved_by'", '"approved\\u005fby"', "!!str approved_by", "&key approved_by"]) {
+    const explicit = `? ${key} # comment\n: wave_lead`;
+    expect(findDuplicateKey(`approved_by: epic_lead\n${explicit}`, "f.yaml")).toMatchObject({ key: "approved_by", firstLine: 1, line: 2 });
+    expect(findDuplicateKey(`${explicit}\napproved_by: epic_lead`, "f.yaml")).toMatchObject({ key: "approved_by", firstLine: 1, line: 3 });
+  }
+  const valid = "? approved_by\n: wave_lead\nother:\n  ? approved_by\n  : epic_lead\ntext: |\n  ? approved_by\n  : a value\nquestion: '? approved_by'\n";
+  expect(parseYaml(valid, "valid.yaml")).toEqual(Bun.YAML.parse(valid));
+  expect(parseYaml("? arbitrary key # comment\n: value\n", "valid.yaml")).toEqual({ "arbitrary key": "value" });
+});
+
+test("ambiguous explicit keys cannot silently replace a patch approver", () => {
+  const keys = ["?\n      approved_by\n    : wave_lead", "? |-\n      approved_by\n    : wave_lead", '? "approved_\\\n      by"\n    : wave_lead', "? [approved_by]\n    : wave_lead"];
+  for (const key of keys) {
+    const mapping = `approved_by: epic_lead\n    ${key}`;
+    const grant = `patches:\n  - ${mapping}\n`;
+    expect((Bun.YAML.parse(grant) as { patches: { approved_by: string }[] }).patches[0].approved_by).toBe("wave_lead");
+    expect(() => parseYaml(grant, "plan.md")).toThrow("ambiguous key at line 3");
+    expect(() => parseYaml(`scope:\n  ${grant.replace(/\n/g, "\n  ")}`, "epic.yaml")).toThrow("ambiguous key at line 4");
+    const unrelated = grant.replace("patches:", "records:");
+    expect(parseYaml(unrelated, "record.yaml")).toEqual(Bun.YAML.parse(unrelated));
+  }
+  for (const key of ["? [approved_by]", "[approved_by]", '? "approved_\\\n  by"']) {
+    const grant = `patches: [{approved_by: epic_lead, ${key}: wave_lead}]`;
+    expect((Bun.YAML.parse(grant) as { patches: { approved_by: string }[] }).patches[0].approved_by).toBe("wave_lead");
+    expect(() => parseYaml(grant, "plan.md")).toThrow(/ambiguous key|duplicate mapping key/);
+  }
+  expect(parseYaml("patches: [{? approved_by: wave_lead}]", "plan.md")).toEqual({ patches: [{ approved_by: "wave_lead" }] });
+});
+
 test("a key alias cannot replace a patch approver, while unrelated aliases and value aliases still work", () => {
   const indirect = "patches: [{&key approved_by: epic_lead, *key : wave_lead}]";
   expect(() => parseYaml(indirect, "plan.md")).toThrow("alias key at line 1");
