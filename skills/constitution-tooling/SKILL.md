@@ -91,6 +91,10 @@ The lane allows a fix inside one active epic's owned paths: it is applied like a
 
 Reconciliation counts a commit once when its subject contains a complete ticket ID from the epic. The epic totals include shared commits. The `per_ticket` counts include only commits attributable to one ticket. Read `closeout.actuals.shared_commits` for the commit, ticket IDs, diff lines and review status of each shared contribution. A zero in `per_ticket` can mean all work was shared.
 
+Treat `review_rounds` and `milestones` as estimates from commit subjects. A matching subject that contains `review` in any letter case counts toward `review_rounds`. Other matching subjects count toward `milestones`. A review can finish without a commit. Check the verdicts, reviewed revisions and repair evidence before claiming independent coverage.
+
+Distinguish an approved correction from a settlement. A correction updates the stage's decision and its changelog. A settlement attaches evidence to an existing claim. Settling a claim alone leaves that stage's version unchanged. Check the affected records and their evidence alongside the reported versions.
+
 ## Deferred obligations
 
 `render` derives `Outstanding obligations` in `tasks/critical-path.md` from deferred tickets, closeout deferrals, and follow-ups in active and archived epics; there is no separate obligation ledger. Its delivery and retirement records label unverified historical claims explicitly. Archival, a `done` status, or a plausible replacement never establishes delivery.

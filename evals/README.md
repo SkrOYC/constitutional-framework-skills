@@ -1,5 +1,7 @@
 # Compare rendered skills
 
+See the [migration results](acceptance.md) for the tested revisions, observed decisions, and limits of the evidence.
+
 Use the 39 published prompts for rehearsals only. For acceptance, run private variants on both revisions with the same harness and model settings. The [runner](replay.ts) prepares read-only inputs for a coordinator. It never starts an agent, installs skills, or grades a response. A replay provides evidence about a decision. Test actual delivery separately in a disposable repository.
 
 ## Prepare the two sets
