@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { checkAcceptance } from "./acceptance.ts";
-import { areasOverlap, matchesAny, overlaps } from "./glob.ts";
+import { areasOverlap, matchesAny, overlaps, ownsFile } from "./glob.ts";
 import { RECONCILIATION_REPORT_RE, STAGE_DIRS, exists, isReconciliationReport, isStageId, readText, recordProblem, repositoryPath, sidecarTarget, walkRepo, type Finding, type Model, type Severity } from "./model.ts";
 import { checkEpicIds } from "./epic-id.ts";
 import { deriveObligations } from "./obligations.ts";
@@ -463,6 +463,11 @@ function scopePaths(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((path): path is string => typeof path === "string") : [];
 }
 
+function isConcreteFile(m: Model, path: string): boolean {
+  if (/[*?]/.test(path)) return false;
+  try { return statSync(repositoryPath(m, path)).isFile(); } catch { return false; }
+}
+
 function reach(graph: Map<string, string[]>, from: string, to: string): boolean {
   const seen = new Set<string>(); const stack = [from];
   while (stack.length) { const n = stack.pop()!; if (n === to) return true; if (seen.has(n)) continue; seen.add(n); for (const d of graph.get(n) ?? []) stack.push(d); }
@@ -518,7 +523,8 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
       const inScope = scopePaths(t.scope?.in);
       const epicPaths = scopePaths(d.scope?.paths);
       for (const s of inScope) {
-        const okPath = epicPaths.some((root: string) => areasOverlap(s, root)) || (t.type === "Spike" && s.startsWith(".constitution/spikes"));
+        const concreteFile = isConcreteFile(m, s);
+        const okPath = epicPaths.some((root: string) => concreteFile ? ownsFile(root, s) : areasOverlap(s, root)) || (t.type === "Spike" && s.startsWith(".constitution/spikes"));
         if (!okPath) out.push(f("TSK-004", "info", e.path, `${t.id} advisory scope.in path ${s} is outside the epic's declared paths`, `${p}/scope/in`));
       }
       if (t.verification?.command && guidelinesCmds.size && !guidelinesCmds.has(t.verification.command)) out.push(f("TSK-005", "error", e.path, `${t.id} verification command "${t.verification.command}" is not quoted from guidelines`, `${p}/verification`));

@@ -81,6 +81,29 @@ describe("advisory ticket scope (#44)", () => {
     }
   });
 
+  test("TSK-004 matches existing files against recursive ownership patterns", () => {
+    const root = fixture();
+    const epicD = join(root, ".constitution/tasks/epics/EPIC-D-toc.yaml");
+    const original = readFileSync(epicD, "utf8");
+    const cases = [
+      { area: "src/**/*.md", hint: "src/core/render.ts", notice: true },
+      { area: "src/**/generated/*.md", hint: "src/core/render.ts", notice: true },
+      { area: "src/**/*.ts", hint: "src/core/render.ts", notice: false },
+      { area: "src/**/*.md", hint: "src/core", notice: false },
+      { area: "src/**/*.md", hint: "src/core/*.ts", notice: false },
+      { area: "src/**/*.md", hint: "src/core/missing.ts", notice: false },
+    ];
+
+    for (const { area, hint, notice } of cases) {
+      writeFileSync(epicD, original
+        .replace("  paths: [src/core/toc.ts]", `  paths: [${area}]`)
+        .replace("    scope: { in: [src/core/toc.ts] }", `    scope: { in: [${hint}] }`));
+      const findings = validate(root).filter((finding) => finding.id === "TSK-004");
+      expect(findings).toHaveLength(notice ? 1 : 0);
+      if (notice) expect(findings[0]?.severity).toBe("info");
+    }
+  });
+
   test("TSK-009 still blocks overlapping coarse areas across concurrent epics until ordered", () => {
     const root = fixture();
     const epicD = join(root, ".constitution/tasks/epics/EPIC-D-toc.yaml");
