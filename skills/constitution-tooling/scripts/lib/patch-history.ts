@@ -1,7 +1,7 @@
 // History shared by active patch checks and reconciliation. Source commits are bounded even
 // when a later squash combines their corrections with code and closeout records.
 import { CommitRecorder, type ReconcileCommitMapping } from "./commit-recorder.ts";
-import type { EpicDoc } from "./model.ts";
+import { isStageId, type EpicDoc } from "./model.ts";
 import type { CloseoutPatch } from "./patches.ts";
 import { commitFiles, commitParents, gitText, isAncestorOf, sameTreeOnPaths } from "./repo.ts";
 
@@ -10,7 +10,11 @@ interface SourcePatch {
   commit: string;
 }
 
-const CROSS_STAGE = /^\.constitution\/(?:constitution\.yaml$|(?:product|architecture|tasks)\/)/;
+function stageRecord(file: string): boolean {
+  if (file === ".constitution/constitution.yaml") return true;
+  const [directory, stage] = file.split("/", 2);
+  return directory === ".constitution" && stage !== undefined && isStageId(stage);
+}
 
 /** A legacy reference may identify a merge. Plain diff-tree omits the changes a
  * merge introduced to its first parent, so compare those trees explicitly. */
@@ -22,7 +26,7 @@ function changedFiles(root: string, revision: string): string[] {
 }
 
 /** Original corrections may share a commit only with other recorded corrections. Legacy
- * references can also point at code or be unavailable, but cannot authorize another stage. */
+ * references can also point at code or be unavailable, but cannot authorize another record. */
 export function sourceProblems(root: string, doc: EpicDoc, patches: CloseoutPatch[], legacy: SourcePatch[]): Map<string, string> {
   const targets = new Map<string, Set<string>>();
   const typed = new Set(patches.map((patch) => patch.commit));
@@ -36,7 +40,7 @@ export function sourceProblems(root: string, doc: EpicDoc, patches: CloseoutPatc
     targets.set(commit, paths);
   }
   for (const [commit, paths] of targets) {
-    const unexpected = (file: string) => !paths.has(file) && (typed.has(commit) || CROSS_STAGE.test(file));
+    const unexpected = (file: string) => !paths.has(file) && (typed.has(commit) || stageRecord(file));
     const original = changedFiles(root, commit);
     const extra = original.find(unexpected);
     if (extra) {
@@ -67,10 +71,10 @@ export function sourceProblems(root: string, doc: EpicDoc, patches: CloseoutPatc
       }
     }
   }
-  // A verified squash can include implementation and delivery work. Other stages
-  // still need grants whose source commits map to this same squash.
+  // A verified squash can include implementation and delivery work. Every stage
+  // correction still needs a recorded source commit that maps to this squash.
   for (const [counterpart, allowed] of squashes) {
-    const extra = commitFiles(root, counterpart).find((file) => CROSS_STAGE.test(file) && !allowed.has(file));
+    const extra = commitFiles(root, counterpart).find((file) => stageRecord(file) && !allowed.has(file));
     if (!extra) continue;
     for (const { from, to } of mappings) {
       if (to === counterpart) problems.set(from, `${counterpart} also changes ${extra}. Record the approved correction before merging`);

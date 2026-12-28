@@ -541,3 +541,46 @@ for (const authorized of [true, false]) {
     }
   }), 30000);
 }
+
+for (const approved of [false, true]) {
+  test(`a Product squash ${approved ? "accepts a recorded" : "rejects an unapproved"} technical correction`, () => fixture((m, _c, d) => {
+    initialize(m);
+    git(m, "checkout", "-qb", "feat/fixture");
+    const technical: PatchGrant = { ...VISION, stage: "tech-spec", path: "tech-spec/guidelines.md", decision: "Clarify the build steps" };
+    const product = correct(m, VISION.path, (s) => s + "\nApproved Product update.\n");
+    const revision = correct(m, technical.path, (s) => s + "\nAdditional technical update.\n");
+    d.data.scope.patches = approved ? [VISION, technical] : [VISION];
+    d.data.closeout = closeout(VISION, product);
+    if (approved) d.data.closeout.patches.push(...closeout(technical, revision).patches);
+    writeFileSync(join(m.root, d.path), toBlockYaml(d.data));
+    commit(m, "Record the closeout");
+    git(m, "checkout", "-q", "main");
+    git(m, "merge", "--squash", "-q", "feat/fixture");
+    const head = commit(m, "Complete the epic");
+    if (approved) {
+      expect(errors(m)).toEqual([]);
+      expect(reconcile(m.root).versions).toMatchObject({ product: "v0.1.1", "tech-spec": "v0.0.3" });
+    } else {
+      expect(errors(m)).toContainEqual(expect.objectContaining({ id: "TSK-025", message: expect.stringContaining(technical.path) }));
+      expect(() => reconcile(m.root)).toThrow("TSK-025");
+      expect(git(m, "rev-parse", "HEAD")).toBe(head);
+      expect(git(m, "status", "--porcelain")).toBe("");
+    }
+  }), 30000);
+}
+
+test("a legacy guidelines correction cannot include another epic's technical sidecar", () => fixture((m, _c, d) => {
+  initialize(m);
+  const path = "tech-spec/guidelines.md";
+  appendFileSync(join(m.cdir, SIDECAR), "\npinned: true\n");
+  const revision = correct(m, path, (s) => s + "\nApproved clarification.\n");
+  d.data.scope.tech_spec_patchable = [path];
+  d.data.closeout = { ...closeout(VISION, revision), spec_patches: [{ path, summary: "Clarify guidance", commit: revision }] };
+  delete d.data.closeout.patches;
+  writeFileSync(join(m.root, d.path), toBlockYaml(d.data));
+  const head = commit(m, "Record the legacy closeout");
+  expect(errors(m)).toContainEqual(expect.objectContaining({ id: "TSK-025", message: expect.stringContaining(SIDECAR) }));
+  expect(() => reconcile(m.root)).toThrow("TSK-025");
+  expect(git(m, "rev-parse", "HEAD")).toBe(head);
+  expect(git(m, "status", "--porcelain")).toBe("");
+}));
