@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { plainScalarDigitCommentFindings, runChecks } from "./checks.ts";
 import { CommitRecorder, type ReconcileCommitMapping } from "./commit-recorder.ts";
 import { bumpPatch, deriveLayout } from "./derive.ts";
-import { globToRegExp, overlaps } from "./glob.ts";
+import { globToRegExp, ownsFile } from "./glob.ts";
 import { commandResolves, looksLikeFullCommitId, looksLikeObjectPrefix, resolveCommitObject } from "./repo.ts";
 import { RECONCILIATION_REPORT_RE, RECORD_LIST_KEYS, STAGE_DIRS, certaintyRecord, loadModel, recordPath, recordProblem, repositoryPath, requireCurrentLayout, type EpicDoc, type Finding, type Model, type StageId } from "./model.ts";
 import { evidenceProblem, fastLaneCommits, fastLaneWatermark } from "./fast-lane.ts";
@@ -545,7 +545,7 @@ function proposeReconciliation(root: string, cdir: string, opts: ReconcileOption
   const activeEpics = m.epics.filter((e) => e.active && e.data?.id);
   const ticketRe = new RegExp(`\\b${cfg.acronym ?? "[A-Z]{2,6}"}-[A-Z]{1,2}[0-9]{3}\\b`);
   for (const c of fastCommits) {
-    const owners = activeEpics.filter((e) => c.files.some((file) => (e.data.scope?.paths ?? []).some((p: string) => overlaps(file, p))));
+    const owners = activeEpics.filter((e) => c.files.some((file) => (e.data.scope?.paths ?? []).some((area: string) => ownsFile(area, file))));
     const ticket = ticketRe.exec(`${c.subject}\n${c.body}`)?.[0];
     const reason = ticket ? `names ticket ${ticket}; it belongs in that ticket's epic flow` : owners.length > 1 ? `touches paths owned by ${owners.map((e) => `EPIC-${e.data.id}`).join(" and ")}; the fast lane stays inside one active epic's paths` : evidenceProblem(root, c);
     if (reason) {

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { validate } from "./cli.ts";
 import { runChecks } from "./lib/checks.ts";
-import { areasOverlap } from "./lib/glob.ts";
+import { areasOverlap, ownsFile } from "./lib/glob.ts";
 import { loadModel, type EpicDoc, type Finding, type Model } from "./lib/model.ts";
 import type { CloseoutPatch, PatchGrant } from "./lib/patches.ts";
 import { checkPlan } from "./lib/plan.ts";
@@ -73,6 +73,15 @@ test("scheduling keeps disjoint wildcard code areas concurrent and orders inters
   d.data.scope.paths = ["packages/*-core"];
   expect(errors(model).some(({ id }) => id === "TSK-009")).toBe(true);
   expect(waves(model)).toEqual([["C"], ["D"]]);
+});
+
+test("known files belong to normalized areas and to matching ancestor directories", () => {
+  expect(ownsFile("./src/core", "src/core/links.ts")).toBe(true);
+  expect(ownsFile("packages/api-*", "packages/api-client/lib/index.ts")).toBe(true);
+  expect(ownsFile("packages/api-*", "packages/ui-client/lib/index.ts")).toBe(false);
+  expect(ownsFile("src/**/*.ts", "src/core/readme.md")).toBe(false);
+  expect(ownsFile("src/**/*.ts", "src/core/links.ts")).toBe(true);
+  expect(areasOverlap("./", "src/core")).toBe(true);
 });
 
 test("concurrent grants require one writer even with an exception, while a dependency orders the edits", () => {

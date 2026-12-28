@@ -667,6 +667,9 @@ describe("reconcile fast lane", () => {
     const g = (...args: string[]) => { const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir, stdout: "pipe", stderr: "pipe" }); if (r.exitCode !== 0) throw new Error(r.stderr.toString()); return r.stdout.toString(); };
     try {
       cpSync(`${FIX}/valid`, dir, { recursive: true });
+      // Equivalent ownership spelling must still route a change spanning both active epics.
+      const epic = `${dir}/.constitution/tasks/epics/EPIC-D-toc.yaml`;
+      writeFileSync(epic, readFileSync(epic, "utf8").replace("paths: [src/core/toc.ts]", "paths: [./src/core/toc.ts]"));
       g("init", "-q", "-b", "main"); g("add", "."); g("commit", "-q", "-m", "Plan");
       expect(() => reconcile(dir, { date: "2026-09-05" })).toThrow(/no fast-lane commit/);
       writeFileSync(`${dir}/src/core/render.ts`, "export const render = (s: string) => s.trimEnd();\n"); g("add", ".");

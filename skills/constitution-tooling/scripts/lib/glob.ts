@@ -28,6 +28,19 @@ export function overlaps(a: string, b: string): boolean {
   return x === y || x.startsWith(y + "/") || y.startsWith(x + "/");
 }
 
+/** A concrete file can be inside a directory matched by the ownership pattern. */
+export function ownsFile(area: string, file: string): boolean {
+  const scope = posix.normalize(area).replace(/\/$/, "");
+  const path = posix.normalize(file);
+  if (scope === "." || overlaps(scope, path)) return true;
+  if (!/[*?]/.test(scope)) return false;
+  const pattern = globToRegExp(scope);
+  for (let end = path.length; end > 0; end = path.lastIndexOf("/", end - 1)) {
+    if (pattern.test(path.slice(0, end))) return true;
+  }
+  return false;
+}
+
 /** Whether two single-segment patterns can match the same string. */
 function segmentPatternsOverlap(a: string, b: string): boolean {
   const pending: [number, number][] = [[0, 0]];
@@ -51,7 +64,7 @@ function segmentPatternsOverlap(a: string, b: string): boolean {
 /** Compare repository areas conservatively: an area includes descendants of a match. */
 export function areasOverlap(a: string, b: string): boolean {
   const segments = (path: string) => {
-    const normalized = posix.normalize(path);
+    const normalized = posix.normalize(path).replace(/\/$/, "");
     return normalized === "." ? [] : normalized.split("/").filter(Boolean);
   };
   const left = segments(a);

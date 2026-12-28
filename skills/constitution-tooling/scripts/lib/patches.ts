@@ -1,10 +1,10 @@
 // The same ownership decision drives validation, wave construction, plan checks and reconciliation.
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { join, posix } from "node:path";
+import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { CommitRecorder } from "./commit-recorder.ts";
 import { fastLaneSettlements } from "./fast-lane.ts";
-import { matchesAny, overlaps } from "./glob.ts";
+import { overlaps, ownsFile } from "./glob.ts";
 import { isStageId, STAGE_LAYOUT, type EpicDoc, type Finding, type Model, type StageId } from "./model.ts";
 import { derivedGuidelines, generatedTransition, priorCloseout } from "./partial-closeout.ts";
 import { changedSinceHead, lastSharedCommit, preservesEdit, sourceProblems } from "./patch-history.ts";
@@ -448,12 +448,7 @@ function retainedProblem(m: Model, doc: EpicDoc, claims: Claim[]): string | unde
 }
 
 function overlapsCode(doc: EpicDoc, path: string): boolean {
-  return list(doc.data?.scope?.paths).some((raw) => {
-    if (typeof raw !== "string") return false;
-    const scope = posix.normalize(raw).replace(/\/$/, "");
-    const file = `.constitution/${path}`;
-    return scope === "." || overlaps(scope, file) || matchesAny(file, [scope]);
-  });
+  return list(doc.data?.scope?.paths).some((area) => typeof area === "string" && ownsFile(area, `.constitution/${path}`));
 }
 
 export function patchOwnership(m: Model, closingEpicIds?: ReadonlySet<string>, options: { mapped?: boolean } = {}): PatchOwnership {
