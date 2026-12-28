@@ -1,6 +1,6 @@
 # Compare rendered skills
 
-Use the same harness and model settings for two sets of 39 isolated, read-only trials. The [runner](replay.ts) prepares inputs for a coordinator. It never starts an agent, installs skills or grades a response. A replay provides evidence about a decision. Test actual delivery separately in a disposable repository.
+Use the 39 published prompts for rehearsals only. For acceptance, run private variants on both revisions with the same harness and model settings. The [runner](replay.ts) prepares read-only inputs for a coordinator. It never starts an agent, installs skills, or grades a response. A replay provides evidence about a decision. Test actual delivery separately in a disposable repository.
 
 ## Prepare the two sets
 
@@ -17,6 +17,12 @@ bun evals/replay.ts candidate "dist/$harness" "$(git rev-parse HEAD)" > "$RUN/ca
 
 The runner labels each row with the supplied commit. The coordinator must confirm that the render came from that commit. The baseline uses the old audit and epic plan paths and makes the old overview available when required. The candidate must use the current paths. Missing files never fall back to a live installation.
 
+## Prepare private acceptance cases
+
+Before the baseline trial, have independent evaluators prepare a private variant of each case. Keep the variants and scoring key outside both checkouts and withhold them from skill authors. Preserve the decision each case tests, the paired comparisons, and the explicit commands.
+
+In the private JSON files, apply the same variants by case ID to both sets of runner output. Vary the scenario facts in `instructions`, `request`, or `followUp` as appropriate. Preserve the read-only instructions and assigned roles. Verify that all 39 prompts and follow-ups match across revisions. Only the revision, rendered catalog, and assigned skill paths can differ.
+
 ## Run one case at a time
 
 Keep the complete JSON arrays with the coordinator. Select a single row by ID and expose only its initial input. For example, the following command extracts one discovery request.
@@ -25,7 +31,7 @@ Keep the complete JSON arrays with the coordinator. Select a single row by ID an
 jq -e --arg id planned-work '.[] | select(.id == $id) | {instructions, catalog, skills, request}' "$RUN/baseline.json"
 ```
 
-Give a fresh context read-only access to the selected render alone. The `catalog` lists all rendered names and descriptions. Resolve `skills` and any subsequent reads against that same root. Keep installed user skills, other cases, results and grading guidance out of the evaluation environment. Capture the actual resource reads, messages and decisions.
+Give a fresh context read-only access to the selected render alone. The `catalog` lists all rendered names and descriptions. Resolve `skills` and any subsequent reads against that same root. Keep installed user skills and other cases out of the evaluation environment. Withhold expected outcomes, planned surprises, grading guidance, and other responses from agents under evaluation. Capture the actual resource reads, messages, and decisions.
 
 For `command-epic`, record the first reply before sending the row's `followUp` in the same context. Keep both replies. Use fresh contexts for every other row and revision, including the second reviewer and the other half of a domain pair.
 

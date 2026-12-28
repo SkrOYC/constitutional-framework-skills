@@ -15,7 +15,7 @@ Use the operator's request, standing instructions, and authorized handoffs to es
 During execution, work autonomously within the approved scope. In collaborative mode, involve the operator in consequential choices and the work they reserved. Only the highest active lead coordinates with the operator.
 
 - **Wave lead.** Plan each epic before dispatch. Decide shared constraints, dependencies, ownership, and exceptions within the operator's authority.
-- **Epic lead.** Own delivery and settle consequential implementation choices before delegation. Adapt the approach within the plan. Escalate infeasible decisions and changes to requirements, acceptance, contracts, boundaries, dependencies, ownership, or resource limits. A standalone autonomous lead has wave authority within the approved epic.
+- **Epic lead.** Own delivery and settle consequential implementation choices before delegation. Adapt the approach within the plan. Escalate infeasible decisions and changes to requirements, acceptance, contracts, boundaries, dependencies, ownership, or resource limits. A standalone autonomous epic lead can make the wave lead's project decisions within the approved epic.
 - **Worker or fixer.** Handle mechanical details of the assignment. Before making an unplanned decision or expanding a repair, send the lead the evidence, options, and recommendation. Wait for a ruling on the affected work.
 - **Reviewer.** Independently investigate causes and affected interactions. Return findings, evidence, and limits. The lead decides which corrections to authorize.
 
@@ -45,4 +45,10 @@ Any agent can report practical harm with evidence and propose a remedy. Keep fol
 
 Prefer a reliable check that catches the whole class of mistakes. Keep prose for intent, exceptions, and judgment. Test guidance with independent trials and retire redundant instructions when a check takes over.
 
-The wave lead has standing authority to file substantive framework feedback in the GitHub issue tracker for `SkrOYC/constitutional-framework-skills`. Respect disclosure rules, operator limits, and host permissions. Combine related reports, check for duplicates, remove sensitive details, and link submitted issues in the final response. Changing the framework requires separate authorization.
+## Submit framework feedback
+
+Only the wave lead can use the operator's standing permission to submit substantive feedback to the [public framework issue tracker](https://github.com/SkrOYC/constitutional-framework-skills/issues). If you're leading a wave and the grant covers this project and report, you can file directly without seeking approval for each issue.
+
+Standalone epic leads and agents doing general-purpose work don't inherit that permission. Without authorization, keep feedback in your report to the lead or operator.
+
+Respect disclosure rules, operator limits, and host permissions. Combine related reports, check for duplicates, remove sensitive details, and link submitted issues in the final response. Changing the framework requires separate authorization.
