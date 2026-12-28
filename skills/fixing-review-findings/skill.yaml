@@ -1,0 +1,6 @@
+skillprism: '1'
+name: fixing-review-findings
+description: 'Use only when a lead assigns you the fixer role for an approved batch of milestone or pull request review findings. Apply the authorized correction, check for regressions, and return uncommitted changes for verification.'
+metadata:
+  family: 'ai-project-development-framework'
+  version: '0.1.0'

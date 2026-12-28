@@ -1,0 +1,6 @@
+skillprism: '1'
+name: implementing-milestones
+description: 'Use only when an epic lead assigns you the worker role for a specific milestone. Implement the approved approach, escalate unplanned decisions, and return uncommitted changes with focused verification evidence.'
+metadata:
+  family: 'ai-project-development-framework'
+  version: '0.1.0'
