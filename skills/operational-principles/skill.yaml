@@ -1,0 +1,6 @@
+skillprism: '1'
+name: operational-principles
+description: 'Use when assigning work to agents, resolving who can make a decision, escalating a blocker, or checking readiness for parallel development. Covers delegated authority, isolated context, independent review, handoffs, and framework feedback.'
+metadata:
+  family: 'ai-project-development-framework'
+  version: '0.1.0'

@@ -1,0 +1,6 @@
+skillprism: '1'
+name: engineering-principles
+description: 'Use when designing, implementing, or reviewing a software change in any repository. Resolve conflicting standards, assess module boundaries, preserve compatibility, and prevent recurring mistakes through interfaces, types, and static checks.'
+metadata:
+  family: 'ai-project-development-framework'
+  version: '0.1.0'

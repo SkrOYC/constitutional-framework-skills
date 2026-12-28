@@ -1,0 +1,6 @@
+skillprism: '1'
+name: verification-principles
+description: 'Use when choosing tests, proving acceptance, reproducing a regression, or deciding whether earlier results cover a change in any repository. Match evidence to risk, check runtime behavior, and report what remains unverified.'
+metadata:
+  family: 'ai-project-development-framework'
+  version: '0.1.0'
