@@ -518,7 +518,7 @@ const tasksCheck: Check = (m, { closingEpicIds }) => {
       const inScope = scopePaths(t.scope?.in);
       const epicPaths = scopePaths(d.scope?.paths);
       for (const s of inScope) {
-        const okPath = epicPaths.some((root: string) => overlaps(s, root)) || (t.type === "Spike" && s.startsWith(".constitution/spikes"));
+        const okPath = epicPaths.some((root: string) => areasOverlap(s, root)) || (t.type === "Spike" && s.startsWith(".constitution/spikes"));
         if (!okPath) out.push(f("TSK-004", "info", e.path, `${t.id} advisory scope.in path ${s} is outside the epic's declared paths`, `${p}/scope/in`));
       }
       if (t.verification?.command && guidelinesCmds.size && !guidelinesCmds.has(t.verification.command)) out.push(f("TSK-005", "error", e.path, `${t.id} verification command "${t.verification.command}" is not quoted from guidelines`, `${p}/verification`));

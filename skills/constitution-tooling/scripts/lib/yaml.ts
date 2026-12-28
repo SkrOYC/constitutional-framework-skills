@@ -171,6 +171,7 @@ function checkKeys(text: string, check: KeyCheck): DuplicateKeyError | null {
       }
     }
     const keyToken = hit?.[1] ?? explicitKey;
+    const valueIndicator = /^:(?:[ \t]+|$)/.exec(rest);
     let value = rest;
     if (keyToken !== undefined) {
       while (scopes.length && scopes[scopes.length - 1].indent > indent) scopes.pop();
@@ -181,6 +182,8 @@ function checkKeys(text: string, check: KeyCheck): DuplicateKeyError | null {
       if (first !== undefined) return new DuplicateKeyError(check.path, key, n + 1, first);
       keys.set(key, n + 1);
       value = hit ? rest.slice(hit[0].length).trimStart().replace(NODE_PROPERTIES, "") : "";
+    } else if (valueIndicator) {
+      value = rest.slice(valueIndicator[0].length).trimStart().replace(NODE_PROPERTIES, "");
     } else if (!item && !/^[[{]/.test(value)) continue;
     if (/^["']/.test(value)) {
       if (closingQuote(value, 0) === -1) openQuote = value[0];
@@ -190,7 +193,7 @@ function checkKeys(text: string, check: KeyCheck): DuplicateKeyError | null {
       flowEnd = flow.end;
     } else if (value && !/^[#&!]/.test(value)) {
       // Block scalars and indented continuations of plain scalars can contain braces and commas as prose.
-      blockIndent = hit ? indent : indent - 2;
+      blockIndent = hit || valueIndicator ? indent : indent - 2;
     }
   }
   return null;

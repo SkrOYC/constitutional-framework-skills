@@ -58,6 +58,29 @@ describe("advisory ticket scope (#44)", () => {
     expect(run.stdout.toString()).toMatch(/INFO\s+TSK-004/);
   });
 
+  test("TSK-004 recognizes normalized and overlapping wildcard ownership hints", () => {
+    const root = fixture();
+    const epicD = join(root, ".constitution/tasks/epics/EPIC-D-toc.yaml");
+    const original = readFileSync(epicD, "utf8");
+    const cases = [
+      { area: "packages/api-*", hint: "packages/api-client/lib/index.ts", expected: false },
+      { area: "./packages/api-client", hint: "packages/api-client/lib/index.ts", expected: false },
+      { area: "packages/api-*", hint: "packages/*-client/lib", expected: false },
+      { area: "packages/ui-*", hint: "packages/api-client/lib/index.ts", expected: true },
+      { area: "packages/api-eight", hint: "packages/api-client/lib/index.ts", expected: true },
+      { area: "packages/ui-*", hint: "packages/api-*/lib", expected: true },
+    ];
+
+    for (const { area, hint, expected } of cases) {
+      writeFileSync(epicD, original
+        .replace("  paths: [src/core/toc.ts]", `  paths: [${area}]`)
+        .replace("    scope: { in: [src/core/toc.ts] }", `    scope: { in: [${hint}] }`));
+      const findings = validate(root).filter((finding) => finding.id === "TSK-004");
+      expect(findings.length).toBe(expected ? 1 : 0);
+      if (expected) expect(findings[0]?.severity).toBe("info");
+    }
+  });
+
   test("TSK-009 still blocks overlapping coarse areas across concurrent epics until ordered", () => {
     const root = fixture();
     const epicD = join(root, ".constitution/tasks/epics/EPIC-D-toc.yaml");

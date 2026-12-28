@@ -128,12 +128,12 @@ function gitFile(root: string, revision: string, path: string): string {
   return gitText(root, "show", `${revision}:./.constitution/${path}`);
 }
 
-// Ticket status and closeout are ordinary delivery updates. They can follow an approved planning
-// correction on the same branch, but neither is a reason to record a Stage 4 patch.
+// Ticket status, decisions and closeout are ordinary delivery updates. They can follow an approved
+// planning correction on the same branch, but none is a reason to record a Stage 4 patch.
 function planningContent(text: string, path: string): unknown {
   const data = parseYaml(text, path);
   if (!record(data) || !Array.isArray(data.tickets)) throw new Error(`invalid epic at ${path}`);
-  const { closeout, tickets, ...epic } = data;
+  const { closeout, decisions, tickets, ...epic } = data;
   return {
     ...epic,
     tickets: tickets.map((ticket: unknown) => {
@@ -194,7 +194,7 @@ export function patchCommitProblem(root: string, patch: CloseoutPatch, authority
     const after = gitFile(root, commit, path);
     if (before === after) return `commit ${commit} does not change ${path}`;
     if (path.startsWith("tasks/epics/") && isDeepStrictEqual(planningContent(before, path), planningContent(after, path))) {
-      return `record an approved planning correction to ${path}. Routine status and closeout updates are not patches`;
+      return `record an approved planning correction to ${path}. Routine status, decisions and closeout updates are not patches`;
     }
     if (authority === "epic_lead" && path.endsWith(".meta.yaml") && (pinned(before, path) || pinned(after, path))) {
       return `escalate the pinned sidecar ${path} before changing it`;

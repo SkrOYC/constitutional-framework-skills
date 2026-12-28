@@ -728,3 +728,100 @@ test("an uncommitted settlement retains a partial correction only with a fresh r
   writeFileSync(pathIn(root, "tasks/changelog.yaml"), oldLog);
   expect(validate(root).some((finding) => finding.id === "TSK-025")).toBe(true);
 }));
+
+type DecisionFixture = Record<string, unknown> & { id: string };
+type EpicFixture = Record<string, unknown> & {
+  name: string;
+  scope: { patches?: PatchGrant[]; paths: string[] };
+  tickets: { description: string }[];
+  decisions?: Record<string, unknown>[];
+};
+
+test("an own-epic correction must be escalated", () => fixture((root) => {
+  const path = "tasks/epics/EPIC-D-toc.yaml";
+  const file = pathIn(root, path);
+  const epic = Bun.YAML.parse(readFileSync(file, "utf8")) as EpicFixture;
+  epic.scope.patches = [grant("tasks", path, { approved_by: "epic_lead" })];
+  writeFileSync(file, toBlockYaml(epic));
+  expect(validate(root)).toContainEqual(expect.objectContaining({ id: "TSK-025", message: expect.stringContaining("Escalate") }));
+}));
+
+for (const timing of ["before", "after", "empty"] as const) {
+  test(`an approved epic correction survives ${timing} execution decisions and archives them`, () => fixture((root) => {
+    const path = "tasks/epics/EPIC-D-toc.yaml";
+    const file = pathIn(root, path);
+    const epic = Bun.YAML.parse(readFileSync(file, "utf8")) as EpicFixture;
+    const register = Bun.YAML.parse(read(root, "reports/open-decisions.yaml")) as { decisions: DecisionFixture[] };
+    const decision = { ...register.decisions.find((entry) => entry.id === "OD-02"), id: "OD-04", question: "Choose output ordering?", status: "proposed" };
+    const approved = grant("tasks", path);
+    epic.scope.patches = [approved];
+    if (timing === "before") epic.decisions = [decision];
+    if (timing === "empty") epic.decisions = [];
+    writeFileSync(file, toBlockYaml(epic));
+    commit(root, "Approve the epic correction");
+    epic.name = "Document contents";
+    writeFileSync(file, toBlockYaml(epic));
+    const revision = commit(root, "Correct the epic title");
+    if (timing === "after") epic.decisions = [decision];
+    writeFileSync(file, toBlockYaml(epic));
+    close(root, "D", [approved], [patch(approved, revision)]);
+    expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+    const result = reconcile(root, { date: DATE });
+    expect(result.archived).toEqual(["EPIC-D"]);
+    expect(result.proposed).toEqual(timing === "empty" ? [] : ["OD-04"]);
+    const archived = Bun.YAML.parse(read(root, "tasks/completed/EPIC-D-toc.yaml")) as EpicFixture;
+    expect(archived.decisions).toBeUndefined();
+    const updated = Bun.YAML.parse(read(root, "reports/open-decisions.yaml")) as { decisions: DecisionFixture[] };
+    expect(updated.decisions.some((entry) => entry.id === "OD-04")).toBe(timing !== "empty");
+    expect(validate(root).filter((finding) => finding.severity === "error")).toEqual([]);
+  }), 30000);
+}
+
+test("decision-only corrections and invalid decisions remain rejected", () => fixture((root) => {
+  const path = "tasks/epics/EPIC-D-toc.yaml";
+  const file = pathIn(root, path);
+  const epic = Bun.YAML.parse(readFileSync(file, "utf8")) as EpicFixture;
+  const decision = { ...(Bun.YAML.parse(read(root, "reports/open-decisions.yaml")) as { decisions: DecisionFixture[] }).decisions[1], id: "OD-04", status: "proposed" };
+  const approved = grant("tasks", path);
+  epic.scope.patches = [approved];
+  writeFileSync(file, toBlockYaml(epic));
+  commit(root, "Approve a planning correction");
+  epic.decisions = [decision];
+  writeFileSync(file, toBlockYaml(epic));
+  const revision = commit(root, "Record an execution decision");
+  close(root, "D", [approved], [patch(approved, revision)]);
+  expect(validate(root)).toContainEqual(expect.objectContaining({ id: "TSK-025", message: expect.stringContaining("not patches") }));
+  expect(() => reconcile(root, { date: DATE })).toThrow("TSK-025");
+  epic.decisions = [{ id: "OD-04" }];
+  delete epic.scope.patches;
+  writeFileSync(file, toBlockYaml(epic));
+  expect(validate(root)).toContainEqual(expect.objectContaining({ id: "SCH-001", file: `.constitution/${path}`, pointer: expect.stringContaining("/decisions/0") }));
+}), 30000);
+
+for (const change of ["title", "requirement", "scope", "grant"] as const) {
+  test(`decision bookkeeping cannot conceal a later ${change} change`, () => fixture((root) => {
+    const path = "tasks/epics/EPIC-D-toc.yaml";
+    const file = pathIn(root, path);
+    const epic = Bun.YAML.parse(readFileSync(file, "utf8")) as EpicFixture;
+    const approved = grant("tasks", path);
+    epic.scope.patches = [approved];
+    writeFileSync(file, toBlockYaml(epic));
+    commit(root, "Approve the epic correction");
+    epic.name = "Document contents";
+    writeFileSync(file, toBlockYaml(epic));
+    const revision = commit(root, "Correct the epic title");
+    close(root, "D", [approved], [patch(approved, revision)]);
+    const closed = Bun.YAML.parse(readFileSync(file, "utf8")) as EpicFixture;
+    closed.decisions = [];
+    if (change === "title") closed.name = "Unapproved title";
+    if (change === "requirement") closed.tickets[0].description = "Unapproved requirement";
+    if (change === "scope") closed.scope.paths = ["src/unapproved/**"];
+    if (change === "grant") closed.scope.patches![0].decision = "An unapproved decision";
+    writeFileSync(file, toBlockYaml(closed));
+    commit(root, "Change planning content");
+    expect(validate(root)).toContainEqual(expect.objectContaining({ id: "TSK-025", message: expect.stringContaining("no longer contains") }));
+    const before = snapshot(root);
+    expect(() => reconcile(root, { date: DATE })).toThrow("TSK-025");
+    expect(snapshot(root)).toEqual(before);
+  }), 30000);
+}

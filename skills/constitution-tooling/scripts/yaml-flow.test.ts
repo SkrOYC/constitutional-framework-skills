@@ -69,6 +69,50 @@ test("explicit block keys cannot repeat a patch approver in an epic or plan", ()
   }
 });
 
+test("explicit value indicators scan flow grants in epic and plan validation", () => {
+  const root = mkdtempSync(join(tmpdir(), "constitution-explicit-value-"));
+  try {
+    cpSync(join(ASSETS, "fixtures/valid"), root, { recursive: true });
+    const file = ".constitution/tasks/epics/EPIC-D-toc.yaml";
+    const epic = join(root, file);
+    const original = readFileSync(epic, "utf8");
+    const duplicate = GRANT.replace("approved_by:", "approved_by: epic_lead, approved_by:");
+    const plan = join(root, "plan.md");
+    const schemas = new SchemaSet(join(ASSETS, "schemas"));
+    for (const tag of ["", "!!seq "]) {
+      const grant = (entry: string) => `? patches\n: ${tag}[${entry}]\n`;
+      const epicWith = (entry: string) => original.replace("scope:\n", `scope:\n  ${grant(entry).replace(/\n/g, "\n  ").trimEnd()}\n`);
+      writeFileSync(epic, epicWith(duplicate));
+      expect(loadModel(root).findings).toContainEqual(expect.objectContaining({
+        id: "YAML-001", file, message: expect.stringContaining('duplicate mapping key "approved_by"'),
+      }));
+      writeFileSync(plan, `---\n${grant(duplicate)}---\n`);
+      expect(checkPlan(root, plan, schemas)).toEqual([
+        expect.objectContaining({ id: "PLAN-000", message: expect.stringContaining('duplicate mapping key "approved_by"') }),
+      ]);
+      writeFileSync(epic, epicWith(GRANT));
+      expect(loadModel(root).findings).toEqual([]);
+      writeFileSync(plan, `---\n${grant(GRANT)}---\n`);
+      expect(checkPlan(root, plan, schemas).some(({ id }) => id === "PLAN-000")).toBe(false);
+      expect(splitFrontMatter(`---\n${grant(GRANT)}---\n`, plan).data).toEqual({ patches: [Bun.YAML.parse(GRANT)] });
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("explicit values preserve flow line numbers and legitimate scalar content", () => {
+  const duplicate = "{approved_by: epic_lead,\n   approved_by: wave_lead}";
+  for (const prefix of ["? patches\n: [", "scope:\n  ? patches\n  : !!seq [", "? scope\n: {patches: ["]) {
+    const suffix = prefix.startsWith("? scope") ? "]}" : "]";
+    const text = `${prefix}${duplicate}${suffix}`;
+    const line = prefix.startsWith("scope:") ? 3 : 2;
+    expect(findDuplicateKey(text, "fixture")).toMatchObject({ key: "approved_by", firstLine: line, line: line + 1 });
+  }
+  const valid = "? text\n: |\n  {a: one, a: two}\n? quoted\n: \"value\"\n? nested\n: !!map {a: one, b: two}\n";
+  expect(parseYaml(valid, "valid.yaml")).toEqual(Bun.YAML.parse(valid));
+});
+
 test("explicit scalar block keys share their mapping and preserve legitimate content", () => {
   for (const key of ["approved_by", "'approved_by'", '"approved\\u005fby"', "!!str approved_by", "&key approved_by"]) {
     const explicit = `? ${key} # comment\n: wave_lead`;
